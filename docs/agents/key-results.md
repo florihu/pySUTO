@@ -58,7 +58,7 @@ Paste into the brief of every reviewer of a results text, beside the evidence ch
 > `docs/agents/key-results.md`. Flag every stage fact or debugging item in the results part,
 > every sentence about an earlier run, and every key result without an implication from
 > discussion.md §5.4. External facts already verified are listed in the text's
-> claim→evidence table (for the ISIE 2027 abstract: `docs/conf/ISIE2027_abstract_reviews.md`);
+> claim→evidence table (for the ISIE 2027 abstract: `docs/conf/ISIE2027_abstract_reviews.md`, in git history before the commit that removed `docs/conf/`, #300);
 > dispute one only with a new primary source.
 
 ## Open
