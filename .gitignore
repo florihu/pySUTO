@@ -20,6 +20,8 @@ venv/
 # off-machine durability, not versioning. Add new hand-authored inputs with
 # `git add -f`; anything a script writes stays ignored.
 data/
+# the toy chain of CONTRIBUTING.md
+toy-data/
 orga/
 figs/ex/
 figs/mn/
