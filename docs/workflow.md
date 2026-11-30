@@ -301,7 +301,9 @@ and 3 a field of the case spec's section, which `--set` replaces
 (repeatable; VALUE a Python literal, type-checked against the constant before `main()`
 loads anything) and `--run-id-file PATH`; the applied pairs land in the sidecar's
 `stage_config["overrides"]` beside the effective values, which the existing keys keep
-recording ([knobs.py](../src/pysuto/knobs.py), #100):
+recording ([knobs.py](../src/pysuto/knobs.py), #100). The Stage 2 and Stage 3 `stage_config`
+records every knob of the case's section (`Section.recorded`, under the lower-case name of
+the knob) plus the values of the section's optional `extra_config` hook. For example:
 
 ```bash
 python scripts/run_solver.py --const-run-id <id> --set TOL_GAP_REL=1e-6 --set QP_VARIABLES=flows
