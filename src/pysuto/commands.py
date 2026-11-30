@@ -1,7 +1,7 @@
 """
 commands.py
 ===========
-The subcommands of ``python -m pysuto`` that are not stages of the chain (#244): the
+The subcommands of ``python -m pysuto`` that are not stages of the chain: the
 accounting-structure build and the diagnostic re-renders. The stages themselves are the
 table of :mod:`pysuto.steps`.
 
@@ -10,7 +10,7 @@ table of :mod:`pysuto.steps`.
   :class:`~pysuto.acc.AccountingStructure` and save it to ``D/proc/acc/<ID>/`` with its
   build record, an edge summary and the sector-pair counts (ADR 0046).
 * ``solver-stats OPT_RUN_ID --data-dir D [--years Y ...|all]`` — the row-level edge and
-  constraint CSVs of an opt run (``SolverStatsDiagnostic``), on demand (#46).
+  constraint CSVs of an opt run (``SolverStatsDiagnostic``), on demand.
 * ``solve-diag OPT_RUN_ID --data-dir D [--label L] [--regions R ...]`` — the
   ``SolverDiag`` portfolio of an opt run.
 * ``uncprop-diag UNCPROP_RUN_ID --data-dir D [--label L] [--regions R ...]`` — the
@@ -33,6 +33,7 @@ import pandas as pd
 from pysuto import acc_store
 from pysuto.acc import AccountingStructure, read_acc_spec_dir
 from pysuto.acc_store import write_build_record
+from pysuto.diag import SolverDiag, SolverStatsDiagnostic, UncPropDiag
 from pysuto.input_registry import InputRegistries
 from pysuto.logging import get_logger, start_run_log
 from pysuto.registry import stage_lock
@@ -91,10 +92,24 @@ def build_edge_summary(acc: AccountingStructure) -> pd.DataFrame:
     ]]
 
 
+def _pair_counts(edge_summary: pd.DataFrame) -> pd.DataFrame:
+    """Edges, cross-region edges and time-valuation cells per (from, to) sector pair."""
+    def n_cross(x):
+        return (x.values != edge_summary.loc[x.index, "to_region"].values).sum()
+
+    def n_cells(x):
+        return x.nunique() * edge_summary.loc[x.index, "valuation"].nunique()
+
+    return (edge_summary.groupby(["from_sector", "to_sector"])
+            .agg(n_edges=("edge_id", "count"), n_cross_region=("from_region", n_cross),
+                 n_time_vals=("time", n_cells))
+            .reset_index().sort_values("n_edges", ascending=False))
+
+
 def _add_acc_arguments(parser) -> None:
     parser.add_argument("--id", required=True,
-                        help="Accounting-structure id (subfolder of <data-dir>/input/acc/ "
-                             "and <data-dir>/proc/acc/).")
+                        help="Accounting-structure id (subfolder of "
+                             "<data-dir>/input/acc/ and <data-dir>/proc/acc/).")
     _add_data_dir(parser)
     parser.add_argument("--label", default=None,
                         help="Optional human-readable label for the input acc registry "
@@ -130,54 +145,26 @@ def run_acc(args) -> None:
     acc = build_acc(acc_path, args.id, out)
     _log.info("Structure built in %.1fs", time.perf_counter() - t0)
 
-    print()
-    print("=" * 60)
-    print("  STRUCTURE STATISTICS")
-    print("=" * 60)
-    print(f"  Nodes              : {acc.n_nodes:>10,d}")
-    print(f"  Time points        : {acc.n_timeps:>10,d}")
-    print(f"  Valuations         : {acc.n_valtns:>10,d}")
-    print(f"  Admissible edges   : {acc.n_edges:>10,d}")
-    print()
-    print(f"  Bounds summary     :  {acc.bounds.summary()}")
+    _log.info("Structure statistics: %d nodes, %d time points, %d valuations, "
+              "%d admissible edges", acc.n_nodes, acc.n_timeps, acc.n_valtns, acc.n_edges)
+    _log.info("Bounds summary: %s", acc.bounds.summary())
 
     edge_summary = build_edge_summary(acc)
-    pair_counts  = (
-        edge_summary
-        .groupby(["from_sector", "to_sector"])
-        .agg(
-            n_edges        = ("edge_id", "count"),
-            n_cross_region = ("from_region",
-                              lambda x: (x.values != edge_summary.loc[x.index, "to_region"].values).sum()),
-            n_time_vals    = ("time",
-                              lambda x: x.nunique() * edge_summary.loc[x.index, "valuation"].nunique()),
-        )
-        .reset_index()
-        .sort_values("n_edges", ascending=False)
-    )
-    print()
-    print("=" * 60)
-    print("  ADMISSIBLE EDGES BY SECTOR PAIR")
-    print("=" * 60)
-    print(pair_counts.to_string(index=False))
-
+    pair_counts = _pair_counts(edge_summary)
+    _log.info("Admissible edges by sector pair:\n%s", pair_counts.to_string(index=False))
     cross = edge_summary[edge_summary["from_region"] != edge_summary["to_region"]]
     if len(cross) > 0:
-        print()
-        print("=" * 60)
-        print("  CROSS-REGION EDGES (tradable flows only)")
-        print("=" * 60)
         cr_counts = (
             cross.groupby(["from_sector", "to_sector"])["edge_id"]
                  .count().reset_index()
                  .rename(columns={"edge_id": "n_cross_region_edges"})
                  .sort_values("n_cross_region_edges", ascending=False)
         )
-        print(cr_counts.to_string(index=False))
+        _log.info("Cross-region edges (tradable flows only):\n%s",
+                  cr_counts.to_string(index=False))
     else:
-        print("\n  (no cross-region edges in admissible set)")
+        _log.info("No cross-region edges in the admissible set")
 
-    print()
     _log.info("Saving structure …")
     acc_store.save(acc)
     write_build_record(out, acc_entry)          # the input entry it was built from
@@ -204,23 +191,24 @@ def _add_stats_arguments(parser) -> None:
                              "Default: 1995")
 
 
+def _solver_diag(layout: DataLayout, opt_run_id: str, label: str = "") -> SolverDiag:
+    """The ``SolverDiag`` of an opt run of ``layout``, its structure from ``layout``."""
+    return SolverDiag.from_opt_id(opt_run_id, output_dir=layout.stage_dir("opt"),
+                                  const_dir=layout.stage_dir("const"),
+                                  acc_dir=layout.stage_dir("acc"), label=label)
+
+
 def run_solver_stats(args) -> None:
     """Write the row-level edge and constraint CSVs of ``args.opt_run_id`` to its
     ``diag/`` directory."""
-    # lazy: diag is a consumer; the table of commands is read without it
-    from pysuto.diag import SolverDiag, SolverStatsDiagnostic
     layout = DataLayout(args.data_dir)
     start_run_log(layout.data_dir, "solver_stats")
     years = "all" if args.years == ["all"] else args.years
-    _log.info("Loading SolverDiag from opt_run_id='%s'", args.opt_run_id)
-    diag = SolverDiag.from_opt_id(args.opt_run_id, output_dir=layout.stage_dir("opt"),
-                                  const_dir=layout.stage_dir("const"),
-                                  acc_dir=layout.stage_dir("acc"))
+    diag = _solver_diag(layout, args.opt_run_id)
     diag_dir = os.path.join(layout.stage_dir("opt"), args.opt_run_id, "diag")
     stats = SolverStatsDiagnostic(diag.results, diag.constraint_run, diag.acc,
                                   years=years, conditioning=diag.conditioning)
-    paths = stats.write(diag_dir)
-    _log.info("Wrote %d CSVs to %s", len(paths), diag_dir)
+    _log.info("Wrote %d CSVs to %s", len(stats.write(diag_dir)), diag_dir)
 
 
 def _add_diag_arguments(parser) -> None:
@@ -233,30 +221,26 @@ def _add_diag_arguments(parser) -> None:
                              "these regions (filenames get a __<region> suffix).")
 
 
+def _render(diag, stage_dir: str, run_id: str, **plot) -> None:
+    """Print the summary of ``diag`` and draw it into ``<stage_dir>/<run_id>/diag``."""
+    diag.summary()
+    paths = diag.plot(**plot)
+    _log.info("Wrote %d files to %s", len(paths), os.path.join(stage_dir, run_id, "diag"))
+
+
 def run_solve_diag(args) -> None:
     """Render the ``SolverDiag`` portfolio of opt run ``args.run_id``."""
-    # lazy: diag is a consumer; the table of commands is read without it
-    from pysuto.diag import SolverDiag
     layout = DataLayout(args.data_dir)
     start_run_log(layout.data_dir, "solve_diag")
-    _log.info("Loading SolverDiag from opt_run_id='%s'", args.run_id)
-    diag = SolverDiag.from_opt_id(args.run_id, output_dir=layout.stage_dir("opt"),
-                                  const_dir=layout.stage_dir("const"),
-                                  acc_dir=layout.stage_dir("acc"), label=args.label)
-    diag.summary()
-    paths = diag.plot(timesteps=None, regions=args.regions or None)
-    _log.info("Wrote %d files to %s", len(paths),
-              os.path.join(layout.stage_dir("opt"), args.run_id, "diag"))
+    _render(_solver_diag(layout, args.run_id, args.label), layout.stage_dir("opt"),
+            args.run_id, timesteps=None, regions=args.regions or None)
 
 
 def run_uncprop_diag(args) -> None:
     """Render the ``UncPropDiag`` portfolio of uncprop run ``args.run_id``; its opt,
     const, imp and acc runs are read from ``<data-dir>/proc``."""
-    # lazy: diag is a consumer; the table of commands is read without it
-    from pysuto.diag import UncPropDiag
     layout = DataLayout(args.data_dir)
     start_run_log(layout.data_dir, "uncprop_diag")
-    _log.info("Loading UncPropDiag from uncprop_run_id='%s'", args.run_id)
     diag = UncPropDiag.from_uncprop_id(
         args.run_id,
         uncprop_dir = layout.stage_dir("uncprop"),
@@ -266,10 +250,8 @@ def run_uncprop_diag(args) -> None:
         acc_dir     = layout.stage_dir("acc"),
         label       = args.label,
     )
-    diag.summary()
-    paths = diag.plot(regions=args.regions or None, timesteps=None)
-    _log.info("Wrote %d files to %s", len(paths),
-              os.path.join(layout.stage_dir("uncprop"), args.run_id, "diag"))
+    _render(diag, layout.stage_dir("uncprop"), args.run_id, regions=args.regions or None,
+            timesteps=None)
 
 
 COMMANDS = (

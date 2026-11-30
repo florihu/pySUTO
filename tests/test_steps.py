@@ -15,7 +15,7 @@ import pytest
 
 from pysuto.__main__ import _parser, main
 from pysuto.pipeline import STEPS, Chain
-from pysuto.steps import ALL_STEPS, STEP_TABLE, DataLayout, step
+from pysuto.steps import ALL_STEPS, STEP_TABLE, DataLayout, find_step
 
 
 def _parse(argv):
@@ -52,12 +52,12 @@ def test_the_stages_a_sweep_varies_are_those_with_knobs():
     ("feed", ()), ("imp", ("imp",)), ("const", ("imp", "const")), ("opt", ("const",)),
     ("uncprop", ()), ("psut", ())])
 def test_the_run_directories_a_step_takes_follow_from_its_upstream_and_itself(name, dirs):
-    assert step(name).dirs() == dirs
+    assert find_step(name).dirs() == dirs
 
 
 def test_an_unknown_step_is_refused_listing_the_stages():
     with pytest.raises(KeyError, match="unknown step 'nope'.*feed, imp"):
-        step("nope")
+        find_step("nope")
 
 
 def test_the_chain_names_the_runs_a_step_reads():
@@ -73,7 +73,7 @@ def test_the_chain_names_the_runs_a_step_reads():
 
 def test_a_step_reads_back_the_command_line_the_pipeline_writes_for_it():
     knobs = {"TOL_GAP_REL": 1e-6, "QP_VARIABLES": "flows"}
-    argv = step("opt").argv("toy", "/d", "a label", "const_1", dirs={"const": "/c"},
+    argv = find_step("opt").argv("toy", "/d", "a label", "const_1", dirs={"const": "/c"},
                             knobs=knobs)
     args = _parse(argv)
     assert (args.command, args.case, args.data_dir, args.label) == ("opt", "toy", "/d",
@@ -83,7 +83,7 @@ def test_a_step_reads_back_the_command_line_the_pipeline_writes_for_it():
 
 
 def test_imp_takes_every_feed_run_and_its_directory_and_config():
-    argv = step("imp").argv("toy", "/d", "l", ("f1", "f2"), config="c.yaml",
+    argv = find_step("imp").argv("toy", "/d", "l", ("f1", "f2"), config="c.yaml",
                             dirs={"imp": "/i", "const": "/ignored"})
     args = _parse(argv)
     assert (args.upstream, args.config, args.imp_dir) == (["f1", "f2"], "c.yaml", "/i")
@@ -91,20 +91,20 @@ def test_imp_takes_every_feed_run_and_its_directory_and_config():
 
 
 def test_a_step_without_a_flag_gets_none_of_it_on_its_command_line():
-    argv = step("uncprop").argv("toy", "/d", "l", "opt_1", config="c.yaml",
+    argv = find_step("uncprop").argv("toy", "/d", "l", "opt_1", config="c.yaml",
                                 dirs={"imp": "/i"})
     assert argv == ["uncprop", "--case=toy", "--data-dir=/d", "--label=l",
                     "--opt-run-id=opt_1"]
 
 
 def test_the_feed_step_reads_no_run():
-    args = _parse(step("feed").argv("toy", "/d", "l", None))
+    args = _parse(find_step("feed").argv("toy", "/d", "l", None))
     assert args.command == "feed" and not hasattr(args, "upstream")
 
 
 @pytest.mark.parametrize("name", ["imp", "const", "opt"])
 def test_the_steps_with_knobs_take_set_and_the_others_refuse_it(name):
-    assert "--set=X=1" in step(name).argv("toy", "/d", "l", "up", knobs={"X": 1})
+    assert "--set=X=1" in find_step(name).argv("toy", "/d", "l", "up", knobs={"X": 1})
     for other in ("feed", "uncprop", "psut"):
         with pytest.raises(SystemExit) as exc:
             _parse([other, "--case", "toy", "--data-dir", "d", "--set", "X=1"])

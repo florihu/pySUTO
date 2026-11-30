@@ -2,7 +2,7 @@
 stages.py
 =========
 The bodies of the stages as library functions over a :class:`pysuto.case.CaseSpec`
-(GLOSSARY.md "Case", #26 §3, #124, #186).
+(GLOSSARY.md "Case").
 
 * :func:`run_feed` — Stage 1: the case's hook, which builds the feed runs.
 * :func:`run_imp` — Stage 2: collect the feeds, aggregate, impute with the case's
@@ -18,7 +18,7 @@ The command ``python -m pysuto <step>`` keeps the argument parsing, the stage lo
 log handler and the knob protocol (:mod:`pysuto.steps`, the one table of the stages) and
 calls these functions with the case object it resolved; each step of
 ``python -m pysuto run`` is the same command in a child process of its own
-(:mod:`pysuto.pipeline`, #186). The library never imports ``pysuto.tutorial``
+(:mod:`pysuto.pipeline`). The library never imports ``pysuto.tutorial``
 (architecture.md). A case declares every value Stages 2 and 3 read as a field of its
 section (:class:`pysuto.case.ImpSection`, :class:`pysuto.case.ConstSection`);
 Stages 4–6 read the constants of the block below, and a case replaces them through
@@ -337,8 +337,7 @@ def run_const(case: CaseSpec, imp_run_id: str, label: str,
 
 
 # =============================================================================
-# Stages 4–6: the drivers' tuning constants (moved here from the drivers so that the
-# library runs without them, #186)
+# Stages 4–6: the tuning constants the library runs with, so that it needs no scripts
 # =============================================================================
 # USER CONFIGURATION
 # Every constant keeps the value it had in its driver. The drivers' ``--set`` and a

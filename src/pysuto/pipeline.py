@@ -2,30 +2,29 @@
 pipeline.py
 ===========
 The pipeline (GLOSSARY.md "Pipeline"): the stages composed as steps, so a **chain** of
-runs can be produced with **knob** overrides from Python (#103).
+runs can be produced with **knob** overrides from Python.
 
-Each step runs in a fresh child process, ``python -m pysuto <step> ...`` (#186): the
+Each step runs in a fresh child process, ``python -m pysuto <step> ...``: the
 subcommand of :mod:`pysuto.steps`, whose table says what each stage reads and takes, so
 the pipeline and the person at the shell speak one grammar. The child resolves the case
 reference the pipeline holds, calls the stage function of :mod:`pysuto.stages` and hands
 the run id back through ``--run-id-file``. The overrides cross as ``--set KNOB=VALUE``
-literals, parsed and type-checked by the knob protocol (:mod:`pysuto.knobs`). A child frees its memory when it exits, which ADR 0045 measured
-one process does not do across points. A step's stdout and stderr go to
-``<log_dir>/<label>_<step>.log``; the parent holds the stage lock of the data dir around
-each child (#101). The module never imports ``scripts/`` or the cases (architecture.md, import
-direction): the parent and the child resolve the case reference with the one resolver of
-:mod:`pysuto.case` (#187).
+literals, parsed and type-checked by the knob protocol (:mod:`pysuto.knobs`). A child
+frees its memory when it exits, which ADR 0045 measured one process does not do across
+points. A step's stdout and stderr go to ``<log_dir>/<label>_<step>.log``; the parent
+holds the stage lock of the data dir around each child. The module never imports
+``scripts/`` or the cases (architecture.md, import direction): the parent and the child
+resolve the case reference with the one resolver of :mod:`pysuto.case`.
 
     base  = Chain.from_opt_run("opt_20261020_112726_2f451f31")
     chain = Pipeline(steps=("imp", "const", "opt"), base=base, case="scripts/copper.py").run(
         {"imp.P_PROP": 1.5, "const.P_PROP": 1.5}, label="p = 1.5")
 
-A chain can also start at Stage 1 and end at Stage 6 (#125): the steps are
+A chain can also start at Stage 1 and end at Stage 6: the steps are
 :data:`ALL_STEPS`, ``python -m pysuto run --case <id> --from <stage> --to <stage>`` runs
 them (:mod:`pysuto.__main__`), and a step past ``feed`` reads its upstream from the base
 chain. The ``feed`` step is the case's Stage 1 hook (``CaseSpec.stage1``), run in its
-child like every step; ``uncprop`` and
-``psut`` take no knobs.
+child like every step; ``uncprop`` and ``psut`` take no knobs.
 
 Override keys are ``<stage>.<KNOB>``, after scikit-learn's ``step__param``. Knobs that
 must share one value across stages are listed in :data:`TIED`.
@@ -68,12 +67,12 @@ from pysuto.case import case_reference, resolve_case
 from pysuto.logging import get_logger, utf8_stdio_env
 from pysuto.registry import SweepRunRegistry, stage_lock
 from pysuto.registry.lock import HOLDER_ENV
-from pysuto.steps import ALL_STEPS, STEP_TABLE, DataLayout, step as step_of
+from pysuto.steps import ALL_STEPS, STEP_TABLE, DataLayout, find_step
 
 _log = get_logger("pysuto.pipeline")
 
 # The stages a pipeline sweeps by default, in order (a sweep varies the knobs of the
-# stages that take any), and every step a pipeline can run (#125, :mod:`pysuto.steps`).
+# stages that take any), and every step a pipeline can run (:mod:`pysuto.steps`).
 STEPS = tuple(s.name for s in STEP_TABLE if s.knobs is not None)
 
 # Knobs that must share one value whenever both stages run (the cross-stage Lp
@@ -98,15 +97,19 @@ class Chain:
                      root: str = os.path.join("data", "proc")) -> "Chain":
         """Resolve an opt run's const, imp and feed runs through the sidecars'
         ``parents.upstream``."""
-        const = _upstream(root, "opt", opt_run_id)["const_run_id"]
-        imp   = _upstream(root, "const", const)["imp_run_id"]
-        feeds = _upstream(root, "imp", imp)["feed_run_ids"]
-        return cls(feed_run_ids=tuple(feeds), imp=imp, const=const, opt=opt_run_id)
+        runs, stage = {"opt": opt_run_id}, "opt"
+        while True:             # the table says which stage each one reads
+            up = find_step(stage).upstream
+            parents = _upstream(root, stage, runs[stage])
+            if up == "feed":
+                return cls(feed_run_ids=tuple(parents["feed_run_ids"]), **runs)
+            runs[up] = parents[f"{up}_run_id"]
+            stage = up
 
     def upstream_of(self, step: str):
         """The run(s) ``step`` reads in this chain, by the table of :mod:`pysuto.steps`:
         the feed run ids (a tuple) for ``imp``, else one run id."""
-        up = step_of(step).upstream
+        up = find_step(step).upstream
         return tuple(self.feed_run_ids) if up == "feed" else getattr(self, up)
 
 
@@ -192,7 +195,7 @@ class Pipeline:
             DataLayout(os.path.join(self.cwd, self.data_dir or "data")).logs, "pipeline"))
         self.run_dirs    = {k: self._under_cwd(v) for k, v in (run_dirs or {}).items()}
         bad = [k for k in self.run_dirs
-               if k not in steps or not step_of(k).relocatable]
+               if k not in steps or not find_step(k).relocatable]
         if bad:
             raise ValueError(f"run_dirs {bad}: only the pipeline's imp and const steps "
                              f"can write elsewhere than data/proc (steps {steps})")
@@ -267,7 +270,7 @@ class Pipeline:
     def _argv(self, step: str, upstream: Optional[Chain], knobs, label) -> list:
         """The subcommand the child of ``step`` runs, from the table of
         :mod:`pysuto.steps`: knobs as ``--set KNOB=repr`` literals."""
-        st = step_of(step)
+        st = find_step(step)
         return st.argv(self.case, self._data_root(), label,
                        None if upstream is None else upstream.upstream_of(step),
                        config=self.config, dirs=self.run_dirs, knobs=knobs)
@@ -280,7 +283,7 @@ class Pipeline:
         exits 0 without a run id, raises :class:`StepFailed`."""
         step = argv[0]
         env = _child_env()
-        env[HOLDER_ENV] = str(os.getpid())          # run_step holds the stage lock here
+        env[HOLDER_ENV] = str(os.getpid())          # the parent holds the stage lock here
         with tempfile.TemporaryDirectory() as tmp:
             run_id_file = os.path.join(tmp, "run_id")
             cmd = [sys.executable, "-m", "pysuto", *argv, f"--run-id-file={run_id_file}"]
@@ -336,10 +339,10 @@ def _tail(path: str, n: int = _TAIL_LINES) -> str:
 # Axis and Sweep (#105)
 # =============================================================================
 
-# Disk one run of each step writes (imp_20261019_165706_dd1ae143 80 MB,
+# Disk one run of each step writes, ``Step.run_gb`` (imp_20261019_165706_dd1ae143 80 MB,
 # const_20261019_170151_13460e94 851 MB, opt_20261020_112726_2f451f31 74 MB) and the
 # reserve a sweep leaves free; the pre-flight guard refuses a sweep that would not fit.
-STEP_GB    = {"imp": 0.08, "const": 0.85, "opt": 0.08}
+STEP_GB    = {s.name: s.run_gb for s in STEP_TABLE if s.run_gb}
 RESERVE_GB = 3.0
 MODES      = ("random", "grid")
 

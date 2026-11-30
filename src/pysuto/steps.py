@@ -1,18 +1,18 @@
 """
 steps.py
 ========
-The stage graph, written once (#244): one :class:`Step` record per stage and one
+The stage graph, written once: one :class:`Step` record per stage and one
 :class:`DataLayout` for the ``data_dir`` tree.
 
 The table :data:`STEP_TABLE` says which stage reads which run (``upstream``), which knob
 protocol a stage has (``knobs``), whether its run directory may leave ``<data-dir>/proc``
-(``relocatable``, a sweep's scratch store, #108) and which flags are its own. Three
+(``relocatable``, a sweep's scratch store) and which flags are its own. Three
 consumers read it and keep no copy:
 
 * ``python -m pysuto <step>`` (:mod:`pysuto.__main__`): :meth:`Step.add_arguments`
   builds the subcommand and :meth:`Step.execute` runs it under the stage lock;
 * :class:`pysuto.pipeline.Pipeline`: it starts each step as a fresh child
-  ``python -m pysuto <step> ...`` (#186) with the command line :meth:`Step.argv` writes,
+  ``python -m pysuto <step> ...`` with the command line :meth:`Step.argv` writes,
   so the pipeline and the person at the shell speak one grammar;
 * :mod:`pysuto.stages`: the run directories come from :class:`DataLayout`.
 
@@ -31,6 +31,11 @@ from pysuto.config import load_config
 from pysuto.knobs import add_knob_args, overrides_from_cli, write_run_id
 from pysuto.logging import start_run_log
 from pysuto.registry import stage_lock
+
+# How a step's knobs are found: the fields of the case's section of that name, applied to
+# the case before the run, or the UPPER_CASE constants of pysuto.stages.
+SECTION_KNOBS = "section"
+STAGE_KNOBS   = "stage"
 
 
 @dataclass(frozen=True)
@@ -75,18 +80,19 @@ class Step:
     """One stage of the pipeline.
 
     ``upstream`` is the stage whose run this one reads (``imp`` reads the feed run ids,
-    the first stage reads nothing); ``knobs`` is ``"section"`` (the knobs are the fields
-    of the case's section of this name, applied to the case before the run), ``"stage"``
-    (the UPPER_CASE constants of :mod:`pysuto.stages`) or ``None`` (no ``--set``);
-    ``relocatable`` means the run directory may be anywhere, which a sweep uses;
-    ``config`` means ``--config`` may replace the case's acc id; ``runner`` names the
-    function of :mod:`pysuto.stages`; ``flags`` are the flags of this stage alone.
+    the first stage reads nothing); ``knobs`` is :data:`SECTION_KNOBS`,
+    :data:`STAGE_KNOBS` or ``None`` (no ``--set``); ``run_gb`` is the disk one run
+    writes, in GB (a sweep's pre-flight guard); ``relocatable`` means the run directory
+    may be anywhere, which a sweep uses; ``config`` means ``--config`` may replace the
+    case's acc id; ``runner`` names the function of :mod:`pysuto.stages`; ``flags`` are
+    the flags of this stage alone.
     """
     name:        str
     summary:     str
     runner:      str
     upstream:    Optional[str] = None
     knobs:       Optional[str] = None
+    run_gb:      float = 0.0
     relocatable: bool = False
     config:      bool = False
     flags:       tuple = ()
@@ -96,14 +102,14 @@ class Step:
         """The stages whose run directory this step takes as ``--<stage>-dir``: its
         upstream, if relocatable, and itself, if relocatable."""
         return tuple(s for s in (self.upstream, self.name)
-                     if s is not None and step(s).relocatable)
+                     if s is not None and find_step(s).relocatable)
 
     def knob_space(self, case) -> tuple:
         """``(names, defaults)`` of this step's knobs on ``case``."""
-        if self.knobs == "section":
+        if self.knobs == SECTION_KNOBS:
             defaults = getattr(case, self.name).knobs()
             return tuple(defaults), defaults
-        # lazy: the table is read without the stages
+        # cycle: stages imports DataLayout from this module
         from pysuto import stages
         return tuple(stages.OPT_KNOBS), stages.opt_defaults()
 
@@ -119,10 +125,13 @@ class Step:
         if self.upstream == "feed":
             parser.add_argument("--feed-run-id", action="append", required=True,
                                 dest="upstream", metavar="FEED_RUN_ID",
-                                help="Feed run id to include; repeat for each feed.")
+                                help="Feed run id to include; repeat for each feed. A "
+                                     "feed id (e.g. baci) is also accepted: its latest "
+                                     "run wins.")
         elif self.upstream is not None:
             parser.add_argument(f"--{self.upstream}-run-id", required=True,
-                                dest="upstream", metavar=f"{self.upstream.upper()}_RUN_ID",
+                                dest="upstream",
+                                metavar=f"{self.upstream.upper()}_RUN_ID",
                                 help=f"The {self.upstream} run this step reads.")
         if self.config:
             parser.add_argument("--config", default=None,
@@ -166,9 +175,10 @@ class Step:
         ids, one per line). ``case`` already carries the section ``knobs`` of a
         ``"section"`` step; ``dirs`` maps a stage to its run directory; ``options`` are
         the values of this step's flags. Takes no lock and starts no log."""
-        # lazy: the table is read without the stages
+        # cycle: stages imports DataLayout from this module
         from pysuto import stages
-        kwargs = {f"{s}_dir": path for s, path in (dirs or {}).items() if s in self.dirs()}
+        kwargs = {f"{s}_dir": path for s, path in (dirs or {}).items()
+                  if s in self.dirs()}
         kwargs.update(options)
         if self.knobs is not None:
             kwargs["overrides"] = knobs
@@ -187,7 +197,7 @@ class Step:
         if self.knobs is not None:
             names, defaults = self.knob_space(case)
             knobs = overrides_from_cli(parser, args, names, defaults)
-            if self.knobs == "section":
+            if self.knobs == SECTION_KNOBS:
                 case = case.with_knobs(self.name, knobs)
                 validate = getattr(getattr(case, self.name), "validate", None)
                 try:
@@ -213,20 +223,22 @@ class Step:
 STEP_TABLE = (
     Step("feed", "Run the case's Stage 1 hook (builds the feed runs).", "run_feed"),
     Step("imp", "Stage 2: collect, aggregate and impute the feed runs.", "run_imp",
-         upstream="feed", knobs="section", relocatable=True, config=True,
+         upstream="feed", knobs=SECTION_KNOBS, run_gb=0.08, relocatable=True,
+         config=True,
          flags=(Flag("--pin-inputs-from", "pin_inputs_from", dict(
              default=None, metavar="IMP_RUN_ID",
              help="Use every input version this imp run of <data-dir>/proc/imp "
                   "recorded in its sidecar, instead of the latest.")),)),
     Step("const", "Stage 3: build and persist the constraint run.", "run_const",
-         upstream="imp", knobs="section", relocatable=True, config=True),
+         upstream="imp", knobs=SECTION_KNOBS, run_gb=0.85, relocatable=True,
+         config=True),
     Step("opt", "Stage 4: solve the sigma-weighted QP of a constraint run.", "run_opt",
-         upstream="const", knobs="stage",
+         upstream="const", knobs=STAGE_KNOBS, run_gb=0.08,
          flags=(Flag("--prior-mode", "prior_mode", dict(
              default="cold", choices=("cold", "warm"),
              help="Solver prior mode: 'cold' (default) or 'warm'.")),)),
-    Step("uncprop", "Stage 5: posterior sigma and intervals of an opt run.", "run_uncprop",
-         upstream="opt"),
+    Step("uncprop", "Stage 5: posterior sigma and intervals of an opt run.",
+         "run_uncprop", upstream="opt"),
     Step("psut", "Stage 6: the tidy PSUT of an opt run, optionally its Sankeys.",
          "run_psut", upstream="opt",
          flags=(Flag("--primary", "primary", dict(
@@ -251,7 +263,7 @@ STEP_TABLE = (
 ALL_STEPS = tuple(s.name for s in STEP_TABLE)
 
 
-def step(name: str) -> Step:
+def find_step(name: str) -> Step:
     """The :class:`Step` named ``name``; ``KeyError`` listing the stages otherwise."""
     for s in STEP_TABLE:
         if s.name == name:

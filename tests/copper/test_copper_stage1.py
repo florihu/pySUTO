@@ -55,10 +55,10 @@ def test_the_hook_runs_the_load_bearing_order_on_the_given_data_dir(calls, tmp_p
 def test_copper_declares_the_hook_and_the_feed_step_s_child_reaches_it(calls, tmp_path):
     """The feed step runs in a child (#186): its command calls the hook of the case the
     reference names, in the order of the hook."""
-    from pysuto.steps import step
+    from pysuto.steps import find_step
     _icsg_parents(tmp_path, 28)
     assert copper.CASE.stage1 is not None
-    out = step("feed").run(copper.CASE, None, "l", data_dir=str(tmp_path))
+    out = find_step("feed").run(copper.CASE, None, "l", data_dir=str(tmp_path))
     assert [c[1] for c in calls if c[0] == "feed"] == ["baci", "icsg", "crude_ore"]
     assert out == "feed_baci_x\nfeed_icsg_x\nfeed_crude_ore_x"
 

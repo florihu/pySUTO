@@ -21,7 +21,7 @@ import pytest
 
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
 from copper_case import copper
-from pysuto.steps import step
+from pysuto.steps import find_step
 
 CASE = copper.CASE
 
@@ -119,14 +119,14 @@ def test_stages_4_and_5_read_and_write_only_the_given_data_dir(case):
     case's proc/; the opt sidecar of a cold run records no inputs (unchanged)."""
     from pysuto.registry import OptimRunRegistry, UncPropRunRegistry
     proc = case["data"] / "proc"
-    opt_id = step("opt").run(CASE, case["const_run_id"], "case", None,
+    opt_id = find_step("opt").run(CASE, case["const_run_id"], "case", None,
                              data_dir=str(case["data"]), prior_mode="cold")
     sidecar = OptimRunRegistry(str(proc / "opt")).load_sidecar(opt_id)
     assert sidecar["parents"] == {"inputs": {},
                                   "upstream": {"const_run_id": case["const_run_id"]}}
     assert (proc / "opt" / opt_id / "diag").is_dir()
 
-    step("uncprop").run(CASE, opt_id, "case", data_dir=str(case["data"]))
+    find_step("uncprop").run(CASE, opt_id, "case", data_dir=str(case["data"]))
     unc = UncPropRunRegistry(str(proc / "uncprop"))
     assert len(unc.run_ids()) == 1
     assert (proc / "uncprop" / unc.run_ids()[0] / "diag").is_dir()
@@ -137,7 +137,7 @@ def test_a_warm_stage_4_records_the_acc_it_loaded_from_the_data_dir(case, monkey
     against the const run's acc ref, and that ref lands in the opt sidecar."""
     from pysuto.registry import OptimRunRegistry
     monkeypatch.setattr("pysuto.stages.N_WORKERS", 1)                 # warm is a chain
-    opt_id = step("opt").run(CASE, case["const_run_id"], "case", None,
+    opt_id = find_step("opt").run(CASE, case["const_run_id"], "case", None,
                              data_dir=str(case["data"]), prior_mode="warm")
     sidecar = OptimRunRegistry(str(case["data"] / "proc" / "opt")).load_sidecar(opt_id)
     assert sidecar["parents"]["inputs"] == {"acc": case["entry"]}
@@ -149,7 +149,7 @@ def test_a_warm_stage_4_refuses_an_acc_built_from_another_version(case, monkeypa
     write_build_record(case["acc_dir"], {**case["entry"], "version": 1})
     monkeypatch.setattr("pysuto.stages.N_WORKERS", 1)
     with pytest.raises(ValueError, match=r"toy v1.*toy v2"):
-        step("opt").run(CASE, case["const_run_id"], "case", None,
+        find_step("opt").run(CASE, case["const_run_id"], "case", None,
                         data_dir=str(case["data"]), prior_mode="warm")
 
 
@@ -159,7 +159,7 @@ def test_a_cold_stage_4_checks_the_acc_its_diagnostics_load_before_solving(case)
     from pysuto.acc_store import write_build_record
     write_build_record(case["acc_dir"], {**case["entry"], "version": 1})
     with pytest.raises(ValueError, match=r"toy v1.*toy v2"):
-        step("opt").run(CASE, case["const_run_id"], "case", None,
+        find_step("opt").run(CASE, case["const_run_id"], "case", None,
                         data_dir=str(case["data"]), prior_mode="cold")
     assert not (case["data"] / "proc" / "opt").exists()
 
@@ -382,7 +382,7 @@ def test_stage_2_builds_from_the_case_and_records_it(case, monkeypatch):
     toy = _toy_case().with_knobs("imp", {"TIME_WINDOW": 5})
     _HOOK_CALLS.clear()
 
-    imp_id = step("imp").run(toy, [feed], "case", {"TIME_WINDOW": 5},
+    imp_id = find_step("imp").run(toy, [feed], "case", {"TIME_WINDOW": 5},
                              data_dir=str(case["data"]))
 
     assert _HOOK_CALLS == [("pre", True), ("post", True)]    # before and after imputing
@@ -408,7 +408,7 @@ def test_stage_3_builds_from_the_case_and_records_it(case):
     knobs = {"ANCHOR_CV": 0.02, "DIAG_PLOT": False}
     toy = _toy_case().with_knobs("const", knobs)
 
-    const_id = step("const").run(toy, imp_id, "case", knobs, data_dir=str(case["data"]))
+    const_id = find_step("const").run(toy, imp_id, "case", knobs, data_dir=str(case["data"]))
 
     reg = ConstraintRunRegistry(str(case["data"] / "proc" / "const"))
     cfg = reg.load_sidecar(const_id)["stage_config"]

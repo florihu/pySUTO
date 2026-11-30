@@ -1556,7 +1556,7 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 | `case` | `_provenance`, `impute`, `knobs`, `relation` | `acc`, `agg`, `input_registry` |
 | `clarabel_backend` | `logging`, `qp` |  |
 | `collector` | `agg`, `logging`, `lp`, `registry` |  |
-| `compare` |  |  |
+| `compare` | `steps` |  |
 | `conc` | `feed` |  |
 | `config` |  |  |
 | `constraints` | `_sigma_lift`, `acc`, `flow_node_balance`, `logging`, `lp`, `registry`, `relation` |  |
@@ -1580,7 +1580,7 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 | `solver` | `_conditioning`, `acc`, `acc_store`, `constraints`, `input_registry`, `logging`, `qp`, `registry` |  |
 | `stages` | `acc`, `acc_store`, `case`, `clarabel_backend`, `collector`, `constraints`, `diag`, `impute`, `input_registry`, `knobs`, `logging`, `psut`, `registry`, `solver`, `steps`, `uncprop` |  |
 | `steps` | `case`, `config`, `knobs`, `logging`, `registry` |  |
-| `commands` | `acc`, `acc_store`, `input_registry`, `logging`, `registry`, `steps` |  |
+| `commands` | `acc`, `acc_store`, `diag`, `input_registry`, `logging`, `registry`, `steps` |  |
 | `tutorial` | `*` |  |
 | `unc` | `lp` |  |
 | `uncprop` | `_conditioning`, `constraints`, `logging`, `registry` |  |
@@ -1595,7 +1595,7 @@ How to read it:
 - `case` (`CaseSpec`) imports `impute`, `knobs` and `relation` at module level and `acc`, `agg` and `input_registry` for typing only; `resolve_case` reaches a bundled case only through `importlib.import_module` on a name → module string, at call time, the one sanctioned reference from the library to `pysuto.tutorial` (`tests/test_case_resolution.py`). `knobs` is the `--set` / `--run-id-file` protocol of the drivers; `stages` holds the Stage 2–6 bodies over a `CaseSpec` and `pipeline` runs each step as a child of `_step`; neither imports the tutorial or `scripts/`.
 - `diag` is a consumer: the data layer does not import it at module level. Four call sites do so inside a function, behind a `diag_plot` flag or on use (`constraints/engine.py`, `feedpipe.py` twice, and `psut.py`'s `sankey`), each carrying a `lazy` comment. This is the current state, not a decision: whether plotting moves to the drivers is open for the Stage 1 and Stage 3 architecture sessions (#174, #177).
 - The run registries sit below the stages whose result classes they rebuild, so each `load` imports its result class (`ConstraintRun`, `OptimResult`, `UncPropResult`, `PSUT`, `AggregationResult` and `ImputationLog`) inside the function and the annotations use `TYPE_CHECKING`: a deliberate back-edge family, `registry → constraints, solver, uncprop, psut, agg, impute`, kept lazy so that importing a registry pulls in no stage.
-- Every other function-local import of `pysuto` names its reason in a comment (`cycle`, `lazy` or `optional`); the test requires it. `masks → relation.param_relation` is a cycle (`relation → acc → masks`), `psut → piot` is one (`piot → psut`), and `steps` reaches `stages` and `commands` reaches `diag` lazily (`lazy`), so that `pipeline` reads the step table without the solver.
+- Every other function-local import of `pysuto` names its reason in a comment (`cycle`, `lazy` or `optional`); the test requires it. `masks → relation.param_relation` is a cycle (`relation → acc → masks`), `psut → piot` is one (`piot → psut`), and `steps → stages` is one (`stages → steps` for `DataLayout`), which keeps `pipeline` and `compare` from importing the solver.
 - `tutorial` is the top: it imports the library like a stage driver, and nothing but `__main__` imports it. `scripts/copper.py` is the copper case outside the package (ADR 0047): it imports the library, and the other `scripts/` import it. `__init__.py` defines `__version__` (read from the installed distribution) and imports nothing else.
 
 ---

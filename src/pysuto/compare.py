@@ -22,7 +22,7 @@ difference. Per paired run the command compares
 * ``parents.inputs`` of the two sidecars, as stored.
 
 Stage 2 stores its per-feed rows (``F``, ``Sigma``, ``Omega``) in the order of its
-``--feed-id`` arguments, recorded in ``feed_ids``. When two files hold the same feeds in
+``--feed-run-id`` arguments, recorded in ``feed_ids``. When two files hold the same feeds in
 another order, the new file's rows are aligned to the base's ``feed_ids`` before they are
 compared, and the run carries the note "feed order differs": a reordering alone is
 no difference.
@@ -44,14 +44,14 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-STAGES = ("feed", "imp", "const", "opt", "uncprop", "psut")
+from pysuto.steps import ALL_STEPS as STAGES, STEP_TABLE, DataLayout
 
 # parents.upstream key → stage of the run it names (a list for the feeds)
-_UPSTREAM_STAGE = {"feed_run_ids": "feed", "imp_run_id": "imp", "const_run_id": "const",
-                   "opt_run_id": "opt"}
+_UPSTREAM_STAGE = {("feed_run_ids" if s.upstream == "feed" else f"{s.upstream}_run_id"):
+                   s.upstream for s in STEP_TABLE if s.upstream}
 _SKIP_DIRS  = ("diag",)
 _SKIP_FILES = ("metadata.json", "feed.pkl")
-# Stage 2's per-feed rows, stored in --feed-id order and aligned by feed_ids
+# Stage 2's per-feed rows, stored in --feed-run-id order and aligned by feed_ids
 _FEED_IDS   = "feed_ids"
 _PER_FEED   = ("F", "Sigma", "Omega", _FEED_IDS)
 
@@ -99,8 +99,9 @@ def run_stage(run_id: str) -> str:
 def run_dir(data_dir: str, run_id: str) -> str:
     """The run's directory under ``<data_dir>/proc``; ``CompareError`` if it is absent."""
     stage = run_stage(run_id)
-    for sub in ((stage, "registry"), (stage,)):
-        path = os.path.join(data_dir, "proc", *sub, run_id)
+    stage_dir = DataLayout(data_dir).stage_dir(stage)
+    for parent in (os.path.join(stage_dir, "registry"), stage_dir):
+        path = os.path.join(parent, run_id)
         if os.path.isfile(os.path.join(path, "metadata.json")):
             return path
     raise CompareError(f"run {run_id!r} has no metadata.json under {data_dir}/proc")

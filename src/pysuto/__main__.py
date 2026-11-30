@@ -1,8 +1,8 @@
 """
 __main__.py
 ===========
-``python -m pysuto run`` (#125, #26 §3): one command runs a chain of a case through the
-six stages, each in a fresh child process (#186), from a Stage 1 hook or a base chain
+``python -m pysuto run``: one command runs a chain of a case through the
+six stages, each in a fresh child process, from a Stage 1 hook or a base chain
 to any later stage::
 
     python -m pysuto run --case toy --from feed --to psut --data-dir /tmp/toy
@@ -56,6 +56,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from functools import partial
 
 from pysuto.case import add_case_arg, case_from_args
 from pysuto.commands import COMMANDS
@@ -67,9 +68,17 @@ from pysuto.tutorial import copy_tutorial
 
 
 def _parser() -> argparse.ArgumentParser:
+    """The command's parser; each subparser carries ``func(args, parser) -> exit code``
+    and its own ``parser`` for usage errors."""
     parser = argparse.ArgumentParser(prog="python -m pysuto")
     sub = parser.add_subparsers(dest="command", required=True)
-    run = sub.add_parser("run", help="Run a chain of a case through the six stages.")
+
+    def add(name, help, func):
+        sp = sub.add_parser(name, help=help)
+        sp.set_defaults(func=func, parser=sp)
+        return sp
+
+    run = add("run", "Run a chain of a case through the six stages.", _run_chain)
     add_case_arg(run, default=None)
     run.add_argument("--from", dest="first", choices=ALL_STEPS, default="feed",
                      help="First stage to run (default feed).")
@@ -86,17 +95,15 @@ def _parser() -> argparse.ArgumentParser:
                      help="Label of every run past feed (default: the case id); the "
                           "feed step takes none.")
     for st in STEP_TABLE:
-        step_parser = sub.add_parser(st.name, help=st.summary)
-        step_parser.set_defaults(step_parser=step_parser)   # its own parser.error
-        st.add_arguments(step_parser)
+        st.add_arguments(add(st.name, st.summary, partial(_step_command, st)))
     for cmd in COMMANDS:
-        cmd.add_arguments(sub.add_parser(cmd.name, help=cmd.summary))
-    tut = sub.add_parser("tutorial", help="Copy the tutorial notebooks into a folder.")
+        cmd.add_arguments(add(cmd.name, cmd.summary, partial(_command, cmd)))
+    tut = add("tutorial", "Copy the tutorial notebooks into a folder.", _tutorial)
     tut.add_argument("dest", nargs="?", default="pysuto-tutorial",
                      help="Folder to write; must not exist or be empty "
                           "(default ./pysuto-tutorial).")
-    cmp = sub.add_parser("compare", help="Compare two chains array by array; exit 1 on "
-                                         "any difference; writes nothing.")
+    cmp = add("compare", "Compare two chains array by array; exit 1 on any "
+                         "difference; writes nothing.", _compare)
     cmp.add_argument("--base", nargs="+", required=True, metavar="LEAF",
                      help="Leaf run id(s) of the reference chain; name both psut and "
                           "uncprop to cover a chain whose opt has two children.")
@@ -107,33 +114,36 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv=None) -> int:
-    use_utf8_stdio()            # its own errors and run ids, like the steps it starts
-    parser = _parser()
-    args = parser.parse_args(argv)
-    for st in STEP_TABLE:
-        if args.command == st.name:
-            print(st.execute(args, args.step_parser))
-            return 0
-    for cmd in COMMANDS:
-        if args.command == cmd.name:
-            cmd.run(args)
-            return 0
-    if args.command == "tutorial":
-        try:
-            written = copy_tutorial(args.dest)
-        except FileExistsError as exc:
-            parser.error(str(exc))
-        print(f"{len(written)} files written to {args.dest}; open 00_world.ipynb")
-        return 0
-    if args.command == "compare":
-        try:
-            report = compare_chains(args.data_dir, args.base, args.new)
-        except CompareError as exc:
-            print(f"error: {exc}", file=sys.stderr)
-            return 2
-        print(format_report(report))
-        return 0 if report.identical else 1
+def _step_command(st, args, parser) -> int:
+    print(st.execute(args, parser))
+    return 0
+
+
+def _command(cmd, args, parser) -> int:
+    cmd.run(args)
+    return 0
+
+
+def _tutorial(args, parser) -> int:
+    try:
+        written = copy_tutorial(args.dest)
+    except FileExistsError as exc:
+        parser.error(str(exc))
+    print(f"{len(written)} files written to {args.dest}; open 00_world.ipynb")
+    return 0
+
+
+def _compare(args, parser) -> int:
+    try:
+        report = compare_chains(args.data_dir, args.base, args.new)
+    except CompareError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(format_report(report))
+    return 0 if report.identical else 1
+
+
+def _run_chain(args, parser) -> int:
     case = case_from_args(parser, args)
     first, last = ALL_STEPS.index(args.first), ALL_STEPS.index(args.last)
     if first > last:
@@ -158,6 +168,12 @@ def main(argv=None) -> int:
         ids = chain.feed_run_ids if step == "feed" else (getattr(chain, step),)
         print(f"{step:8s}{' '.join(ids)}")
     return 0
+
+
+def main(argv=None) -> int:
+    use_utf8_stdio()            # its own errors and run ids, like the steps it starts
+    args = _parser().parse_args(argv)
+    return args.func(args, args.parser)
 
 
 if __name__ == "__main__":

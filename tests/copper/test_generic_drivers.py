@@ -34,7 +34,7 @@ def test_copper_s_psut_primary_resolves_to_cc_through_driver_knobs(monkeypatch, 
     """One resolution point: ``stages.run_psut`` applies the case's ``driver_knobs``, so
     the library call, the step's ``run`` and the command line (which passes
     ``--primary`` None) agree."""
-    from pysuto.steps import step
+    from pysuto.steps import find_step
     seen = {}
 
     class _Registry:
@@ -51,10 +51,10 @@ def test_copper_s_psut_primary_resolves_to_cc_through_driver_knobs(monkeypatch, 
     monkeypatch.chdir(tmp_path)
     for options, expected in (({}, "CC"), ({"primary": "Mass"}, "Mass")):
         with pytest.raises(_Stop):
-            step("psut").run(copper.CASE, "opt_x", "", data_dir=str(tmp_path), **options)
+            find_step("psut").run(copper.CASE, "opt_x", "", data_dir=str(tmp_path), **options)
         assert seen["primary"] == expected
     with pytest.raises(_Stop):                    # a case without the knob: the content valuation
-        step("psut").run(toy.CASE, "opt_x", "", data_dir=str(tmp_path))
+        find_step("psut").run(toy.CASE, "opt_x", "", data_dir=str(tmp_path))
     assert seen["primary"] is None
 
 
