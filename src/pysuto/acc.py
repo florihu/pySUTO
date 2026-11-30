@@ -182,6 +182,31 @@ def boundary_role_values(roles: dict, sectors) -> np.ndarray:
                     dtype=object)
 
 
+def node_ids_of(acc_struct, frame: pd.DataFrame, end: str,
+                prefix: str = "root_") -> np.ndarray:
+    """Node ids of the rows of ``frame``, read from one end of its edges.
+
+    The ``(sector, entity, region)`` of each row sit in the columns
+    ``{prefix}sector_{end}``, ``{prefix}entity_{end}`` and ``{prefix}region_{end}``
+    (``end`` is ``"from"`` or ``"to"``); the lookup is ``acc_struct.node_to_id``,
+    vectorised and in row order.
+
+    Raises
+    ------
+    KeyError
+        If a row is not a node of ``acc_struct`` (the first one is named).
+    """
+    node_to_id = acc_struct.node_to_id
+    nodes = pd.MultiIndex.from_tuples(list(node_to_id))
+    ids   = np.fromiter(node_to_id.values(), dtype=np.int64, count=len(node_to_id))
+    cols  = [frame[f"{prefix}{part}_{end}"] for part in ("sector", "entity", "region")]
+    pos   = nodes.get_indexer(pd.MultiIndex.from_arrays(cols))
+    if (pos < 0).any():
+        bad = int(np.flatnonzero(pos < 0)[0])
+        raise KeyError(tuple(np.asarray(c)[bad] for c in cols))
+    return ids[pos]
+
+
 def _bind_roles(sectors: list, valuations: list) -> tuple:
     """Validate the role bindings and return ``(roles, valuations)``.
 
