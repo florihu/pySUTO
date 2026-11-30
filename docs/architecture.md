@@ -1480,6 +1480,7 @@ Copper's application is the repository's `scripts/` ([ADR
 | File | Public API | Responsibility |
 |---|---|---|
 | [acc.py](../src/pysuto/acc.py) | `AccountingStructure`, `RuleSet`, `BoundaryRole`, `ValuationRole`, `read_acc_spec_ods`, `read_acc_spec_json`, `read_acc_spec_dir`, `require_compatible_acc`, `check_feed_accs` | Built from an acc spec (`AccountingStructure.from_spec`); the ODS/CSV files and `acc.json` are its two formats, read by `read_acc_spec_ods` / `read_acc_spec_json` (`read_acc_spec_dir` picks one). The roles a case binds its labels to: `acc.boundary_roles` (SB sector → `BoundaryRole`) and `acc.valuation_roles` (`.content`, `.gross`, the bound labels), which the library reads in place of labels (ADR 0034). Root node/edge index, supply–use topology, structural edge masks (`acc.masks["supply" | "use" | "tradable" | "sb" | "cross_region"]`; `cross_region` is the edge scope of bilateral feeds, ADR 0014), per-edge bounds. `require_compatible_acc` compares two acc versions' specs on the keys a consumer depends on (#53, #119). |
+| [admissibility.py](../src/pysuto/admissibility.py) | `NodePairTable`, `node_pair_table`, `edge_index_from_pairs`, `structural_masks` | The admissible edge space as a vectorised node-pair table (#245): the pairs the `RuleSet`'s sector, entity and region rules admit in row-major order, the edge index built from them (time outer, valuation inner; this order defines every array index downstream) and the structural masks, one function for the build and the load of a structure. Imports nothing from `pysuto`. |
 | [acc_store.py](../src/pysuto/acc_store.py) | `save`, `load`, `write_build_record`, `check_built_acc` | The persisted form of an `AccountingStructure` under `<storage_dir>/<id>/` (#243): the index tables, `bounds_l.npy` / `bounds_u.npy`, `masks_user.npz` and a JSON header `metadata.json` (axes, node ids, roles, rule tables); `load` also reads the pickled `metadata.pkl` of a directory saved before #243 and never opens its `edge_index_all.csv`, `A.npz` or `A_nodes.npz`. The build record beside it names the acc input version it came from; `check_built_acc` checks it against a run's acc ref. |
 | [conc.py](../src/pysuto/conc.py) | `ConcordanceTable`, `WeightMatrix` | src→root edge mapping; sparse CSR `W`. |
 | [feed.py](../src/pysuto/feed.py) | `DataFeed` | Owns `weight_matrix`, pedigree, `F_src`. |
@@ -1544,7 +1545,8 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 
 | unit | module-level imports | typing only |
 | --- | --- | --- |
-| `acc` | `input_registry`, `logging`, `masks` |  |
+| `acc` | `admissibility`, `input_registry`, `logging`, `masks` |  |
+| `admissibility` |  |  |
 | `acc_store` | `acc`, `logging` |  |
 | `agg` | `logging`, `lp` |  |
 | `case` | `_provenance`, `impute`, `knobs`, `relation` | `acc`, `agg`, `input_registry` |
