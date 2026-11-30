@@ -171,3 +171,71 @@ def test_a_scope_that_keeps_every_row_leaves_the_feed_unchanged(toy_data_dir):
     got = np.load(os.path.join(scoped.run_dir, "result.npz"))["F_root"]
     want = np.load(os.path.join(unscoped.run_dir, "result.npz"))["F_root"]
     np.testing.assert_array_equal(got, want)
+
+
+# ---------------------------------------------------------------------------
+# the hook contract (#246): a hook reads one frozen context and returns what it adds;
+# run_feed writes the provenance
+# ---------------------------------------------------------------------------
+
+def test_the_hooks_read_their_context_and_run_feed_records_what_they_return(toy_data_dir):
+    data_dir, acc, feed = toy_data_dir
+    seen = {}
+
+    def weights(ctx):
+        seen["weights"] = ctx
+        return None, {"w_input": {"id": "w_input", "version": 3}}
+
+    def post(ctx):
+        seen["post"] = ctx
+        return ctx.result, {"z_input": {"id": "z_input", "version": 5}}
+
+    spec = dataclasses.replace(_survey_spec(feed), user_weights=weights,
+                               post_propagate=post)
+    entry = run_feed(spec, acc_id=toy.ACC_ID, data_dir=str(data_dir), diag=False)
+
+    w, p = seen["weights"], seen["post"]
+    assert {f.name for f in dataclasses.fields(w)} == {
+        "acc", "feed_dir", "inputs", "registry_dir"}
+    assert {f.name for f in dataclasses.fields(p)} == {
+        "acc", "raw_df", "tables", "ct", "F_src", "result", "input_root"}
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        p.result = None
+    sidecar = json.loads((Path(entry.run_dir) / "metadata.json").read_text())
+    ins = sidecar["parents"]["inputs"]
+    assert ins["w_input"]["version"] == 3 and ins["z_input"]["version"] == 5
+    assert set(ins) == {"acc", "feed", "w_input", "z_input"}
+
+
+def test_a_post_propagate_hook_returns_the_result_the_run_stores(toy_data_dir):
+    data_dir, acc, feed = toy_data_dir
+
+    def post(ctx):
+        res = ctx.result
+        res.F_root = res.F_root * 2.0
+        return res, {}
+
+    base = run_feed(_survey_spec(feed), acc_id=toy.ACC_ID, data_dir=str(data_dir),
+                    diag=False)
+    spec = dataclasses.replace(_survey_spec(feed), post_propagate=post)
+    new = run_feed(spec, acc_id=toy.ACC_ID, data_dir=str(data_dir), diag=False)
+    f0 = np.load(os.path.join(base.run_dir, "result.npz"))["F_root"]
+    f1 = np.load(os.path.join(new.run_dir, "result.npz"))["F_root"]
+    np.testing.assert_array_equal(f1, f0 * 2.0)
+
+
+@pytest.mark.parametrize("hook", ["user_weights", "post_propagate"])
+def test_a_hook_that_returns_no_pair_is_refused_by_name(toy_data_dir, hook):
+    data_dir, _, feed = toy_data_dir
+    spec = dataclasses.replace(_survey_spec(feed), **{hook: lambda ctx: None})
+    with pytest.raises(ValueError, match=rf"feed 'survey': hook {hook} must return"):
+        run_feed(spec, acc_id=toy.ACC_ID, data_dir=str(data_dir), diag=False)
+
+
+def test_the_concordance_step_logs_its_inputs_and_summary(toy_data_dir, caplog):
+    data_dir, _, feed = toy_data_dir
+    with caplog.at_level(logging.INFO):
+        run_feed(_survey_spec(feed), acc_id=toy.ACC_ID, data_dir=str(data_dir),
+                 diag=False)
+    assert "B  building concordance  feed='survey'" in caplog.text
+    assert "src_edges=" in caplog.text

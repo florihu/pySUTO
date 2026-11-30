@@ -57,8 +57,9 @@ class TestSection:
 
     def test_the_knobs_are_the_upper_case_fields_in_declaration_order(self):
         assert _toy().imp.knobs() == {"CASCADE_ORDER": (), "CASCADE_MAX_ITER": 10,
-                                      "MIN_FLOW_KT": 0.01, "P_PROP": 1.3, "TIME_WINDOW": 3, "AREF": None}
-        assert _toy().const.knobs() == {"ANCHOR_CV": 0.01, "MODE": "soft"}
+                                      "MIN_FLOW_KT": 0.01, "P_PROP": 1.3, "Q_REG": 3.0,
+                                      "ALPHA_MIN_REG": 0.05, "TIME_WINDOW": 3, "AREF": None}
+        assert _toy().const.knobs() == {"P_PROP": 1.3, "ANCHOR_CV": 0.01, "MODE": "soft"}
 
     def test_with_knobs_replaces_the_fields_and_leaves_the_case_alone(self):
         toy = _toy()
@@ -91,10 +92,10 @@ class TestSection:
         desc = _toy().describe("imp")
         assert desc == {"id": "toy", "acc_id": "toy", "imp": {
             "cascade": [], "terminal": f"{__name__}._toy_terminal", "pre_impute": None,
-            "post_impute": None, "stage_config": None, "diag_year": None,
+            "post_impute": None, "extra_config": None, "diag_year": None,
             "CASCADE_ORDER": (), "CASCADE_MAX_ITER": 10, "MIN_FLOW_KT": 0.01,
-            "P_PROP": 1.3, "TIME_WINDOW": 3, "AREF": None,
-            "stock_sectors": ("Stock",)}}
+            "P_PROP": 1.3, "Q_REG": 3.0, "ALPHA_MIN_REG": 0.05, "TIME_WINDOW": 3,
+            "AREF": None, "stock_sectors": ("Stock",)}}
         assert set(_toy().describe("const")) == {"id", "acc_id", "const"}
 
 

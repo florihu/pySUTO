@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import matplotlib
 matplotlib.use("Agg")
-
 import numpy as np
 import pandas as pd
 import pytest
 
 import os
 import sys
+from types import SimpleNamespace
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))   # test_collector etc. stay in tests/
 
 import pysuto.relation.param_relation as pr
@@ -47,6 +47,7 @@ class _ShareAcc:
             {"edge_id": list(range(10)), "from_id": [0] * 5 + [2] * 5,
              "to_id": [1] * 5 + [0] * 5, "time": self.YEARS * 2, "valuation": ["Mass"] * 10})
         self.n_edges = 10
+        self.bounds = SimpleNamespace(l=np.full(10, -np.inf), u=np.full(10, np.inf))
 
 
 _PSC = StockLeg("transfer", ("CP", "Process", "PSC", "SB"),
@@ -99,6 +100,8 @@ class _TimeAcc:
         self.edge_index = pd.DataFrame(
             rows, columns=["edge_id", "from_id", "to_id", "time", "valuation"])
         self.n_edges = len(rows)
+        self.bounds = SimpleNamespace(l=np.full(len(rows), -np.inf),
+                                      u=np.full(len(rows), np.inf))
 
 
 def _time(acc, f, **kw):

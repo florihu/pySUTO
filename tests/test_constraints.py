@@ -607,11 +607,12 @@ class TestUnitMixingCheck:
 
     def test_check_raises_on_mixed_sum_row(self, toy_acc_2val, toy_agg_result):
         """Manually inject a sum_eq row that mixes Mass and CC edges; engine
-        _check must raise ConstraintUnitMixingError."""
+        validate must raise ConstraintUnitMixingError."""
         from pysuto.constraints import (
             ConstraintEngine, MassBalanceBuilder,
             ConstraintUnitMixingError,
         )
+        from pysuto.constraints.validate import validate
 
         # Build the engine + a minimal agg_result for toy_acc_2val.
         agg = _make_toy_agg_result(toy_acc_2val, seed=42)
@@ -627,7 +628,7 @@ class TestUnitMixingCheck:
         engine.register(MassBalanceBuilder())
 
         # Run once to obtain a valid baseline run, then mutate G + row_meta
-        # to inject a mixed row and re-invoke _check.
+        # to inject a mixed row and re-invoke validate.
         cr = engine.run(
             agg_result=agg,
             timesteps=[str(t) for t in toy_acc_2val.time_range],
@@ -655,13 +656,14 @@ class TestUnitMixingCheck:
             td["sigma_c"] = np.append(td["sigma_c"], 1.0)
 
         with pytest.raises(ConstraintUnitMixingError, match="mixes valuations"):
-            engine._check(cr)
+            validate(cr, toy_acc_2val)
 
     def test_check_passes_for_ratio_eq_with_mixed_valuations(self, toy_acc_2val, toy_agg_result):
         """Whitelisted ratio_eq rows may span valuations without raising."""
         from pysuto.constraints import (
             ConstraintEngine, MassBalanceBuilder,
         )
+        from pysuto.constraints.validate import validate
 
         agg = _make_toy_agg_result(toy_acc_2val, seed=7)
         engine = ConstraintEngine(
@@ -702,7 +704,7 @@ class TestUnitMixingCheck:
             td["sigma_c"] = np.append(td["sigma_c"], 1.0)
 
         # Must not raise.
-        engine._check(cr)
+        validate(cr, toy_acc_2val)
 
 
 # ---------------------------------------------------------------------------
@@ -1069,6 +1071,16 @@ class TestRatioConstraintBuilder:
         np.testing.assert_array_equal(dyn.sigma_c, 0.0)      # other year stays active
         np.testing.assert_array_equal(dyn.c, 0.0)
 
+    @staticmethod
+    def _first_row(static):
+        """``(num, den, den_coef, time)`` of the first row of a static ratio block, read
+        from G and row_meta: numerator edges (coefficient > 0), denominator edges,
+        the denominator's coefficient and the row's year."""
+        row = static.G_rows[0]
+        num = row.indices[row.data > 0]
+        den = row.indices[~(row.data > 0)]
+        return num, den, row.data[~(row.data > 0)][0], static.row_meta["time"].iloc[0]
+
     def test_ratio_sigma_c_scaled_symmetrically(self, toy_acc, tmp_path):
         """build_dynamic rescales the relative σ_r = value_sd/r to flow space:
         σ_c = max(σ_r, rel_floor)·max(Σ|f_num|, r·Σ|f_denom|, abs_floor)."""
@@ -1076,18 +1088,17 @@ class TestRatioConstraintBuilder:
         path    = self._write_params_csv(tmp_path, nominal=0.5, unc_type="sd", value_sd=0.05)
         builder = RatioConstraintBuilder.from_csv(
             path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        builder.build_static(toy_acc)
-        p = builder._pairs[0]
+        num, den, _, time = self._first_row(builder.build_static(toy_acc))
         f = np.zeros(toy_acc.n_edges)
         # numerator-dominant: |f_num| > r·|f_denom|
-        f[p.edges[0]] = 1000.0
-        f[p.edges[p.n_num]] = 100.0
-        dyn = builder.build_dynamic(toy_acc, f, None, p.time)
+        f[num[0]] = 1000.0
+        f[den[0]] = 100.0
+        dyn = builder.build_dynamic(toy_acc, f, None, time)
         assert dyn.sigma_c[0] == pytest.approx((0.05 / 0.5) * 1000.0)
         # denominator-dominant: r·|f_denom| > |f_num|
-        f[p.edges[0]] = 10.0
-        f[p.edges[p.n_num]] = 4000.0
-        dyn = builder.build_dynamic(toy_acc, f, None, p.time)
+        f[num[0]] = 10.0
+        f[den[0]] = 4000.0
+        dyn = builder.build_dynamic(toy_acc, f, None, time)
         assert dyn.sigma_c[0] == pytest.approx((0.05 / 0.5) * 0.5 * 4000.0)
 
     def test_ratio_sigma_c_floors(self, toy_acc, tmp_path):
@@ -1097,16 +1108,15 @@ class TestRatioConstraintBuilder:
         path    = self._write_params_csv(tmp_path, nominal=0.5, unc_type="sd", value_sd=0.001)
         builder = RatioConstraintBuilder.from_csv(
             path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        builder.build_static(toy_acc)
-        p = builder._pairs[0]
+        num, den, _, time = self._first_row(builder.build_static(toy_acc))
         f = np.zeros(toy_acc.n_edges)
         # rel floor: σ_r=0.001 < 0.02 → 0.02 used
-        f[p.edges[0]] = 1000.0
-        dyn = builder.build_dynamic(toy_acc, f, None, p.time)
+        f[num[0]] = 1000.0
+        dyn = builder.build_dynamic(toy_acc, f, None, time)
         assert dyn.sigma_c[0] == pytest.approx(0.02 * 1000.0)
         # abs floor: both priors zero → scale = 1.0
         f[:] = 0.0
-        dyn = builder.build_dynamic(toy_acc, f, None, p.time)
+        dyn = builder.build_dynamic(toy_acc, f, None, time)
         assert dyn.sigma_c[0] == pytest.approx(0.02 * 1.0)
 
     def test_ratio_sigma_is_relative_to_r(self, toy_acc, tmp_path):
@@ -1121,11 +1131,11 @@ class TestRatioConstraintBuilder:
             path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0)
         static  = builder.build_static(toy_acc)
         assert static.sigma_c[0] == pytest.approx(0.0375 / 0.275, rel=1e-12)
-        p = builder._pairs[0]
+        num, den, _, time = self._first_row(static)
         f = np.zeros(toy_acc.n_edges)
-        f[p.edges[0]] = 0.275 * 1000.0      # numerator on the ratio
-        f[p.edges[p.n_num]] = 1000.0              # denominator
-        dyn = builder.build_dynamic(toy_acc, f, None, p.time)
+        f[num[0]] = 0.275 * 1000.0      # numerator on the ratio
+        f[den[0]] = 1000.0              # denominator
+        dyn = builder.build_dynamic(toy_acc, f, None, time)
         assert dyn.sigma_c[0] == pytest.approx((0.0375 / 0.275) * 275.0, rel=1e-12)
         assert dyn.sigma_c[0] == pytest.approx(0.0375 * 1000.0, rel=1e-12)
 
@@ -1140,11 +1150,11 @@ class TestRatioConstraintBuilder:
         static  = builder.build_static(toy_acc)
         assert static.sigma_c[0] == pytest.approx(((0.98 - 0.95) / 4.0) / 0.965,
                                                   rel=1e-12)
-        p = builder._pairs[0]
+        num, den, _, time = self._first_row(static)
         f = np.zeros(toy_acc.n_edges)
-        f[p.edges[0]] = 965.0
-        f[p.edges[p.n_num]] = 1000.0
-        dyn = builder.build_dynamic(toy_acc, f, None, p.time)
+        f[num[0]] = 965.0
+        f[den[0]] = 1000.0
+        dyn = builder.build_dynamic(toy_acc, f, None, time)
         assert dyn.sigma_c[0] == pytest.approx(0.02 * 965.0, rel=1e-12)
 
     def test_ratio_zero_r_stated_exact_keeps_floor(self, toy_acc, tmp_path):
@@ -1157,11 +1167,11 @@ class TestRatioConstraintBuilder:
             path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=100.0)
         static  = builder.build_static(toy_acc)
         assert static.sigma_c[0] == 0.0
-        p = builder._pairs[0]
+        num, den, _, time = self._first_row(static)
         f = np.zeros(toy_acc.n_edges)
-        f[p.edges[0]] = 50.0
-        f[p.edges[p.n_num]] = 1000.0
-        dyn = builder.build_dynamic(toy_acc, f, None, p.time)
+        f[num[0]] = 50.0
+        f[den[0]] = 1000.0
+        dyn = builder.build_dynamic(toy_acc, f, None, time)
         assert dyn.sigma_c[0] == pytest.approx(0.02 * 100.0, rel=1e-12)
 
     def test_ratio_zero_r_with_sigma_raises(self, toy_acc, tmp_path):
@@ -1177,15 +1187,14 @@ class TestRatioConstraintBuilder:
         builder = RatioConstraintBuilder.from_csv(
             self._write_agg_csv(tmp_path), toy_acc,
             sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        builder.build_static(toy_acc)
-        p = builder._pairs[0]
+        num, den, den_coef, time = self._first_row(builder.build_static(toy_acc))
         f = np.zeros(toy_acc.n_edges)
-        f[p.edges[:p.n_num]] = 100.0
-        f[p.edges[p.n_num:]] = 300.0
-        dyn = builder.build_dynamic(toy_acc, f, None, p.time)
+        f[num] = 100.0
+        f[den] = 300.0
+        dyn = builder.build_dynamic(toy_acc, f, None, time)
         expected = max(0.05 / 0.8, 0.02) * max(
-            100.0 * len(p.edges[:p.n_num]),
-            -p.coefficients[p.n_num] * 300.0 * len(p.edges[p.n_num:]),
+            100.0 * len(num),
+            -den_coef * 300.0 * len(den),
             1.0,
         )
         assert dyn.sigma_c[0] == pytest.approx(expected)
@@ -1357,19 +1366,19 @@ class TestRatioBoundBuilder:
         effective band [max(lo), min(hi)] is empty, so the flow is pinned to 0.
         """
         from pysuto.constraints import RatioBoundBuilder
-        from pysuto.constraints.engine import _validate_ratio_bounds
+        from pysuto.constraints.validate import validate_ratio_bounds
         path  = self._write_two_bound_csv(tmp_path, (0.4, 0.6), (0.9, 0.98))
         block = RatioBoundBuilder.from_csv(path, toy_acc).build_static(toy_acc)
         with pytest.raises(ValueError, match="empty interval"):
-            _validate_ratio_bounds(block.G_rows, block.row_meta)
+            validate_ratio_bounds(block.G_rows, block.row_meta)
 
     def test_overlapping_bands_ok(self, toy_acc, tmp_path):
         """A single wide band [0.4,0.98] (post-merge scrap) is non-empty → OK."""
         from pysuto.constraints import RatioBoundBuilder
-        from pysuto.constraints.engine import _validate_ratio_bounds
+        from pysuto.constraints.validate import validate_ratio_bounds
         path  = self._write_bound_csv(tmp_path, bu=0.98, bl=0.4)
         block = RatioBoundBuilder.from_csv(path, toy_acc).build_static(toy_acc)
-        _validate_ratio_bounds(block.G_rows, block.row_meta)  # must not raise
+        validate_ratio_bounds(block.G_rows, block.row_meta)  # must not raise
 
     def test_value_min_gt_max_raises(self, toy_acc, tmp_path):
         """A single param with value_min > value_max is rejected at load time."""
@@ -2001,7 +2010,7 @@ class TestEnginePerTPartition:
     def test_row_with_unknown_year_is_rejected(self, toy_acc):
         """A row whose time is a year the structure has no edges for belongs
         to no block; the partition raises rather than leaving it out (#51)."""
-        from pysuto.constraints.engine import _partition_G_by_time
+        from pysuto.constraints.partition import partition_G_by_time
 
         G = sp.csr_matrix((np.ones(2), ([0, 1], [0, 0])), shape=(2, toy_acc.n_edges))
         row_meta = pd.DataFrame({
@@ -2009,17 +2018,16 @@ class TestEnginePerTPartition:
             "time":          ["2020", "2019"],
         })
         with pytest.raises(ValueError, match="sum_lost_Mass_2019"):
-            _partition_G_by_time(G, row_meta, toy_acc.edge_index, ["2020", "2021"])
+            partition_G_by_time(G, row_meta, toy_acc.edge_index, ["2020", "2021"])
 
 
 class TestPriorBox:
-    """`_apply_prior_box` grafts the RAS scale-floor onto the QP bounds."""
+    """`apply_prior_box` grafts the RAS scale-floor onto the QP bounds."""
 
-    def _engine(self, k):
-        from pysuto.constraints import ConstraintEngine
-        e = ConstraintEngine.__new__(ConstraintEngine)
-        e._prior_box_k = float(k) if k else None
-        return e
+    @staticmethod
+    def _engine(k):
+        from pysuto.constraints.bounds import apply_prior_box
+        return lambda l, u, a0, sa: apply_prior_box(l, u, a0, sa, k)
 
     def test_off_is_noop(self):
         e = self._engine(None)
@@ -2027,7 +2035,7 @@ class TestPriorBox:
         sa = np.array([7.0, 1.0, 2.0])
         l = np.array([0.0, 0.0, 0.0])
         u = np.array([1e9, 1e9, 1e9])
-        ln, un = e._apply_prior_box(l.copy(), u.copy(), a0, sa)
+        ln, un = e(l.copy(), u.copy(), a0, sa)
         assert np.array_equal(ln, l) and np.array_equal(un, u)
 
     def test_boxes_priored_edges(self):
@@ -2036,7 +2044,7 @@ class TestPriorBox:
         sa = np.array([7.0, 50.0])
         l = np.array([0.0, 0.0])
         u = np.array([1e9, 1e9])
-        ln, un = e._apply_prior_box(l.copy(), u.copy(), a0, sa)
+        ln, un = e(l.copy(), u.copy(), a0, sa)
         assert np.allclose(ln, [86.0, 900.0], rtol=1e-12)
         assert np.allclose(un, [114.0, 1100.0], rtol=1e-12)
 
@@ -2047,7 +2055,7 @@ class TestPriorBox:
         sa = np.array([1.0])
         l = np.array([0.0])
         u = np.array([1e9])
-        ln, un = e._apply_prior_box(l.copy(), u.copy(), a0, sa)
+        ln, un = e(l.copy(), u.copy(), a0, sa)
         assert ln[0] == 0.0 and un[0] == 1e9
 
     def test_single_edge_conflict_reverts(self):
@@ -2058,7 +2066,7 @@ class TestPriorBox:
         sa = np.array([1.0])
         l = np.array([0.0])
         u = np.array([1e9])
-        ln, un = e._apply_prior_box(l.copy(), u.copy(), a0, sa)
+        ln, un = e(l.copy(), u.copy(), a0, sa)
         assert ln[0] == 0.0 and un[0] == 1e9
 
     def test_never_widens(self):
@@ -2067,7 +2075,7 @@ class TestPriorBox:
         sa = np.array([50.0])           # a0 - kσ = -400, a0 + kσ = 600
         l = np.array([10.0])            # tighter than the box low side
         u = np.array([200.0])           # tighter than the box high side
-        ln, un = e._apply_prior_box(l.copy(), u.copy(), a0, sa)
+        ln, un = e(l.copy(), u.copy(), a0, sa)
         assert ln[0] == 10.0 and un[0] == 200.0
 
 
@@ -2575,14 +2583,12 @@ class TestNodataSigmaAnchor:
         """A no-data edge (a₀=0, σ=1e6) in a non-excluded sector gets
         σ = cv·median|a₀| of anchored siblings; the anchored sibling and the
         extraction edge are left untouched."""
-        from pysuto.constraints import ConstraintEngine
+        from pysuto.constraints.anchors import NodataAnchor
         acc = _make_anchor_acc()
-        eng = ConstraintEngine(acc_struct=acc,            # cv default 0.3
-                               nodata_anchor_exclude_sectors=("Mining",),
-                               sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        eng = NodataAnchor(cv=0.3, abs_floor=1e-6, exclude_sectors=("Mining",))
         a0      = np.array([100.0, 0.0,  0.0])
         sigma_a = np.array([  5.0, 1e6,  1e6])
-        out = eng._anchor_nodata_sigma(a0, sigma_a, acc, self.FLAT)
+        out = eng.apply(a0, sigma_a, acc, self.FLAT)
         assert out[1] == pytest.approx(0.3 * 100.0)        # cv · median(anchored Scrap a₀)
         assert out[0] == 5.0                               # anchored sibling untouched
         assert out[2] == 1e6                               # Mining excluded → still flat
@@ -2590,52 +2596,49 @@ class TestNodataSigmaAnchor:
 
     def test_disable_switch(self):
         """nodata_anchor_cv=0 leaves every σ_a untouched."""
-        from pysuto.constraints import ConstraintEngine
+        from pysuto.constraints.anchors import NodataAnchor
         acc = _make_anchor_acc()
-        eng = ConstraintEngine(acc_struct=acc, nodata_anchor_cv=0.0, sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3)
+        eng = NodataAnchor(cv=0.0, abs_floor=1e-6)
         a0      = np.array([100.0, 0.0, 0.0])
         sigma_a = np.array([  5.0, 1e6, 1e6])
-        out = eng._anchor_nodata_sigma(a0, sigma_a, acc, self.FLAT)
+        out = eng.apply(a0, sigma_a, acc, self.FLAT)
         np.testing.assert_array_equal(out, sigma_a)
 
     def test_edge_the_flat_prior_did_not_fill_is_not_anchored(self):
         """A zero-prior edge at the flat σ that the FlatPriorImputer did not fill
         (a relation fill, #137) is left alone — only the flagged edges are
         retargeted."""
-        from pysuto.constraints import ConstraintEngine
+        from pysuto.constraints.anchors import NodataAnchor
         acc = _make_anchor_acc()
-        eng = ConstraintEngine(acc_struct=acc, sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        eng = NodataAnchor(cv=0.3, abs_floor=1e-6)
         a0      = np.array([100.0, 0.0, 0.0])
         sigma_a = np.array([  5.0, 1e6, 1e6])              # e1 at the flat σ, unflagged
-        out = eng._anchor_nodata_sigma(a0, sigma_a, acc, np.array([False, False, True]))
+        out = eng.apply(a0, sigma_a, acc, np.array([False, False, True]))
         assert out[1] == 1e6                               # untouched (not flat-prior)
 
     def test_exempt_mask_replaces_the_sector_rule(self):
         """ADR 0013 amendment 3: a per-edge exemption mask decides which no-data
         edges the anchor spares; an extraction edge it does not spare (a
         non-mining region-year) is anchored like any other."""
-        from pysuto.constraints import ConstraintEngine
+        from pysuto.constraints.anchors import NodataAnchor
         acc = _make_anchor_acc()
         a0      = np.array([100.0, 0.0, 0.0])
         sigma_a = np.array([  5.0, 1e6, 1e6])
-        spare  = ConstraintEngine(acc_struct=acc,
-                                  nodata_anchor_exempt_mask=np.array([False, False, True]),
-                                  sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
-        anchor = ConstraintEngine(acc_struct=acc,
-                                  nodata_anchor_exempt_mask=np.zeros(3, dtype=bool),
-                                  sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
-        assert spare._anchor_nodata_sigma(a0, sigma_a, acc, self.FLAT)[2] == 1e6
+        spare  = NodataAnchor(cv=0.3, abs_floor=1e-6,
+                              exempt_mask=np.array([False, False, True]))
+        anchor = NodataAnchor(cv=0.3, abs_floor=1e-6, exempt_mask=np.zeros(3, dtype=bool))
+        assert spare.apply(a0, sigma_a, acc, self.FLAT)[2] == 1e6
         # no anchored Mining sibling → the global anchored median (100) sets the scale
-        out = anchor._anchor_nodata_sigma(a0, sigma_a, acc, self.FLAT)
+        out = anchor.apply(a0, sigma_a, acc, self.FLAT)
         assert out[2] == pytest.approx(0.3 * 100.0)
 
     def test_exempt_mask_of_wrong_length_raises(self):
-        from pysuto.constraints import ConstraintEngine
+        from pysuto.constraints.anchors import NodataAnchor
         acc = _make_anchor_acc()
-        eng = ConstraintEngine(acc_struct=acc, nodata_anchor_exempt_mask=np.zeros(2, dtype=bool), sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        eng = NodataAnchor(cv=0.3, abs_floor=1e-6, exempt_mask=np.zeros(2, dtype=bool))
         with pytest.raises(ValueError, match="exempt"):
-            eng._anchor_nodata_sigma(np.array([100.0, 0.0, 0.0]),
-                                     np.array([5.0, 1e6, 1e6]), acc, self.FLAT)
+            eng.apply(np.array([100.0, 0.0, 0.0]),
+                      np.array([5.0, 1e6, 1e6]), acc, self.FLAT)
 
 
 class TestNodataExemptMask:
@@ -2726,17 +2729,18 @@ class TestScaleTotalCvRule:
     at the feeds' reporting resolution; fabricated groups keep their tight cv."""
 
     def test_rule(self):
-        from pysuto.constraints.anchors import scale_total_cv
-        kw = dict(anchor_cv=0.01, fabricated_cv=0.01, feed_share_observed=0.5, abs_floor=0.3)
+        from pysuto.constraints.anchors import ScaleTotalRule
+        rule = ScaleTotalRule(anchor_cv=0.01, fabricated_cv=0.01, feed_share_observed=0.5,
+                              abs_floor=0.3)
         # feed-backed, tiny total: cv·|c| == floor
-        assert scale_total_cv(1.0, 1.0, **kw) * 1.0 == pytest.approx(0.3)
-        assert scale_total_cv(1.0, 0.02, **kw) * 0.02 == pytest.approx(0.3)
+        assert rule.cv(1.0, 1.0) * 1.0 == pytest.approx(0.3)
+        assert rule.cv(1.0, 0.02) * 0.02 == pytest.approx(0.3)
         # feed-backed, large total: the anchor cv wins (floor is below cv·|c|)
-        assert scale_total_cv(1.0, 1000.0, **kw) == pytest.approx(0.01)
-        assert scale_total_cv(1.0, 30.0, **kw) == pytest.approx(0.01)
+        assert rule.cv(1.0, 1000.0) == pytest.approx(0.01)
+        assert rule.cv(1.0, 30.0) == pytest.approx(0.01)
         # boundary: |c| = floor/anchor_cv = 30 kt is where the two meet
         # fabricated: tight cv regardless of size (the ADR 0016 counterweight)
-        assert scale_total_cv(0.0, 1.0, **kw) == 0.01
-        assert scale_total_cv(0.49, 0.01, **kw) == 0.01
+        assert rule.cv(0.0, 1.0) == 0.01
+        assert rule.cv(0.49, 0.01) == 0.01
         # feed-backed with no magnitude: defer to the builder default
-        assert scale_total_cv(1.0, 0.0, **kw) is None
+        assert rule.cv(1.0, 0.0) is None

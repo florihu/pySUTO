@@ -165,10 +165,12 @@ def test_a_step_refuses_an_unknown_case_with_a_usage_error(tmp_path):
 # The library holds no copper default the toy has to override (#124)
 # ---------------------------------------------------------------------------
 
-def test_the_constraint_engine_exempts_no_sector_from_the_anchor_by_default(tmp_path):
+def test_the_constraint_engine_exempts_no_sector_from_the_anchor_by_default():
+    import inspect
     from pysuto.constraints import ConstraintEngine
-    engine = ConstraintEngine(acc_struct=None, storage_dir=str(tmp_path / "const"), sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
-    assert engine._nodata_anchor_exclude == ()
+    params = inspect.signature(ConstraintEngine).parameters
+    assert params["nodata_anchor_exclude_sectors"].default == ()
+    assert params["pin_exclude_sectors"].default == ()
 
 
 def test_saving_a_weight_matrix_to_a_path_creates_no_default_directory(tmp_path,

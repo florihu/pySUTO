@@ -36,7 +36,7 @@ irreducible `σ = 0.5/√3 = 0.29 kt` per reported value.
 
 **Feed-backed scale totals are floored at the feeds' reporting resolution; fabricated ones are
 not.** `SCALE_TOTAL_ABS_FLOOR = 0.3` kt is applied through ADR 0016's `sigma_cv_resolver`
-(`scripts/constraints.py::scale_total_cv`): a group whose feed-backed share of Σ|f_agg| is at
+(`pysuto.constraints.anchors.ScaleTotalRule.cv`): a group whose feed-backed share of Σ|f_agg| is at
 least `FEED_SHARE_OBSERVED` gets `cv = max(ANCHOR_CV, 0.3/|c|)`, i.e. `σ_c = max(0.01·|c|, 0.3)`
 before the engine's Lp conditioning; a fabricated group keeps `FABRICATED_ANCHOR_CV`. The
 engine's global `SIGMA_C_ABS_FLOOR` stays at 1e-3 kt, so soft ratio rows are untouched.

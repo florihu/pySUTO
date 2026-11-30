@@ -5,13 +5,19 @@ ledger.py
 
 Every imputer reads ``ledger.f`` / ``ledger.sigma`` and writes through
 :meth:`PriorLedger.write` (or :meth:`PriorLedger.write_many`). The ledger enforces,
-at write time, the three rules a prior obeys:
+at write time, the rules a prior obeys:
 
 * **no overwrite** — an edge that already holds a value is never rewritten, so the
   first writer in cascade order keeps it;
 * **finite and non-negative** — a written value is finite and its σ finite and ≥ 0,
   or the write raises ``ValueError`` (a NaN value would leave the edge missing yet
   logged; a NaN or negative σ would enter ``sigma_agg``);
+* **within bounds** — a written value is clipped to the edge's ``[lower, upper]`` at
+  the write, after the finite check on the proposed value: the clip warns, keeps σ and
+  logs the clipped value. A writer that needs the clipped value before it derives σ
+  (the network imputer's cv cap) calls :meth:`PriorLedger.bound` first, which can widen σ
+  to the clip gap instead (GLOSSARY.md "Bounds-clip"; the σ policy of the plain clip is
+  open, #238);
 * **writer scope** — an imputer writes only inside the scope it declares
   (:meth:`BaseImputer.writer_scope`); scopes may overlap, the cascade order decides
   precedence (GLOSSARY.md "Writer scope");
@@ -30,9 +36,12 @@ The ledger also stamps the imputer id and the cascade pass onto each log entry.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 
 from pysuto.logging import get_logger
+from pysuto.lp import lp_combine
 
 from .base import BaseImputer, _log
 
@@ -65,14 +74,20 @@ class PriorLedger:
     ----------
     f, sigma : numpy.ndarray
         Float64 prior value and σ, shape ``(n_edges,)``; NaN = not yet written.
+    bounds
+        Object with per-edge ``l`` and ``u`` arrays (``acc.bounds``), read at write time.
     strict_scope : bool
         Raise :class:`ScopeError` on an out-of-scope write instead of dropping it.
+    edge_label : callable, optional
+        ``edge_label(e) -> str`` names an edge in the clip warning.
     """
 
-    def __init__(self, f: np.ndarray, sigma: np.ndarray,
-                 strict_scope: bool = False) -> None:
+    def __init__(self, f: np.ndarray, sigma: np.ndarray, bounds,
+                 strict_scope: bool = False, edge_label=None) -> None:
         self.f = f
         self.sigma = sigma
+        self._bounds = bounds
+        self._edge_label = edge_label
         self.strict_scope = bool(strict_scope)
         self._scope: np.ndarray | None = None
         self._imputer_id = ""
@@ -120,11 +135,13 @@ class PriorLedger:
     ) -> bool:
         """
         Write one edge; True when written, False when the edge already held a value
-        (checked first, as no-overwrite) or (non-strict) lay outside scope.
+        (checked first, as no-overwrite) or (non-strict) lay outside scope. A value
+        outside the edge's bounds is clipped, σ kept (see :meth:`bound`).
 
         ``relaxed`` / ``assumed_absent`` tag a relaxed recipe close and the primary
         edges it counted as 0 (provenance only; the arrays are unaffected).
         """
+        proposed = val
         if not np.isnan(self.f[e]):
             return False
         if e in self._absent and not self._last_resort:
@@ -133,6 +150,9 @@ class PriorLedger:
             self._reject(1, e)
             return False
         _check_written(np.asarray([val]), np.asarray([sig]), self._imputer_id)
+        val, sig, clipped = self.bound(e, val, sig)
+        if clipped:
+            self._warn_clip(e, float(proposed), float(val), step)
         self.f[e] = val
         self.sigma[e] = sig
         self._absent.update(int(i) for i in assumed_absent)
@@ -149,8 +169,8 @@ class PriorLedger:
         Write many edges at once (vectorised); returns the number written.
 
         ``sources`` / ``coeffs`` are per-edge lists, empty for every edge when omitted.
-        Edges already holding a value are skipped; out-of-scope ones raise or drop as
-        in :meth:`write`.
+        Edges already holding a value are skipped; out-of-scope ones raise or drop, and
+        out-of-bounds values are clipped with σ kept, as in :meth:`write`.
         """
         edges = np.asarray(edges, dtype=np.int64)
         vals = np.asarray(vals, dtype=np.float64)
@@ -170,6 +190,11 @@ class PriorLedger:
             if coeffs is not None:
                 coeffs = [c for c, k in zip(coeffs, keep) if k]
         _check_written(vals, sigs, self._imputer_id)
+        lo, hi = self._bounds.l[edges], self._bounds.u[edges]
+        clipped_vals = np.minimum(np.maximum(vals, lo), hi)
+        for i in np.flatnonzero(clipped_vals != vals):
+            self._warn_clip(int(edges[i]), float(vals[i]), float(clipped_vals[i]), step)
+        vals = clipped_vals
         self.f[edges] = vals
         self.sigma[edges] = sigs
         for i, (e, v, s) in enumerate(zip(edges, vals, sigs)):
@@ -181,7 +206,34 @@ class PriorLedger:
             ))
         return int(edges.size)
 
+    def bound(self, e: int, val: float, sig: float,
+              widen_p: float | None = None) -> tuple[float, float, bool]:
+        """
+        The clip rule: ``(val, sig, was_clipped)`` for ``val`` held to edge ``e``'s bounds.
+
+        ``widen_p=None`` keeps σ (the plain clip of :meth:`write`). ``widen_p=p`` widens
+        σ to the clip gap, ``Lp(σ, |val − clipped|)`` with exponent ``p``: a clipped fill
+        is a saturated estimate, not a precise bound (the network imputer's rule). It
+        writes nothing; :meth:`write` accepts the result unchanged.
+        """
+        val, sig = float(val), float(sig)
+        clipped = float(min(max(val, self._bounds.l[e]), self._bounds.u[e]))
+        if clipped == val:
+            return val, sig, False
+        if widen_p is not None:
+            sig = lp_combine([sig, abs(val - clipped)], widen_p)
+        return clipped, sig, True
+
     # -- internals ----------------------------------------------------------
+
+    def _warn_clip(self, e: int, val: float, clipped: float, step: int) -> None:
+        label = f" ({self._edge_label(e)})" if self._edge_label is not None else ""
+        warnings.warn(
+            f"step {step} ({self._imputer_id}): edge {e}{label}: imputed {val:.4g} "
+            f"clipped to {clipped:.4g} (bounds [{float(self._bounds.l[e]):.4g}, "
+            f"{float(self._bounds.u[e]):.4g}])",
+            UserWarning, stacklevel=3,
+        )
 
     def _append(self, entry: dict) -> None:
         entry["imputer_id"] = self._imputer_id
@@ -215,11 +267,12 @@ def run_imputer(imputer: BaseImputer, f: np.ndarray, sigma: np.ndarray, step: in
     step, pass_no : int
         Logged on each entry.
     acc : AccountingStructure
-        Passed to ``imputer.writer_scope`` and ``imputer.impute``.
+        Passed to ``imputer.writer_scope`` and ``imputer.impute``; its ``bounds`` clip
+        the writes.
     strict_scope : bool
         Raise :class:`ScopeError` instead of dropping an out-of-scope write.
     """
-    ledger = PriorLedger(f, sigma, strict_scope=strict_scope)
+    ledger = PriorLedger(f, sigma, acc.bounds, strict_scope=strict_scope)
     ledger.open(imputer.id, pass_no, imputer.writer_scope(acc))
     imputer.impute(ledger, step, acc)
     return ledger.close()

@@ -301,7 +301,9 @@ table of [steps.py](../src/pysuto/steps.py) (`STEP_TABLE`, #244). The Stage 2–
 (repeatable; VALUE a Python literal, type-checked against the constant before the stage
 loads anything) and `--run-id-file PATH`; the applied pairs land in the sidecar's
 `stage_config["overrides"]` beside the effective values, which the existing keys keep
-recording ([knobs.py](../src/pysuto/knobs.py), #100):
+recording ([knobs.py](../src/pysuto/knobs.py), #100). The Stage 2 and Stage 3 `stage_config`
+records every knob of the case's section (`Section.recorded`, under the lower-case name of
+the knob) plus the values of the section's optional `extra_config` hook. For example:
 
 ```bash
 python -m pysuto opt --case scripts/copper.py --data-dir data --const-run-id <id> \

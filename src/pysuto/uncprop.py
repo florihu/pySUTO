@@ -408,7 +408,7 @@ class KalmanUncProp(BaseUncProp):
     ) -> UncPropResult:
         """Per-t posterior from ``run.G_blocks[t]``: one year's rows and columns
         per timestep (the partition invariant of
-        :func:`pysuto.constraints.engine._partition_G_by_time` makes ``G`` block
+        :func:`pysuto.constraints.partition.partition_G_by_time` makes ``G`` block
         diagonal by year). Results are year-local over ``cols_t``: a year's
         arrays hold that year's edges only, and the years add without covarying.
 

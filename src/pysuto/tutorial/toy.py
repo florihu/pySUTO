@@ -103,7 +103,7 @@ from pysuto import acc_store
 from pysuto.acc import AccountingStructure
 from pysuto.acc_store import write_build_record
 from pysuto.case import CascadeStep, CaseSpec, ConstSection, FillEntry, ImpSection
-from pysuto.conc import WeightMatrix
+from pysuto.conc import ConcordanceTable, WeightMatrix
 from pysuto.constraints import (
     MassBalanceBuilder,
     RatioConstraintBuilder,
@@ -111,9 +111,10 @@ from pysuto.constraints import (
 from pysuto.diag.truth import TruthDiag, prior_z
 from pysuto.feedpipe import (
     build_F_src,
+    log_concordance_start,
+    log_concordance_summary,
     propagate_with_row_penalty,
     register_feed,
-    step_B_build_concordance,
     step_C_build_weight_matrix,
 )
 from pysuto.impute import (
@@ -788,6 +789,10 @@ def write_params(params_dir: PathLike, coproduct: bool = False) -> "dict[str, Pa
 class ToyImp(ImpSection):
     """The toy's Stage 2 section: copper's knob names at the toy's values."""
 
+    RECORDS = {"TIME_WINDOW": "time.window", "TIME_MIN_OBS": "time.min_obs",
+               "TIME_GAP_INFLATION": "time.gap_inflation", "TIME_METHOD": "time.method",
+               "TIME_INTERPOLATE_ONLY": "time.interpolate_only"}
+
     P_PROP:          float = 1.3       # Lp exponent, every stage
     Q_REG:           float = 3.0       # Network/parametric-fill backward-branch knee
     ALPHA_MIN_REG:   float = 0.05      # inverse-multiplier sensitivity floor
@@ -887,19 +892,9 @@ def terminal(ctx) -> list:
     ]
 
 
-def imp_stage_config(ctx) -> dict:
-    """The toy knob values the imp sidecar records beside the generic keys."""
-    spec = ctx.case.imp
-    return {"q": spec.Q_REG, "alpha_min": spec.ALPHA_MIN_REG,
-            "cascade_order": list(spec.CASCADE_ORDER),
-            "cascade_max_iter": spec.CASCADE_MAX_ITER,
-            "network_cv_cap": spec.NETWORK_CV_CAP,
-            "flat_sigma_high": spec.FLAT_SIGMA_HIGH,
-            "stock_sectors": list(spec.stock_sectors),
-            "time": {"window": spec.TIME_WINDOW, "min_obs": spec.TIME_MIN_OBS,
-                     "gap_inflation": spec.TIME_GAP_INFLATION,
-                     "method": spec.TIME_METHOD,
-                     "interpolate_only": spec.TIME_INTERPOLATE_ONLY}}
+def imp_extra_config(ctx) -> dict:
+    """What the imp sidecar records beyond the section's knobs."""
+    return {"stock_sectors": list(ctx.case.imp.stock_sectors)}
 
 
 def builders(ctx) -> list:
@@ -922,26 +917,18 @@ def builders(ctx) -> list:
     return out
 
 
-def const_stage_config(ctx) -> dict:
-    """The toy knob values the const sidecar records beside the generic keys."""
-    spec = ctx.case.const
-    return {"sigma_a_cv_min": spec.SIGMA_A_CV_MIN,
-            "sigma_a_abs_floor": spec.SIGMA_A_ABS_FLOOR,
-            "sigma_c_cv_min": spec.SIGMA_C_CV_MIN,
-            "sigma_c_abs_floor": spec.SIGMA_C_ABS_FLOOR,
-            "nodata_anchor_cv": spec.NODATA_ANCHOR_CV,
-            "nodata_anchor_exclude": list(spec.NODATA_ANCHOR_EXCLUDE),
-            "ratio_sigma_rel_floor": spec.RATIO_SIGMA_REL_FLOOR,
-            "ratio_scale_abs_floor": spec.RATIO_SCALE_ABS_FLOOR,
-            "massbal_mask": "massbal_scope", "stripping_ratio_hard": True,
+def const_extra_config(ctx) -> dict:
+    """What the const sidecar records beyond the section's knobs: the toy's fixed
+    builder choices."""
+    return {"massbal_mask": "massbal_scope", "stripping_ratio_hard": True,
             "hard_bands": False}
 
 
 CASE = CaseSpec(
     id     = "toy",
     acc_id = ACC_ID,
-    imp    = ToyImp(cascade=CASCADE, terminal=terminal, stage_config=imp_stage_config),
-    const  = ToyConst(builders=builders, stage_config=const_stage_config),
+    imp    = ToyImp(cascade=CASCADE, terminal=terminal, extra_config=imp_extra_config),
+    const  = ToyConst(builders=builders, extra_config=const_extra_config),
     driver_knobs = {"opt": {"QP_VARIABLES": QP_VARIABLES}},
     stage1 = lambda data_dir: run_stage1(data_dir),     # defined below
 )
@@ -1011,9 +998,11 @@ def _feed_steps(feed: SyntheticFeed, acc: AccountingStructure) -> tuple:
     ``conc.xlsx`` and Excel metadata sidecar from a data dir. The toy's feeds carry their
     raw rows, maps and metadata in memory, so the steps run here directly.
     """
-    ct = step_B_build_concordance(
-        feed.raw, acc, **feed.maps, feed_id=feed.feed_id, aux_col=feed.aux_col,
+    log_concordance_start(feed.feed_id, feed.raw)
+    ct = ConcordanceTable.from_raw(
+        feed.raw, acc, **feed.maps, id=feed.feed_id, aux_col=feed.aux_col,
         aux_sides=AUX_SIDES if feed.aux_col else None, allow_unmatched_edges=False)
+    log_concordance_summary(ct)
     wm    = step_C_build_weight_matrix(ct)
     F_src = build_F_src(feed.raw, ct, label=feed.feed_id)
     result, row_summary = propagate_with_row_penalty(wm, F_src, feed.metadata, acc,

@@ -31,7 +31,8 @@ from pysuto.constraints import (
     RatioConstraintBuilder,
     SumConstraintBuilder,
 )
-from pysuto.constraints.engine import _partition_G_by_time
+from pysuto.constraints.partition import partition_G_by_time
+from pysuto.constraints.validate import validate
 from pysuto.constraints.naming import empty_row_meta_dict
 
 
@@ -119,7 +120,7 @@ class TestEngineChecksRaise:
         cr = self._run(acc, tmp_path, MassBalanceBuilder())
         cr.G = sp.hstack([cr.G, sp.csr_matrix((cr.G.shape[0], 1))], format="csr")
         with pytest.raises(ValueError, match=r"G.shape\[1\]"):
-            _engine(acc, tmp_path)._check(cr)
+            validate(cr, acc)
 
 
 # ---------------------------------------------------------------------------
@@ -156,7 +157,7 @@ class TestEngineInputs:
         G = sp.csr_matrix(([1.0, 1.0], ([0, 0], [0, 5])), shape=(1, acc.n_edges))
         row_meta = pd.DataFrame({"constraint_id": ["r0"], "time": ["2020"]})
         with pytest.raises(ValueError, match="no cross-time coupling"):
-            _partition_G_by_time(G, row_meta, acc.edge_index, YEARS)
+            partition_G_by_time(G, row_meta, acc.edge_index, YEARS)
 
 
 class TestFlatPriorPin:
