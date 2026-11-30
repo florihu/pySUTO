@@ -21,7 +21,7 @@ from test_acc_spec import SPEC
 
 
 def _reference_edges(acc):
-    """The pre-#245 loops: node-pair rules, then the region rule, time outer."""
+    """The per-pair loops this module replaced: node-pair rules, then the region rule, time outer."""
     rs = acc.ruleset
     keys = list(acc.id_to_node.values())
 
@@ -112,3 +112,29 @@ def test_empty_rule_tables_give_no_edge():
     pairs = node_pair_table(rs, ni)
     assert pairs.n_rule_pairs == 0 and len(pairs.from_id) == 0
     assert len(edge_index_from_pairs(pairs, ["2001"], ["Mass"])) == 0
+
+
+def _nodes(**over):
+    df = pd.DataFrame({"sector": ["A", "B"], "entity": ["Flow", "Flow"],
+                       "region": ["R", "R"]})
+    for col, val in over.items():
+        df.loc[0, col] = val
+    return df
+
+
+@pytest.mark.parametrize("col", ["sector", "entity", "region"])
+def test_a_node_with_a_missing_label_raises(col):
+    rs = RuleSet.from_tables({("A", "B")}, set(), set(), {("Flow", "Flow"): True})
+    with pytest.raises(ValueError, match="missing"):
+        node_pair_table(rs, _nodes(**{col: None}))
+
+
+def test_a_node_index_not_indexed_from_zero_raises():
+    rs = RuleSet.from_tables({("A", "B")}, set(), set(), {("Flow", "Flow"): True})
+    ni = _nodes()
+    ni.index = [1, 2]
+    with pytest.raises(ValueError, match="0 … n-1"):
+        node_pair_table(rs, ni)
+    ei = pd.DataFrame({"from_id": [1], "to_id": [2]})
+    with pytest.raises(ValueError, match="0 … n-1"):
+        structural_masks(rs, ei, ni)

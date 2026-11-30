@@ -1546,7 +1546,7 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 | unit | module-level imports | typing only |
 | --- | --- | --- |
 | `acc` | `admissibility`, `input_registry`, `logging`, `masks` |  |
-| `admissibility` |  |  |
+| `admissibility` |  | `acc` |
 | `acc_store` | `acc`, `logging` |  |
 | `agg` | `logging`, `lp` |  |
 | `case` | `_provenance`, `impute`, `knobs`, `relation` | `acc`, `agg`, `input_registry` |

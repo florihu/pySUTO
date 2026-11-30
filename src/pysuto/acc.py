@@ -1389,9 +1389,10 @@ class AccountingStructure:
 
         Two edges that differ **only** in ``time`` share one code: the template
         key is ``(from_id, to_id, valuation)`` (the node ids are time-independent
-        — see :func:`~pysuto.admissibility.edge_index_from_pairs`). This is the single home for the
-        cross-year edge identity used by the solver's warm-start carry-forward
-        (``a_prior(t) = a_post(t-1)``) and by the solver diagnostics.
+        — see :func:`~pysuto.admissibility.edge_index_from_pairs`). This is the
+        single home for the cross-year edge identity used by the solver's
+        warm-start carry-forward (``a_prior(t) = a_post(t-1)``) and by the solver
+        diagnostics.
         """
         ei = self.edge_index
         codes, _ = pd.factorize(
