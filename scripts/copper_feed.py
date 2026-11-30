@@ -387,7 +387,7 @@ ORE_GRADE_LABELS = OreGradeLabels(
 
 # #76: a weighted fan's domestic leg at trade-share weight 0 is an observed zero, covered
 # at 0 with the net-stock seed's pricing (ADR 0040) on the usage U its fans distribute:
-# σ = max(OBSERVED_ZERO_CV·|U|, OBSERVED_ZERO_FLOOR_KT). Mirrors collect_aggregate_impute's
+# σ = max(OBSERVED_ZERO_CV·|U|, OBSERVED_ZERO_FLOOR_KT). Mirrors Stage 2's
 # STOCK_SEED_CV / STOCK_SEED_ABS_FLOOR_KT: change both or neither. The edges are on ICSG's
 # content valuation, so the floor is in kt CC.
 OBSERVED_ZERO_CV       = 0.01

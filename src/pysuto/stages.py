@@ -1,9 +1,10 @@
 """
 stages.py
 =========
-The bodies of the Stage 2–6 drivers as library functions over a
-:class:`pysuto.case.CaseSpec` (GLOSSARY.md "Case", #26 §3, #124, #186).
+The bodies of the stages as library functions over a :class:`pysuto.case.CaseSpec`
+(GLOSSARY.md "Case", #26 §3, #124, #186).
 
+* :func:`run_feed` — Stage 1: the case's hook, which builds the feed runs.
 * :func:`run_imp` — Stage 2: collect the feeds, aggregate, impute with the case's
   cascade, register the imp run, draw its diagnostics.
 * :func:`run_const` — Stage 3: assemble the constraint engine with the case's
@@ -13,15 +14,15 @@ The bodies of the Stage 2–6 drivers as library functions over a
 * :func:`run_uncprop` — Stage 5: the posterior σ and intervals of an opt run.
 * :func:`run_psut` — Stage 6: the tidy PSUT of an opt run, optionally its Sankeys.
 
-A driver (``scripts/collect_aggregate_impute.py`` … ``scripts/psut.py``) keeps the
-argument parsing, the stage lock, the log handler and the knob protocol, and passes the
-case object it resolved; each step of ``python -m pysuto run`` calls the same functions
-in a child process of its own (:mod:`pysuto._step`, :mod:`pysuto.pipeline`, #186). The
-library never imports ``pysuto.tutorial`` (architecture.md). A case
-declares every value Stages 2 and 3 read as a field of its section
-(:class:`pysuto.case.ImpSection`, :class:`pysuto.case.ConstSection`);
+The command ``python -m pysuto <step>`` keeps the argument parsing, the stage lock, the
+log handler and the knob protocol (:mod:`pysuto.steps`, the one table of the stages) and
+calls these functions with the case object it resolved; each step of
+``python -m pysuto run`` is the same command in a child process of its own
+(:mod:`pysuto.pipeline`, #186). The library never imports ``pysuto.tutorial``
+(architecture.md). A case declares every value Stages 2 and 3 read as a field of its
+section (:class:`pysuto.case.ImpSection`, :class:`pysuto.case.ConstSection`);
 Stages 4–6 read the constants of the block below, and a case replaces them through
-``CaseSpec.driver_knobs`` (ADR 0045: a knob is overridden at the driver boundary, by
+``CaseSpec.driver_knobs`` (ADR 0045: a knob is overridden at the command boundary, by
 ``--set`` or by the ``overrides`` argument, which wins over the case).
 
 The module is driver-level code, like the scripts: it imports ``diag`` at module level,
@@ -53,7 +54,16 @@ from pysuto.registry import (ConstraintRunRegistry, DataFeedRegistry,
                              ImputationRunRegistry, OptimRunRegistry, PsutRunRegistry,
                              stage_timer)
 from pysuto.solver import Solver
+from pysuto.steps import DataLayout
 from pysuto.uncprop import KalmanUncProp
+
+
+def run_feed(case: CaseSpec, upstream=None, label: str = "", *,
+             data_dir: str = "data") -> str:
+    """Run the case's Stage 1 hook on ``data_dir``; return the feed run ids it registered,
+    one per line. ``upstream`` and ``label`` are unused: the hook reads no run and
+    labels its own."""
+    return "\n".join(case.stage1(data_dir).values())
 
 
 @stage_timer()
@@ -76,21 +86,21 @@ def run_imp(case: CaseSpec, feed_ids: list, label: str,
     spec.validate()
     logger = logger or get_logger("stages")
     acc_id = case.acc_id
-    proc         = os.path.join(data_dir, "proc")
-    acc_dir      = os.path.join(proc, "acc")
-    registry_dir = os.path.join(proc, "feed", "registry")
+    layout       = DataLayout(data_dir)
+    acc_dir      = layout.stage_dir("acc")
+    registry_dir = layout.feed_registry
     if imp_dir is None:
-        imp_dir = os.path.join(proc, "imp")
+        imp_dir = layout.stage_dir("imp")
     feed_keys = list(feed_ids)
 
     # ── 0  Initialise input registries (scan-and-bump) ────────────────────────
     pins = None
     if pin_inputs_from is not None:
-        ref_sidecar = (ImputationRunRegistry(storage_dir=os.path.join(proc, "imp"))
+        ref_sidecar = (ImputationRunRegistry(storage_dir=layout.stage_dir("imp"))
                        .load_sidecar(pin_inputs_from))
         pins = input_pins(ref_sidecar, acc_id)
         logger.info("0  Input versions pinned from %s: %s", pin_inputs_from, pins)
-    inputs = InputRegistries.initialize(root=os.path.join(data_dir, "input"), pins=pins)
+    inputs = InputRegistries.initialize(root=layout.input, pins=pins)
     acc_entry = inputs.acc.entry(acc_id)
     logger.info("0  Input acc: %s v%d (code=%s)",
                 acc_entry["id"], acc_entry["version"], acc_entry["code"])
@@ -217,14 +227,15 @@ def run_const(case: CaseSpec, imp_run_id: str, label: str,
     spec    = case.const
     _log    = logger or get_logger("stages")
     acc_id  = case.acc_id
-    acc_dir = os.path.join(data_dir, "proc", "acc")
+    layout  = DataLayout(data_dir)
+    acc_dir = layout.stage_dir("acc")
     if imp_dir is None:
-        imp_dir = os.path.join(data_dir, "proc", "imp")
+        imp_dir = layout.stage_dir("imp")
     if const_dir is None:
-        const_dir = os.path.join(data_dir, "proc", "const")
+        const_dir = layout.stage_dir("const")
 
     # ── 0  Initialise input registries (scan-and-bump) ────────────────────
-    inputs    = InputRegistries.initialize(root=os.path.join(data_dir, "input"))
+    inputs    = InputRegistries.initialize(root=layout.input)
     acc_entry = inputs.acc.entry(acc_id)
     _log.info("0  Input acc: %s v%d (code=%s)",
               acc_entry["id"], acc_entry["version"], acc_entry["code"])
@@ -328,8 +339,8 @@ def run_const(case: CaseSpec, imp_run_id: str, label: str,
 
 
 # =============================================================================
-# Stages 4–6: the drivers' tuning constants (moved here from scripts/run_solver.py,
-# uncertainty_propagation.py and psut.py so that the library runs without them, #186)
+# Stages 4–6: the drivers' tuning constants (moved here from the drivers so that the
+# library runs without them, #186)
 # =============================================================================
 # USER CONFIGURATION
 # Every constant keeps the value it had in its driver. The drivers' ``--set`` and a
@@ -461,12 +472,12 @@ def run_opt(case: CaseSpec, const_run_id: str, label: str = "",
     cfg = dict(defaults)
     cfg.update({k: v for k, v in case_knobs.items() if k not in over})
     cfg.update(over)
-    proc    = os.path.join(data_dir, "proc")
-    opt_dir = os.path.join(proc, "opt")
-    acc_dir = os.path.join(proc, "acc")
-    input_dir = os.path.join(data_dir, "input")
+    layout  = DataLayout(data_dir)
+    opt_dir = layout.stage_dir("opt")
+    acc_dir = layout.stage_dir("acc")
+    input_dir = layout.input
     if const_dir is None:
-        const_dir = os.path.join(proc, "const")
+        const_dir = layout.stage_dir("const")
 
     _log.info("=== run_opt START ===")
     # The diagnostics below load the built acc: check its build record against the
@@ -556,10 +567,10 @@ def run_uncprop(case: CaseSpec, opt_run_id: str, label: str = "", *,
     to ``<data_dir>/proc/uncprop``. ``case`` is recorded in the sidecar and must be the
     case that made the opt run. Returns the uncprop run id."""
     _log = logger or get_logger("stages")
-    proc        = os.path.join(data_dir, "proc")
-    opt_dir     = os.path.join(proc, "opt")
-    const_dir   = os.path.join(proc, "const")
-    uncprop_dir = os.path.join(proc, "uncprop")
+    layout      = DataLayout(data_dir)
+    opt_dir     = layout.stage_dir("opt")
+    const_dir   = layout.stage_dir("const")
+    uncprop_dir = layout.stage_dir("uncprop")
 
     _log.info("=== run_uncprop START ===")
     _log.info("opt_run_id=%s  alpha=%.3f  exclude_scale_totals=%s",
@@ -600,8 +611,8 @@ def run_uncprop(case: CaseSpec, opt_run_id: str, label: str = "", *,
         uncprop_dir = uncprop_dir,
         opt_dir     = opt_dir,
         const_dir   = const_dir,
-        imp_dir     = os.path.join(proc, "imp"),
-        acc_dir     = os.path.join(proc, "acc"),
+        imp_dir     = layout.stage_dir("imp"),
+        acc_dir     = layout.stage_dir("acc"),
         label       = label,
     )
     diag.summary()
@@ -636,19 +647,19 @@ def run_psut(case: CaseSpec, opt_run_id: str, label: str = "",
     case_knobs = case.driver_knobs_for("psut", PSUT_KNOBS, {"PRIMARY": PRIMARY})
     if primary is None:
         primary = case_knobs.get("PRIMARY", PRIMARY)
-    proc = os.path.join(data_dir, "proc")
-    check_case(OptimRunRegistry(os.path.join(proc, "opt")).load_sidecar(opt_run_id), case)
+    layout = DataLayout(data_dir)
+    check_case(OptimRunRegistry(layout.stage_dir("opt")).load_sidecar(opt_run_id), case)
     psut = PSUT.from_opt_run(
         opt_run_id,
         timesteps = timesteps,
         primary   = primary,
-        opt_dir   = os.path.join(proc, "opt"),
-        const_dir = os.path.join(proc, "const"),
-        acc_dir   = os.path.join(proc, "acc"),
-        input_dir = os.path.join(data_dir, "input"),
+        opt_dir   = layout.stage_dir("opt"),
+        const_dir = layout.stage_dir("const"),
+        acc_dir   = layout.stage_dir("acc"),
+        input_dir = layout.input,
     )
 
-    registry    = PsutRunRegistry(os.path.join(proc, "psut"))
+    registry    = PsutRunRegistry(layout.stage_dir("psut"))
     psut_run_id = registry.register(
         psut,
         parents = {

@@ -553,7 +553,7 @@ def test_from_opt_run_without_const_parent_raises(tmp_path, toy_acc, F):
 
 
 # ---------------------------------------------------------------------------
-# 8) CLI: scripts/psut.py <opt_run_id> → one parquet per period + provenance
+# 8) CLI: python -m pysuto psut --opt-run-id <opt_run_id> → one parquet per period + provenance
 # ---------------------------------------------------------------------------
 
 def test_from_opt_run_refuses_an_acc_built_from_another_version(tmp_path, toy_acc, F,

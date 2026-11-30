@@ -95,5 +95,5 @@ select = ["F"]
 # as test parameters: pytest's idiom, which pyflakes reads as a redefinition. So are the
 # fixtures the split-out application tests import from their library test (#304).
 "tests/copper/test_copper_feed.py" = ["F811"]
-"tests/copper/test_psut_cli.py" = ["F811"]
+"tests/test_psut_step.py" = ["F811"]
 "tests/copper/test_pipeline_sweep_driver.py" = ["F811"]

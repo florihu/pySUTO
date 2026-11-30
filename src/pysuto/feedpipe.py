@@ -576,7 +576,7 @@ def load_acc_structure(acc_id: str, acc_dir: str) -> AccountingStructure:
         )
         raise FileNotFoundError(
             f"\nAccounting structure '{acc_id}' not found at '{acc_path}'.\n"
-            f"Register it first (scripts/acc.py).\n"
+            f"Register it first (python -m pysuto acc).\n"
             f"Available structures:\n{available}"
         )
 

@@ -284,7 +284,7 @@ Load-bearing files per kind:
 | Kind | Load-bearing files |
 |---|---|
 | `params/<id>/` | `params.csv`, plus `parents.json` where a builder writes one (`trade_shares`, #53) |
-| `acc/<id>/` | `root.ods`, `bounds.ods`, `rules.ods`, `masks.csv` (optional; an absent file hashes to empty), plus `acc.json` where an id declares its acc spec in one file (#57, [ADR 0046](adr/0046-an-accounting-structure-is-declared-by-a-spec.md)); `scripts/acc.py` builds from `acc.json` when the version holds it, refuses a version that also holds the ODS/CSV files, and writes `build_record.json` beside the structure it builds (#53) |
+| `acc/<id>/` | `root.ods`, `bounds.ods`, `rules.ods`, `masks.csv` (optional; an absent file hashes to empty), plus `acc.json` where an id declares its acc spec in one file (#57, [ADR 0046](adr/0046-an-accounting-structure-is-declared-by-a-spec.md)); `python -m pysuto acc` builds from `acc.json` when the version holds it, refuses a version that also holds the ODS/CSV files, and writes `build_record.json` beside the structure it builds (#53) |
 | `mask/<id>/` | `rules.csv` |
 | `feed/<id>/` | per-feed declared list; default = "every file in `current/` not matching `*.bib` / `*.md`" |
 
@@ -294,35 +294,35 @@ input-bytes that produced it.
 
 ## Pipeline and knobs
 
-A **knob** is an UPPER_CASE name that a driver lists in its `KNOBS` tuple: for Stages 2
-and 3 a field of the case spec's section, which `--set` replaces
+A **knob** is an UPPER_CASE name of a stage: for Stages 2 and 3 a field of the case spec's section, which `--set` replaces
 ([case.py](../src/pysuto/case.py), #120), for Stage 4 a constant of the `# USER CONFIGURATION` block of
-[stages.py](../src/pysuto/stages.py) (`OPT_KNOBS`, #186). Every Stage 2–4 driver takes `--set KNOB=VALUE`
-(repeatable; VALUE a Python literal, type-checked against the constant before `main()`
+[stages.py](../src/pysuto/stages.py) (`OPT_KNOBS`, #186). Every stage is a subcommand of the package command, built from the one
+table of [steps.py](../src/pysuto/steps.py) (`STEP_TABLE`, #244). The Stage 2–4 subcommands take `--set KNOB=VALUE`
+(repeatable; VALUE a Python literal, type-checked against the constant before the stage
 loads anything) and `--run-id-file PATH`; the applied pairs land in the sidecar's
 `stage_config["overrides"]` beside the effective values, which the existing keys keep
 recording ([knobs.py](../src/pysuto/knobs.py), #100):
 
 ```bash
-python scripts/run_solver.py --const-run-id <id> --set TOL_GAP_REL=1e-6 --set QP_VARIABLES=flows
+python -m pysuto opt --case scripts/copper.py --data-dir data --const-run-id <id> \
+    --set TOL_GAP_REL=1e-6 --set QP_VARIABLES=flows
 ```
 
-The Stage 2–6 drivers share `--case`, `--data-dir` and `--run-id-file`; what differs, and why (#219):
+Every stage subcommand takes `--case` (required), `--data-dir` (required), `--label` (default the case id) and `--run-id-file`, and prints the run id it persisted (`feed`: the feed run ids, one per line). It takes the stage lock of `<data-dir>/proc`. What differs between stages follows from the table:
 
-| Option | Stage 2 | 3 | 4 | 5 | 6 |
-|---|---|---|---|---|---|
-| upstream run | `--feed-id` (repeatable) | `--imp-run-id` | `--const-run-id` | positional `opt_run_id` | positional `opt_run_id` |
-| `--set` (knobs) | yes | yes | yes | no: Stage 5 has no knobs (constants of `stages`) | no: its one knob is `--primary` |
-| `--config` | yes | yes | no: Stage 4 reads the acc id from the const sidecar | no | no |
-| `--imp-dir` / `--const-dir` | `--imp-dir` (output) | `--imp-dir` (input), `--const-dir` (output) | `--const-dir` (input) | no | no |
+| Option | `feed` | `imp` (2) | `const` (3) | `opt` (4) | `uncprop` (5) | `psut` (6) |
+|---|---|---|---|---|---|---|
+| upstream run | none | `--feed-run-id` (repeatable) | `--imp-run-id` | `--const-run-id` | `--opt-run-id` | `--opt-run-id` |
+| `--set` (knobs) | no | yes | yes | yes | no: no knobs (constants of `stages`) | no: its one knob is `--primary` |
+| `--config` | no | yes | yes | no: Stage 4 reads the acc id from the const sidecar | no | no |
+| run directories | none | `--imp-dir` (output) | `--imp-dir` (input), `--const-dir` (output) | `--const-dir` (input) | none | none |
+| own flags | none | `--pin-inputs-from` | none | `--prior-mode cold\|warm` | none | `--primary`, `--timesteps`, `--sankey`, `--figs-dir`, `--no-png` |
 
-The upstream id is an option where a stage reads an input directory a sweep redirects (`--imp-dir`,
-`--const-dir`, #108) and positional where the stage resolves its parents from the sidecar and
-only one id exists. `scripts/solver_stats.py` takes its `opt_run_id` as a required argument.
+A stage takes a run directory (`--imp-dir`, `--const-dir`, #108) where a sweep redirects it to a scratch store: the `relocatable` stages of the table. The builds and the re-renders that are not stages are commands too: `python -m pysuto acc --id <id> --data-dir <dir>`, `solver-stats <opt_run_id> --years …`, `solve-diag <opt_run_id>` and `uncprop-diag <uncprop_run_id>`, each with `--data-dir`. `solver-stats` takes its `opt_run_id` as a required argument.
 
 [pipeline.py](../src/pysuto/pipeline.py) composes the stages as steps (#103). It runs each
-step in a fresh child process (`python -m pysuto._step`) that calls the `pysuto.stages.run_*`
-function with the same overrides (same names, types and precedence as `--set`; the child's memory
+step in a fresh child process, the subcommand of its name (`python -m pysuto imp …`, the command line `Step.argv` writes from the table), that calls the `pysuto.stages.run_*`
+function with the same overrides (the child's `--set`; the child's memory
 returns to the system, ADR 0045), never importing `scripts/`, and threads the run ids into a `Chain` ([ADR 0045](adr/0045-knobs-are-overridden-at-the-driver-boundary.md)):
 
 ```python
@@ -337,7 +337,7 @@ chain = Pipeline(steps=("imp", "const", "opt"), base=base, case="scripts/copper.
 upstream from `base`. Knobs listed in `pipeline.TIED` (the cross-stage `P_PROP`) must be
 set together and to one value. A driver exiting non-zero raises `StepFailed` with the tail
 of its output (`<data-dir>/logs/pipeline/<slug>_<step>.log`, the label with every run of characters outside `[\w.-]` replaced by `_`). Every registry-writing driver takes
-`data/proc/.stage.lock` (#101), so a pipeline and a hand-run driver cannot interleave.
+`data/proc/.stage.lock` (#101), so a pipeline and a hand-run subcommand cannot interleave.
 
 A **sweep** runs a set of chains that differ only in knob values and records them as one
 `sweep` run (#105), after scikit-learn's `ParameterSampler` / `ParameterGrid`. An `Axis`

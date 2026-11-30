@@ -256,7 +256,7 @@ def test_load_refuses_a_structure_saved_before_roles(tmp_path):
             del meta[key]
 
     _rewrite(_saved(tmp_path), drop_the_119_keys)
-    with pytest.raises(ValueError, match="saved before roles.*scripts/acc.py --id cu"):
+    with pytest.raises(ValueError, match="saved before roles.*pysuto acc --id cu"):
         acc_store.load("cu", storage_dir=str(tmp_path))
 
 

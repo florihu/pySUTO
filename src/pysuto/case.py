@@ -136,7 +136,7 @@ class CascadeStep:
 
 @dataclass(frozen=True)
 class ImpSection(Section):
-    """The Stage 2 section (``collect_aggregate_impute.py``).
+    """The Stage 2 section (``python -m pysuto imp``).
 
     ``cascade`` declares the fixpoint group as data: its entries (:class:`FillEntry`,
     :class:`CascadeStep`) in declaration order; the knob ``CASCADE_ORDER`` (empty:
@@ -199,7 +199,7 @@ class ImpSection(Section):
 
 @dataclass(frozen=True)
 class ConstSection(Section):
-    """The Stage 3 section (``constraints.py``).
+    """The Stage 3 section (``python -m pysuto const``).
 
     ``builders(ctx)`` returns the constraint builders in registration order.
     ``nodata_anchor_exempt(ctx)`` returns ``(mask, n)``: the per-edge exemption

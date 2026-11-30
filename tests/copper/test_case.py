@@ -250,8 +250,8 @@ def test_the_library_never_imports_the_tutorial():
     offenders = []
     for path in SRC.rglob("*.py"):
         if (top[0] in path.relative_to(SRC).parts
-                or path.name in ("__main__.py", "_step.py")):
-            continue        # the tutorial, ``python -m pysuto`` (#125), its child (#186)
+                or path.name == "__main__.py"):
+            continue        # the tutorial, ``python -m pysuto`` (#125)
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             names = ([a.name for a in node.names] if isinstance(node, ast.Import)
                      else [node.module or ""] if isinstance(node, ast.ImportFrom)

@@ -12,13 +12,27 @@ to any later stage::
 (``mylab.zinc``) or a file path (``./zinc_case.py``), each naming a module that declares a
 :class:`~pysuto.case.CaseSpec` ``CASE`` (:func:`pysuto.case.resolve_case`, #187).
 
-The stages are :data:`pysuto.pipeline.ALL_STEPS`. ``--from feed`` runs the case's Stage 1
+The stages are :data:`pysuto.steps.ALL_STEPS`. ``--from feed`` runs the case's Stage 1
 hook (``CaseSpec.stage1``) and needs no base; any later ``--from`` takes its upstream
-from ``--base <opt_run_id>`` (the base chain's parents, as ``Chain.from_opt_run``). The
-stage functions are :mod:`pysuto.stages`, called by the private child entry point
-:mod:`pysuto._step` with the ``--case`` reference; the command needs no ``scripts/``
-directory. ``--data-dir`` is required, and a relative one is relative to the working
-directory.
+from ``--base <opt_run_id>`` (the base chain's parents, as ``Chain.from_opt_run``). Each
+step is the subcommand of its name, below, started as a child with the ``--case``
+reference; the command needs no ``scripts/`` directory. ``--data-dir`` is required, and a
+relative one is relative to the working directory.
+
+One stage alone, from an explicit upstream run, is the subcommand of its name, built from
+the table of :mod:`pysuto.steps` (``--set KNOB=VALUE`` where the stage has knobs, its own
+flags, ``--run-id-file``)::
+
+    python -m pysuto feed    --case C --data-dir D
+    python -m pysuto imp     --case C --data-dir D --feed-run-id F [--feed-run-id F2]
+    python -m pysuto const   --case C --data-dir D --imp-run-id I
+    python -m pysuto opt     --case C --data-dir D --const-run-id K [--prior-mode warm]
+    python -m pysuto uncprop --case C --data-dir D --opt-run-id O
+    python -m pysuto psut    --case C --data-dir D --opt-run-id O [--sankey 2020]
+
+and the commands of :mod:`pysuto.commands`: ``acc``, ``solver-stats``, ``solve-diag``
+and ``uncprop-diag``. A step prints the run id it persisted (``feed``: the feed run ids,
+one per line).
 
 Output: the command prints one line per stage it ran (``--from`` to ``--to``) to stdout,
 the stage name and the run id(s) it produced (``feed`` lists its three feed runs), and
@@ -44,9 +58,11 @@ import os
 import sys
 
 from pysuto.case import add_case_arg, case_from_args
+from pysuto.commands import COMMANDS
 from pysuto.compare import CompareError, compare_chains, format_report
 from pysuto.logging import configure_file_logs, use_utf8_stdio
-from pysuto.pipeline import ALL_STEPS, Chain, Pipeline
+from pysuto.pipeline import Chain, Pipeline
+from pysuto.steps import ALL_STEPS, STEP_TABLE, DataLayout
 from pysuto.tutorial import copy_tutorial
 
 
@@ -69,6 +85,12 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--label", default=None,
                      help="Label of every run past feed (default: the case id); the "
                           "feed step takes none.")
+    for st in STEP_TABLE:
+        step_parser = sub.add_parser(st.name, help=st.summary)
+        step_parser.set_defaults(step_parser=step_parser)   # its own parser.error
+        st.add_arguments(step_parser)
+    for cmd in COMMANDS:
+        cmd.add_arguments(sub.add_parser(cmd.name, help=cmd.summary))
     tut = sub.add_parser("tutorial", help="Copy the tutorial notebooks into a folder.")
     tut.add_argument("dest", nargs="?", default="pysuto-tutorial",
                      help="Folder to write; must not exist or be empty "
@@ -89,6 +111,14 @@ def main(argv=None) -> int:
     use_utf8_stdio()            # its own errors and run ids, like the steps it starts
     parser = _parser()
     args = parser.parse_args(argv)
+    for st in STEP_TABLE:
+        if args.command == st.name:
+            print(st.execute(args, args.step_parser))
+            return 0
+    for cmd in COMMANDS:
+        if args.command == cmd.name:
+            cmd.run(args)
+            return 0
     if args.command == "tutorial":
         try:
             written = copy_tutorial(args.dest)
@@ -113,10 +143,10 @@ def main(argv=None) -> int:
                      "--from feed has none")
     if args.first != "feed" and args.base is None:
         parser.error(f"--from {args.first} needs --base <opt_run_id> for its upstream")
-    configure_file_logs(os.path.join(args.data_dir, "logs"))
+    configure_file_logs(DataLayout(args.data_dir).logs)
     base = None
     if args.base is not None:
-        base = Chain.from_opt_run(args.base, root=os.path.join(args.data_dir, "proc"))
+        base = Chain.from_opt_run(args.base, root=DataLayout(args.data_dir).proc)
     try:
         pipeline = Pipeline(steps=ALL_STEPS[first:last + 1], base=base, cwd=os.getcwd(),
                             case=args.case, data_dir=args.data_dir,

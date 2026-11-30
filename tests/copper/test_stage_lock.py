@@ -151,16 +151,11 @@ DRIVERS = [
     ("icsg_feed.py",                []),
     ("baci_feed.py",                []),
     ("crude_ore_feed.py",           []),
-    ("collect_aggregate_impute.py", ["--feed-id", "feed_x"]),
-    ("constraints.py",              ["--imp-run-id", "imp_x", "lbl"]),
-    ("run_solver.py",               ["--const-run-id", "const_x"]),
-    ("uncertainty_propagation.py",  ["opt_x"]),
-    ("psut.py",                     ["opt_x"]),
 ]
 
 
 @pytest.mark.parametrize("script,args", DRIVERS, ids=[d[0] for d in DRIVERS])
-def test_every_registry_writing_driver_refuses_to_start_while_the_lock_is_held(
+def test_every_feed_driver_refuses_to_start_while_the_lock_is_held(
         tmp_path, script, args):
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "config.yaml").write_text(
