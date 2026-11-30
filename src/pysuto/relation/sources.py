@@ -27,7 +27,8 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from .param_relation import CONC_ACCEPTS, ParamRelationResolver, get_edge_cache
+from .edge_catalog import edge_catalog
+from .param_relation import CONC_ACCEPTS, ParamRelationResolver
 from .params import read_params
 from .ratio_relation import ratio_relation
 
@@ -82,7 +83,7 @@ class ParamSource:
         pairs = [v[0] for v in best.values()]
         if twin:
             pairs = [p for p in pairs if p[2] > 0.0]
-        ei_exp = get_edge_cache(acc)[0]
+        ei_exp = edge_catalog(acc).frame
         pos = pd.Index(ei_exp["edge_id"].to_numpy()).get_indexer([p[1] for p in pairs])
         times = ei_exp["time"].astype(str).to_numpy()[pos]
         vals = ei_exp["valuation"].astype(str).to_numpy()[pos]

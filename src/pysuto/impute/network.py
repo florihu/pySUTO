@@ -51,7 +51,6 @@ from pysuto.relation.balance import node_balance_relations
 from pysuto.relation.param_relation import (
     ParamRelationResolver,
     conc_twin_map,
-    get_edge_cache,
 )
 from pysuto.relation.params import read_params
 from pysuto.relation.prior import solve_lone_unknown
@@ -188,7 +187,6 @@ class NetworkImputer(BaseImputer):
     # -- setup --------------------------------------------------------------
 
     def prepare(self, acc) -> None:
-        get_edge_cache(acc)  # warm the per-acc edge cache used by the resolver
         resolver = ParamRelationResolver(acc)
         # The ADR 0010 guard sets live for the whole Stage 2 run: the engine re-runs
         # impute() in every cascade pass, and a pass that forgot the earlier relaxed
