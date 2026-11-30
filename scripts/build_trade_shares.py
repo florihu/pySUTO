@@ -69,11 +69,8 @@ Scrap is an ICSG Use type but is NOT traded → deliberately excluded.
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
-
-import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -82,14 +79,13 @@ from copper_feed import (
     BACI_ID, BOUND_DOMESTIC_SECTORS, CATHODE_CARRIER_SECTOR_TO, SIGNED_SECTORS_TO,
     TRADED_SECTORS,
     WITHHOLD_CHAIN_INCONSISTENT,
-    chain_inconsistent_refining, icsg_raw_production, icsg_raw_usage, latest_feed_run,
+    chain_inconsistent_refining, icsg_raw_production, icsg_raw_usage,
     trade_share_parents)
 from pysuto.config import load_config
 from feedprep.trade_shares import (
     baci_observed_regions, build_edges_frame, compute_trade_share_weights,
     imports_exhausted_groups, traded_conc_lookup)
-from pysuto.input_registry import PARAMS_PARENTS, InputRegistries
-from pysuto.registry import stage_lock
+from feedprep.run_context import BuilderRun
 
 # ---------------------------------------------------------------------------
 # USER CONFIGURATION
@@ -99,81 +95,23 @@ from pysuto.registry import stage_lock
 # actually emitted this run:
 SECTORS = list(TRADED_SECTORS)
 
-_INPUT_ROOT = os.path.join("data", "input")
-ACC_DIR     = os.path.join("data", "proc", "acc")
-FEED_REG    = os.path.join("data", "proc", "feed", "registry")
-OUT_DIR     = os.path.join(_INPUT_ROOT, "params", "trade_shares", "current")
 
-
-def set_data_dir(data_dir: str) -> None:
-    """Point the script at ``data_dir`` instead of ``data`` (the Stage 1 hook, #109)."""
-    global _INPUT_ROOT, ACC_DIR, FEED_REG, OUT_DIR
-    _INPUT_ROOT = os.path.join(data_dir, "input")
-    ACC_DIR     = os.path.join(data_dir, "proc", "acc")
-    FEED_REG    = os.path.join(data_dir, "proc", "feed", "registry")
-    OUT_DIR     = os.path.join(_INPUT_ROOT, "params", "trade_shares", "current")
-
-
-# ---------------------------------------------------------------------------
-# I/O helpers
-# ---------------------------------------------------------------------------
-
-def _latest_feed_froot(label: str):
-    run = latest_feed_run(FEED_REG, label)
-    print(f"   {label:10s} ← {os.path.basename(run)}")
-    return np.load(os.path.join(run, "result.npz"))["F_root"]
-
-
-def write_parents(out_dir: str, inputs: InputRegistries) -> dict:
-    """Record the weights' parents (#53) beside their params.csv, where the params registry
-    hashes it, so a rebuild from another run is a new version; return them."""
-    built_from = trade_share_parents(inputs, FEED_REG)
-    with open(os.path.join(out_dir, PARAMS_PARENTS), "w", encoding="utf-8") as f:
-        json.dump(built_from, f, indent=2, sort_keys=True)
-    return built_from
-
-
-def check_baci_feed_current(inputs: InputRegistries, registry_dir: str) -> None:
-    """Raise unless the newest BACI feed run was built from the BACI input in force.
-
-    ``trade_share_parents`` names that run, but a BACI input registered after it ran would
-    leave the weights consistent with a run that read the older matrix (#53's class).
-    """
-    run = latest_feed_run(registry_dir, BACI_ID)
-    with open(os.path.join(run, "metadata.json"), encoding="utf-8") as f:
-        built = json.load(f)["parents"]["inputs"]["feed"]["version"]
-    now = inputs.feed.entry(BACI_ID)["version"]
-    if built != now:
-        raise ValueError(f"{os.path.basename(run)} was built from {BACI_ID} v{built}, but "
-                         f"v{now} is in force — rerun baci_feed first")
-
-
-def _input_registries():
-    """Read-only: a lookup never versions a ``current/`` (#93)."""
-    return InputRegistries.load(root=_INPUT_ROOT)
-
-
-def _register_inputs():
-    """Version every edited ``current/`` — ``main``'s call, as a pipeline step's."""
-    return InputRegistries.initialize(root=_INPUT_ROOT)
-
-
-def main() -> None:
+def main(run: BuilderRun) -> None:
     print("=" * 60)
     print("Building BACI trade-share weights (ADR 0002 option D)")
     print(f"   sectors: {SECTORS}  (Scrap excluded — not traded)")
-    _register_inputs()
-    inputs = _input_registries()
-    check_baci_feed_current(inputs, FEED_REG)
+    run.register()
+    inputs = run.inputs()
+    run.check_feed_current(BACI_ID)
 
     acc_id = load_config().pipeline.acc_id
-    acc = acc_store.load(id=acc_id, storage_dir=ACC_DIR)
+    acc = acc_store.load(id=acc_id, storage_dir=run.acc_dir)
     conc_lookup = traded_conc_lookup(inputs.params.resolve("conc") / "params.csv",
                                      acc.valuation_roles.gross, TRADED_SECTORS)
     _wild = {s_: v for (s_, r_), v in conc_lookup.items() if r_ == "*"}
     _reg = len(conc_lookup) - len(_wild)
     print(f"   conc: {_wild}" + (f"  (+{_reg} region-resolved rows)" if _reg else ""))
-    baci = _latest_feed_froot("baci")
+    _, baci = run.feed_froot("baci")
 
     edges = build_edges_frame(acc, baci, SECTORS, SIGNED_SECTORS_TO,
                               CATHODE_CARRIER_SECTOR_TO)
@@ -229,19 +167,21 @@ def main() -> None:
           f"{recovered:,.0f} kt CC of ICSG usage that previously went "
           f"undistributed")
 
-    os.makedirs(OUT_DIR, exist_ok=True)
+    out_dir = run.current_dir("params", "trade_shares")
+    os.makedirs(out_dir, exist_ok=True)
     # Named params.csv because the params input-registry only hashes that file
     # for content-versioning (input_registry _LOAD_BEARING["params"]).
-    out_csv = os.path.join(OUT_DIR, "params.csv")
+    out_csv = os.path.join(out_dir, "params.csv")
     shares.to_csv(out_csv, index=False)
     print(f"   wrote {len(shares):,} weight rows → {out_csv}")
-    built_from = write_parents(OUT_DIR, _input_registries())
+    built_from = run.write_parents(out_dir, trade_share_parents(run.inputs(),
+                                                                run.feed_registry))
     print(f"   built from : {built_from['upstream']['feed_run_ids']}, {built_from['inputs']}")
     print(f"   consumer groups: "
           f"{shares.groupby(['root_sector_from','root_sector_to','root_region_to','root_time']).ngroups:,}")
 
     # Snapshot/version the artifact via the params registry (provenance).
-    entry = _register_inputs().params.entry("trade_shares")
+    entry = run.register().params.entry("trade_shares")
     print(f"   registered trade_shares v{entry['version']} ({entry['code']})")
 
 
@@ -250,6 +190,6 @@ if __name__ == "__main__":
     ap.add_argument("--data-dir", default="data",
                     help="data root holding input/ and proc/ (default: %(default)s)")
     args = ap.parse_args()
-    set_data_dir(args.data_dir)
-    with stage_lock("build_trade_shares", root=os.path.join(args.data_dir, "proc")):
-        main()
+    run = BuilderRun(args.data_dir)
+    with run.lock("build_trade_shares"):
+        main(run)

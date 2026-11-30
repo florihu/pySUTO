@@ -71,24 +71,21 @@ from __future__ import annotations
 
 import argparse
 import glob
-import json
 import os
 import sys
 
-import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from pysuto import acc_store
-from copper_feed import ORE_GRADE_LABELS, latest_feed_run
+from copper_feed import ORE_GRADE_LABELS
 from pysuto.config import load_config
-from pysuto.registry import stage_lock
+from feedprep.run_context import BuilderRun
 from feedprep.ore_grade import (
     MARGIN_REL_CARRY, build_param_rows, build_production_frame, build_tailings_rows,
     carry_grades_forward, compute_insitu_grades, compute_tailings_grades, region_bands,
     tailings_bands)
-from pysuto.input_registry import PARAMS_PARENTS, InputRegistries
 from pysuto.relation.params import read_params
 
 # ---------------------------------------------------------------------------
@@ -97,67 +94,26 @@ from pysuto.relation.params import read_params
 # The margins (MARGIN_REL, MARGIN_REL_CARRY) are ``feedprep.ore_grade``'s; the sector
 # labels the case's, ``copper_feed``.
 
-_INPUT_ROOT = os.path.join("data", "input")
-ACC_DIR     = os.path.join("data", "proc", "acc")
-FEED_REG    = os.path.join("data", "proc", "feed", "registry")
-OG_DIR      = os.path.join(_INPUT_ROOT, "params", "ore_grade", "current")
-OUT_CSV     = os.path.join(OG_DIR, "params.csv")
 
-
-def set_data_dir(data_dir: str) -> None:
-    """Point the script at ``data_dir`` instead of ``data`` (as the other builders do)."""
-    global _INPUT_ROOT, ACC_DIR, FEED_REG, OG_DIR, OUT_CSV
-    _INPUT_ROOT = os.path.join(data_dir, "input")
-    ACC_DIR     = os.path.join(data_dir, "proc", "acc")
-    FEED_REG    = os.path.join(data_dir, "proc", "feed", "registry")
-    OG_DIR      = os.path.join(_INPUT_ROOT, "params", "ore_grade", "current")
-    OUT_CSV     = os.path.join(OG_DIR, "params.csv")
-
-
-# ---------------------------------------------------------------------------
-# I/O helpers (build_trade_shares pattern)
-# ---------------------------------------------------------------------------
-
-def _latest_feed_froot(label: str) -> tuple[str, np.ndarray]:
-    """``(run id, F_root)`` of the newest ``feed_<label>_*`` run."""
-    run = latest_feed_run(FEED_REG, label)
-    print(f"   {label:10s} ← {os.path.basename(run)}")
-    return os.path.basename(run), np.load(os.path.join(run, "result.npz"))["F_root"]
-
-
-def write_parents(out_dir: str, feed_run_ids: list) -> dict:
-    """Record the params' parents beside their params.csv, where the params registry hashes
-    it: the ICSG and crude-ore feed runs they were built from and the eff and conc versions
-    in force, in a sidecar's vocabulary (the ``trade_shares`` record's form, #53)."""
-    reg = InputRegistries.load(root=_INPUT_ROOT).params
-    built_from = {"upstream": {"feed_run_ids": list(feed_run_ids)},
-                  "inputs": {"params": {i: reg.entry(i)["version"] for i in ("conc", "eff")}}}
-    with open(os.path.join(out_dir, PARAMS_PARENTS), "w", encoding="utf-8") as f:
-        json.dump(built_from, f, indent=2, sort_keys=True)
-    return built_from
-
-
-def _eff_nominals() -> tuple[float, float]:
-    inputs = InputRegistries.load(root=_INPUT_ROOT)       # read-only (#93)
-    csv = inputs.params.resolve("eff") / "params.csv"
+def _eff_nominals(run: BuilderRun) -> tuple[float, float]:
+    csv = run.inputs().params.resolve("eff") / "params.csv"
     eff = {row.param_id: float(row.value_nominal) for row in read_params(csv, ("efficiency",))}
     return eff["effmfflotation"], eff["effsxew"]
 
 
-def _conc_nominals() -> tuple[float, float]:
+def _conc_nominals(run: BuilderRun) -> tuple[float, float]:
     """Product conc nominals (Concentrate, CSXEW) from the conc params file."""
-    inputs = InputRegistries.load(root=_INPUT_ROOT)       # read-only (#93)
-    csv = inputs.params.resolve("conc") / "params.csv"
+    csv = run.inputs().params.resolve("conc") / "params.csv"
     conc = {row.param_id: float(row.value_nominal) for row in read_params(csv, ("concentration",))}
     return conc["concconcentratesupply"], conc["conccsxewsupply"]
 
 
-def load_factor_fallback() -> pd.DataFrame:
+def load_factor_fallback(og_dir: str) -> pd.DataFrame:
     """S&P factor per (root region, year); ROW = arithmetic mean of members."""
-    fac_files = sorted(glob.glob(os.path.join(OG_DIR, "all_integrated_est_fac_*.csv")))
+    fac_files = sorted(glob.glob(os.path.join(og_dir, "all_integrated_est_fac_*.csv")))
     raw = pd.read_csv(fac_files[-1], sep=None, engine="python")
     raw = raw[raw["material_id"] == "Me.Cu"]
-    amap = pd.ExcelFile(os.path.join(OG_DIR, "ore_grade_map.xlsx")).parse("alphanumiso_map")
+    amap = pd.ExcelFile(os.path.join(og_dir, "ore_grade_map.xlsx")).parse("alphanumiso_map")
     m = raw.merge(amap[["alphanumiso", "root_region"]], on="alphanumiso", how="inner")
     out = (m.groupby(["root_region", "year"])["factor"].mean()
              .reset_index()
@@ -166,23 +122,25 @@ def load_factor_fallback() -> pd.DataFrame:
     return out
 
 
-def main() -> None:
+def main(run: BuilderRun) -> None:
     print("=" * 60)
     print("Building in-situ ore-grade params (ADR 0015)")
-    InputRegistries.initialize(root=_INPUT_ROOT)   # the step registers; lookups read (#93)
+    run.register()   # the step registers; lookups read (#93)
 
     acc_id = load_config().pipeline.acc_id
-    acc = acc_store.load(id=acc_id, storage_dir=ACC_DIR)
-    eff_mf, eff_sxew = _eff_nominals()
+    acc = acc_store.load(id=acc_id, storage_dir=run.acc_dir)
+    eff_mf, eff_sxew = _eff_nominals(run)
     print(f"   eff_MF={eff_mf}  eff_SXEW={eff_sxew}  (from eff params)")
-    icsg_run,  icsg  = _latest_feed_froot("icsg")
-    crude_run, crude = _latest_feed_froot("crude_ore")
+    icsg_run,  icsg  = run.feed_froot("icsg")
+    crude_run, crude = run.feed_froot("crude_ore")
 
-    conc_concentrate, conc_csxew = _conc_nominals()
+    conc_concentrate, conc_csxew = _conc_nominals(run)
     print(f"   conc_Concentrate={conc_concentrate}  conc_CSXEW={conc_csxew}  (from conc params)")
 
+    og_dir  = run.current_dir("params", "ore_grade")
+    out_csv = os.path.join(og_dir, "params.csv")
     prod = build_production_frame(acc, icsg, crude, ORE_GRADE_LABELS)
-    observed = compute_insitu_grades(prod, load_factor_fallback(), eff_mf, eff_sxew)
+    observed = compute_insitu_grades(prod, load_factor_fallback(og_dir), eff_mf, eff_sxew)
     carried = carry_grades_forward(observed, prod)
     grades = pd.concat([observed, carried], ignore_index=True)
     tails = compute_tailings_grades(prod, grades, eff_mf, eff_sxew,
@@ -217,14 +175,16 @@ def main() -> None:
             print(f"   {r:10s} g range {s.g.min()*100:.3f}–{s.g.max()*100:.3f} %  "
                   f"(2015: {float(s[s.time=='2015'].g.iloc[0])*100:.3f} %)" if (s.time == '2015').any() else "")
 
-    os.makedirs(OG_DIR, exist_ok=True)
-    params.to_csv(OUT_CSV, index=False)
-    print(f"   wrote {len(params):,} param rows → {OUT_CSV}")
-    built_from = write_parents(OG_DIR, [icsg_run, crude_run])
+    os.makedirs(og_dir, exist_ok=True)
+    params.to_csv(out_csv, index=False)
+    print(f"   wrote {len(params):,} param rows → {out_csv}")
+    reg = run.inputs().params
+    built_from = run.write_parents(og_dir, {
+        "upstream": {"feed_run_ids": [icsg_run, crude_run]},
+        "inputs": {"params": {i: reg.entry(i)["version"] for i in ("conc", "eff")}}})
     print(f"   built from : {built_from['upstream']['feed_run_ids']}, {built_from['inputs']}")
 
-    inputs = InputRegistries.initialize(root=_INPUT_ROOT)
-    entry = inputs.params.entry("ore_grade")
+    entry = run.register().params.entry("ore_grade")
     print(f"   registered ore_grade v{entry['version']} ({entry['code']})")
 
 
@@ -233,6 +193,6 @@ if __name__ == "__main__":
     ap.add_argument("--data-dir", default="data",
                     help="data root holding input/ and proc/ (default: %(default)s)")
     args = ap.parse_args()
-    set_data_dir(args.data_dir)
-    with stage_lock("build_ore_grade", root=os.path.join(args.data_dir, "proc")):
-        main()
+    run = BuilderRun(args.data_dir)
+    with run.lock("build_ore_grade"):
+        main(run)

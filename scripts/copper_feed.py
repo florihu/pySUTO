@@ -28,7 +28,6 @@ non_producer_mask, production_zero_mask, stamp_observed_zeros   The observed zer
 from __future__ import annotations
 
 import dataclasses
-import glob
 import json
 import os
 import subprocess
@@ -45,6 +44,7 @@ from feedprep.ore_grade import OreGradeLabels
 from feedprep.trade_shares import (check_parents_record, decoded_edges,
                                           trade_share_parents as _trade_share_parents)
 from feedprep.reexport import MAX_CV_SCALE, icsg_aggregate_members
+from feedprep.run_context import latest_feed_run
 from pysuto.input_registry import InputRegistries
 from pysuto.logging import get_logger, utf8_stdio_env
 from pysuto.relation.param_relation import expand_edge_index
@@ -648,14 +648,6 @@ def icsg_raw_production(inputs: InputRegistries, sectors,
 # =============================================================================
 # The trade-share weights' parents (#53)
 # =============================================================================
-
-def latest_feed_run(registry_dir: str, label: str) -> str:
-    """The newest ``feed_<label>_*`` run directory under ``registry_dir``."""
-    dirs = sorted(glob.glob(os.path.join(registry_dir, f"feed_{label}_*")))
-    if not dirs:
-        raise FileNotFoundError(f"no feed_{label}_* run under {registry_dir}")
-    return dirs[-1]
-
 
 def trade_share_parents(inputs: InputRegistries, registry_dir: str) -> dict:
     """The parents the trade-share weights are built from, as they stand now: the newest
