@@ -176,7 +176,9 @@ class Conditioning:
     sigma_c_floor:          float = SIGMA_C_FLOOR
 
     @classmethod
-    def from_stage_config(cls, stage_config: Optional[dict], run_id: str = "") -> "Conditioning":
+    def from_stage_config(
+        cls, stage_config: Optional[dict], run_id: str = "",
+    ) -> "Conditioning":
         """The floors an opt run recorded; see :func:`recorded_conditioning`."""
         return cls(**recorded_conditioning(stage_config or {}, run_id))
 
@@ -184,7 +186,9 @@ class Conditioning:
         """The four floors under the keys the opt sidecar's ``stage_config`` uses."""
         return asdict(self)
 
-    def prior(self, a_0: np.ndarray, sigma_a: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def prior(
+        self, a_0: np.ndarray, sigma_a: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray]:
         """:func:`condition_prior` with these floors."""
         return condition_prior(
             a_0, sigma_a,
@@ -193,11 +197,15 @@ class Conditioning:
             ceiling_factor = self.sigma_a_ceiling_factor,
         )
 
-    def sigma_c(self, sigma_c: np.ndarray, hard_mask: Optional[np.ndarray] = None) -> np.ndarray:
+    def sigma_c(
+        self, sigma_c: np.ndarray, hard_mask: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
         """:func:`condition_sigma_c` with this floor."""
         return condition_sigma_c(sigma_c, floor=self.sigma_c_floor, hard_mask=hard_mask)
 
-    def soft_sigma_c(self, sigma_c: np.ndarray, soft: np.ndarray, period: str) -> np.ndarray:
+    def soft_sigma_c(
+        self, sigma_c: np.ndarray, soft: np.ndarray, period: str,
+    ) -> np.ndarray:
         """σ_c of one period's rows, conditioned on the ``soft`` rows (a hard row has
         no σ_c in the QP; it gets 1.0, unused).
 
