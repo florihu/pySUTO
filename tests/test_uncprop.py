@@ -842,12 +842,6 @@ class TestGuardsAndDiagnostics:
         with pytest.raises(ValueError, match="no cols_t / rows_t"):
             prop.compute("opt_fake")
 
-    def test_dependent_kept_rows_are_refused_by_the_whitened_qr(self):
-        from pysuto.uncprop import KalmanUncProp
-        G_k = sp.csr_matrix(np.array([[1.0], [2.0]]))     # two hard rows on one live edge
-        with pytest.raises(ValueError, match="dependent"):
-            KalmanUncProp._whitened_qr(G_k, np.ones(1), np.zeros(2))
-
     def test_kappa_max_is_recorded_and_in_the_unit_interval(self, tmp_path, monkeypatch):
         r = _one_year_result(_FOUR_EDGE_ROWS, _FOUR_EDGE_SIGMA_A2, [5, 3, 2, 4], monkeypatch,
                              tmp_path)
@@ -944,3 +938,61 @@ class TestSIInvariants:
             cov[name] = res.aggregates.cov_post
         np.testing.assert_allclose(cov["soft"], cov["hard"], rtol=1e-6, atol=1e-8)
         assert np.linalg.eigvalsh(np.diag(sigma_a2) - cov["hard"]).max() > 0.1
+
+
+# ---------------------------------------------------------------------------
+# PosteriorSystem: one year at the QP's active set
+# ---------------------------------------------------------------------------
+
+def _balance_year(sigma_c=(0.0,), **kw):
+    """One hard balance ``e0 − e1 = 0`` over three edges (σ_a = 1, 1, 2) as a
+    :class:`PeriodRows`; returns the :class:`PosteriorSystem` at ``a* = (1, 1, 2)``."""
+    from pysuto.uncprop import PeriodRows, PosteriorSystem
+    rows = PeriodRows(
+        G=sp.csr_matrix(np.array([[1.0, -1.0, 0.0]])), c=np.zeros(1),
+        hard=np.array([True]), sense=np.array(["eq"]), lower_bound=np.array([False]),
+        left_out=np.array([False]), residuals=np.zeros(1))
+    return PosteriorSystem.at_active_set(
+        rows, np.array([1.0, 1.0, 2.0]), np.asarray(sigma_c, dtype=float),
+        bind_tol=1e-6, rank_tol=1e-10, **kw)
+
+
+class TestPosteriorSystem:
+
+    def test_a_balance_contracts_its_two_edges_and_leaves_the_third(self):
+        ps = _balance_year()
+        np.testing.assert_allclose(ps.kappa, [0.5, 0.5, 0.0], rtol=1e-12)
+        np.testing.assert_allclose(ps.sigma_a_star, [np.sqrt(0.5), np.sqrt(0.5), 2.0],
+                                   rtol=1e-12)
+        assert ps.counts["n_rows_kept"] == 1 and ps.n_live == 3
+
+    def test_aggregate_of_the_balance_is_known_exactly(self):
+        ps = _balance_year()
+        W = np.array([[1.0, -1.0, 0.0], [0.0, 0.0, 1.0]]).T         # e0 − e1, e2
+        agg = ps.aggregate(sp.csr_matrix(W), np.array([1.0, 1.0, 2.0]))
+        np.testing.assert_array_equal(agg.nz, [0, 1])
+        np.testing.assert_allclose(agg.value, [0.0, 2.0])
+        np.testing.assert_allclose(agg.cov_prior, [[2.0, 0.0], [0.0, 4.0]], rtol=1e-12)
+        np.testing.assert_allclose(agg.cov_post, [[0.0, 0.0], [0.0, 4.0]], atol=1e-12)
+
+    def test_draws_are_the_projected_standard_normals_of_the_callers_generator(self):
+        ps = _balance_year()
+        d = ps.draws(5, np.random.default_rng(3))
+        xi = np.random.default_rng(3).standard_normal((3, 5))      # one call: (n_rows, n)
+        assert d.shape == (5, 3)
+        np.testing.assert_allclose(d[:, 2], 2.0 * xi[2], rtol=1e-12)
+        np.testing.assert_allclose(d[:, 0] - d[:, 1], 0.0, atol=1e-12)   # the hard row holds
+
+    def test_a_system_without_kept_rows_draws_the_prior(self):
+        from pysuto.uncprop import PeriodRows, PosteriorSystem
+        rows = PeriodRows(
+            G=sp.csr_matrix(np.array([[-1.0, 0.0]])), c=np.zeros(1), hard=np.array([True]),
+            sense=np.array(["le"]), lower_bound=np.array([False]),
+            left_out=np.array([False]), residuals=np.array([-5.0]))   # slack
+        ps = PosteriorSystem.at_active_set(rows, np.array([2.0, 3.0]), np.zeros(1),
+                                           bind_tol=1e-6, rank_tol=1e-10)
+        assert ps.counts["n_rows_kept"] == 0
+        np.testing.assert_array_equal(ps.sigma_a_star, [2.0, 3.0])
+        xi = np.random.default_rng(1).standard_normal((2, 4))
+        np.testing.assert_array_equal(ps.draws(4, np.random.default_rng(1)),
+                                      (np.array([[2.0], [3.0]]) * xi).T)
