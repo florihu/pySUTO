@@ -318,9 +318,12 @@ class SolverDiag:
         feed_dir:   str = "data/proc/feed/registry",
         label:      str = "",
         acc=None,
+        acc_dir:    Optional[str] = None,
     ) -> "SolverDiag":
         """Reconstruct results + ConstraintRun from disk; the frames' ``z`` divides by
-        the σ conditioned with the floors the opt sidecar recorded."""
+        the σ conditioned with the floors the opt sidecar recorded. ``acc_dir``, when
+        given and ``acc`` is not, is where the const run's structure is loaded from (it
+        must exist); otherwise the structure loads lazily from ``acc_store``'s default."""
         opt_reg = OptimRunRegistry(output_dir)
         if opt_run_id not in opt_reg._index:
             raise KeyError(
@@ -335,6 +338,8 @@ class SolverDiag:
 
         const_run = ConstraintRunRegistry(const_dir).load(const_run_id)
         warn_if_prefix_block_run(results, const_run)
+        if acc is None and acc_dir is not None:
+            acc = acc_store.load(const_run.acc_id, storage_dir=acc_dir)
 
         instance = cls(results, const_run, label=label or opt_run_id, acc=acc,
                        conditioning=recorded_conditioning(

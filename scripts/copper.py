@@ -6,10 +6,10 @@ the copper application as one :class:`pysuto.case.CaseSpec`, ``CASE``.
 
 - :class:`CopperImp` — every Stage 2 knob at its shipped value; ``CASCADE`` declares the
   fixpoint cascade as :class:`~pysuto.case.FillEntry` data and :func:`terminal` builds the
-  terminal imputers ``scripts/collect_aggregate_impute.py`` registers.
+  terminal imputers ``python -m pysuto imp`` registers.
 - :class:`CopperConst` — every Stage 3 knob at its shipped value;
   :func:`nodata_anchor_exempt` selects the no-data anchor's exemption and
-  :func:`builders` builds the constraint builders ``scripts/constraints.py`` registers.
+  :func:`builders` builds the constraint builders ``python -m pysuto const`` registers.
 - The three copper feeds as :class:`pysuto.feedpipe.FeedSpec` (``ICSG_FEED``,
   ``BACI_FEED``, ``CRUDE_ORE_FEED``, #143) are in ``copper_feed``, which this module
   imports one-way (``copper_feed`` imports nothing from here).

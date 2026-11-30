@@ -225,9 +225,15 @@ A per-stage plot suite that consumes a run's output (`AggDiagnostic`, `SolverDia
 imported into the data layer.
 
 **Pipeline**:
-The ordered stages, feed → imp → const → opt (→ uncprop → psut), each run by its driver and
+The ordered stages, feed → imp → const → opt (→ uncprop → psut), each run by its **step** and
 consuming the previous stage's run. A pipeline may start or stop at any stage.
 _Avoid_: "pipeline" for one stage's engine; "workflow".
+
+**Step**:
+One stage of the pipeline as a record of the table in `pysuto.steps`: the stage it reads, its knob
+protocol, whether its run directory may move and its own flags. The subcommand `python -m pysuto <step>`
+and the child process of a pipeline run are both built from that record.
+_Avoid_: "driver" (the former scripts); "stage" for the record.
 
 **Chain**:
 One lineage of runs through the pipeline, linked by `parents.upstream` — e.g. the **reference
@@ -235,8 +241,8 @@ chain** is the feed, imp, const and opt runs the manuscript cites.
 _Avoid_: "chaining" (that is plugin order inside an engine); "the run" for a whole lineage.
 
 **Knob**:
-A tuning constant of a stage driver (`P_PROP`, `ANCHOR_CV`, `TOL_GAP_REL`, the cascade order): an
-UPPER_CASE field of the case's section for Stages 2 and 3, a driver constant for Stage 4; its value is
+A tuning constant of a stage (`P_PROP`, `ANCHOR_CV`, `TOL_GAP_REL`, the cascade order): an
+UPPER_CASE field of the case's section for Stages 2 and 3, a constant of `pysuto.stages` for Stage 4; its value is
 recorded in the run's sidecar. Changing a knob is a measured change. In reader-facing text (manuscript,
 abstracts) the knobs a **sweep** varies are **judgement values**. _Avoid_: "hyperparameter"; "parameter"
 / "param" (those are the `params` input tables); "setting", "config"; "judgement parameter".

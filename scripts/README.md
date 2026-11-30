@@ -1,6 +1,6 @@
 # scripts: the copper application
 
-This folder holds the copper application of pySUTO: the case, the feed builders, the stage drivers and the reports. The library in `src/pysuto/` knows nothing about copper (ADR 0047). Run every script from the repository root.
+This folder holds the copper application of pySUTO: the case, the feed builders and the reports. The library in `src/pysuto/` knows nothing about copper (ADR 0047). Run every script from the repository root.
 
 The pipeline, the run ids and the knobs are in [docs/workflow.md](../docs/workflow.md). The stages are in [docs/architecture.md](../docs/architecture.md). The copper chain runs only in a checkout that holds the licensed source data.
 
@@ -10,7 +10,6 @@ The pipeline, the run ids and the knobs are in [docs/workflow.md](../docs/workfl
 |---|---|
 | [copper.py](copper.py) | The copper case: `CASE`, the Stage 2 and Stage 3 model as one `CaseSpec`. Pass it as `--case scripts/copper.py`. The Stage 2 and 3 knobs are fields of its sections, and the sidecars record every one of them; the class attribute `RECORDS` renames a key and `imp_extra_config` and `const_extra_config` add the values that are no knob. |
 | [copper_feed.py](copper_feed.py) | Stage 1 of the case: the three `FeedSpec`s and `run_stage1`, which runs the feed builds in their load-bearing order. |
-| [acc.py](acc.py) | Builds and saves the accounting structure of an id (`--id copper`). |
 
 ## Stage 1: feeds and builders
 
@@ -35,17 +34,18 @@ Run order matters (ADR 0024, 0027, 0030). `run_stage1` in `copper_feed.py` runs 
 - `icsg_parse/` parses the ICSG yearbooks. `icsg_clean.py` combines them and writes the ICSG feed input.
 - `crude_ore_parse_feed.py` parses the crude-ore dataset.
 
-## Stage drivers
+## Stages 2 to 6
 
-Each driver is a thin wrapper over a function of `pysuto.stages`. `python -m pysuto run` chains them.
+The stages are subcommands of the package command, and the copper case is `--case scripts/copper.py`. `python -m pysuto run` chains them. Each subcommand reads its upstream run from an explicit flag.
 
-| Stage | Driver | Diagnostics |
+| Stage | Command | Diagnostics |
 |---|---|---|
-| 2 | [collect_aggregate_impute.py](collect_aggregate_impute.py) | |
-| 3 | [constraints.py](constraints.py) | |
-| 4 | [run_solver.py](run_solver.py) | [solve_diag.py](solve_diag.py), [solver_stats.py](solver_stats.py) |
-| 5 | [uncertainty_propagation.py](uncertainty_propagation.py) | [uncprop_diag.py](uncprop_diag.py) |
-| 6 | [psut.py](psut.py) | |
+| acc | `python -m pysuto acc --id copper --data-dir data` | |
+| 2 | `python -m pysuto imp --case scripts/copper.py --data-dir data --feed-run-id <feed>` | |
+| 3 | `python -m pysuto const ... --imp-run-id <imp>` | |
+| 4 | `python -m pysuto opt ... --const-run-id <const>` | `solve-diag <opt>`, `solver-stats <opt>` |
+| 5 | `python -m pysuto uncprop ... --opt-run-id <opt>` | `uncprop-diag <uncprop>` |
+| 6 | `python -m pysuto psut ... --opt-run-id <opt>` | |
 
 ## Sweeps
 

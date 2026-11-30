@@ -151,8 +151,8 @@ class TestSeams:
         (tmp_path / "zinc_case.py").write_text(REEXPORT)
         pipe = Pipeline(steps=("opt",), base=Chain(feed_run_ids=(), const="const_x"),
                         cwd=str(tmp_path), case="./zinc_case.py", data_dir="d")
-        spec = pipe._spec("opt", pipe.base, {}, "l", "log")
-        assert spec.case == str(tmp_path / "zinc_case.py")
+        argv = pipe._argv("opt", pipe.base, {}, "l")
+        assert f"--case={tmp_path / 'zinc_case.py'}" in argv
 
     def test_python_m_pysuto_run_without_case_exits_2_and_lists_the_aliases(
             self, tmp_path):
@@ -178,7 +178,7 @@ def test_the_resolver_and_the_pipeline_load_no_case_module_until_an_alias_is_res
     """Runtime layering (#187): the library imports a bundled case only when it resolves
     an alias, so importing the resolver, the pipeline and the stages loads none."""
     src = str(Path(pysuto.__file__).resolve().parents[1])
-    code = ("import sys, pysuto.case, pysuto.pipeline, pysuto.stages, pysuto._step\n"
+    code = ("import sys, pysuto.case, pysuto.pipeline, pysuto.stages, pysuto.steps\n"
             "assert not [m for m in sys.modules if m.startswith('pysuto.tutorial')], "
             "'early'\n"
             "pysuto.case.resolve_case('toy')\n"
