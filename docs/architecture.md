@@ -161,13 +161,10 @@ cross-cutting (import nothing from the data layer):
 > rebuilding alone moved 21,709 kt CC from domestic residual onto import legs. Since #53 the builder
 > writes `parents.json` beside `params.csv` — the BACI feed run and the `baci`, `icsg`, `conc` and
 > `eff` versions it read — and `icsg_feed.py` refuses weights whose parents differ from what is in
-> force. The full order after a feed change is:
->
-> ```
-> BACI parse → register gross baci vN → icsg_clean.py --baci-version N --to-feed (→ icsg)
->   → build_baci_reexport.py --source-version N → baci_feed.py
->   → build_trade_shares.py → icsg_feed.py → Stage 2
-> ```
+> force. The full order after a feed change is the table `STEPS` in `scripts/copper_stage1.py`,
+> rendered in `scripts/README.md` (*Stage 1*) with each step's reads, writes and guard; the hook
+> `run_stage1` runs its automatic rows and checks its manual ones first, so a skipped or reordered
+> step fails by name.
 >
 > Since #63 the ICSG parse reads BACI too: `icsg_clean.py --baci-version N` nets imported anode
 > off the direct-to-refinery route using the registered **gross** BACI parse vN and records N in

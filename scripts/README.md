@@ -9,19 +9,36 @@ The pipeline, the run ids and the knobs are in [docs/workflow.md](../docs/workfl
 | File | What it is |
 |---|---|
 | [copper.py](copper.py) | The copper case: `CASE`, the Stage 2 and Stage 3 model as one `CaseSpec`. Pass it as `--case scripts/copper.py`. The Stage 2 and 3 knobs are fields of its sections. |
-| [copper_feed.py](copper_feed.py) | Stage 1 of the case: the three `FeedSpec`s and `run_stage1`, which runs the feed builds in their load-bearing order. |
+| [copper_feed.py](copper_feed.py) | Stage 1 of the case: the three `FeedSpec`s, the loaders and the raw-ICSG readers. |
+| [copper_stage1.py](copper_stage1.py) | The Stage 1 build order as the table `STEPS`, with its guards, the hook `run_stage1` and `drive`, the body of the feed drivers. |
 | [acc.py](acc.py) | Builds and saves the accounting structure of an id (`--id copper`). |
 
 ## Stage 1: feeds and builders
 
-Run order matters (ADR 0024, 0027, 0030). `run_stage1` in `copper_feed.py` runs the builders in order. The BACI parse, the gross registration and `icsg_clean.py --to-feed` stay manual.
+The build order is load-bearing (ADR 0024, 0027, 0030). [copper_stage1.py](copper_stage1.py) holds it once, as `STEPS`; `run_stage1` runs the rows marked hook, and the table below is `render_table(STEPS)`, which a test compares to this file. A manual row is never run: its check runs first, so a skipped step fails by name. A step the table orders wrongly fails in `validate`.
+
+<!-- stage1-table:begin -->
+| # | Step | Run by | Command | Reads | Writes | Guard |
+|---|---|---|---|---|---|---|
+| 1 | baci_parse | hand | `scripts/parse/baci_parse/baci_parse_feed.py` | raw:baci | parse:baci | Writes data/input/feed/baci/v0, which is not a registered gross version yet. |
+| 2 | register_gross_baci | hand | `InputRegistries.initialize` | parse:baci | input:baci_gross | Copy v0 into current/ with no reexport_ledger.csv; icsg_clean refuses a netted version. |
+| 3 | icsg_clean | hand | `scripts/parse/icsg_parse/icsg_clean.py --baci-version N --to-feed` | input:baci_gross, raw:icsg | input:icsg | Records N in the ICSG input's parents.json (#63). |
+| 4 | build_baci_reexport | hook | `scripts/build_baci_reexport.py --source-version N` | input:baci_gross, input:icsg | input:baci | Refuses an ICSG input parsed against another BACI version than N, or none (#63). |
+| 5 | baci_feed | hook | `scripts/baci_feed.py` | input:baci | feed:baci |  |
+| 6 | build_trade_shares | hook | `scripts/build_trade_shares.py` | feed:baci, input:icsg | params:trade_shares | Refuses when the newest BACI feed run was built from an older baci input; records the BACI feed run in parents.json. |
+| 7 | icsg_feed | hook | `scripts/icsg_feed.py` | input:icsg, params:trade_shares, params:ore_grade (previous build) | feed:icsg | Refuses trade-share weights whose parents.json names another BACI feed run or input version (#53). |
+| 8 | crude_ore_feed | hook | `scripts/crude_ore_feed.py` | input:crude_ore | feed:crude_ore |  |
+| 9 | build_ore_grade | hand | `scripts/build_ore_grade.py` | feed:icsg, feed:crude_ore | params:ore_grade | Records its parents in parents.json; no guard refuses a stale grade, so rebuild it, then icsg_feed, after a feed change. |
+<!-- stage1-table:end -->
+
+`build_ore_grade` reads the finished feed runs, and `icsg_feed` reads its params: the loop is why the hook does not run it. Run it by hand after the feeds, then `icsg_feed` again.
 
 | File | What it builds |
 |---|---|
-| [baci_feed.py](baci_feed.py) · [icsg_feed.py](icsg_feed.py) · [crude_ore_feed.py](crude_ore_feed.py) | The three feed runs. Each is a thin driver over `run_feed`. |
+| [baci_feed.py](baci_feed.py) · [icsg_feed.py](icsg_feed.py) · [crude_ore_feed.py](crude_ore_feed.py) | The three feed runs. Each is a call of `copper_stage1.drive` on its `FeedSpec`; its `--help` text and its lock name come from its row. |
 | [build_baci_reexport.py](build_baci_reexport.py) | The re-export netting of the BACI feed (ADR 0027). |
-| [build_trade_shares.py](build_trade_shares.py) | The trade-share weights of ICSG's producer fan (ADR 0024). Run it before `icsg_feed.py`. |
-| [build_ore_grade.py](build_ore_grade.py) | The ore-grade parameters (ADR 0015, 0023). Run it by hand after the feeds. |
+| [build_trade_shares.py](build_trade_shares.py) | The trade-share weights of ICSG's producer fan (ADR 0024). |
+| [build_ore_grade.py](build_ore_grade.py) | The ore-grade parameters (ADR 0015, 0023). |
 
 ## Feed preparation
 
