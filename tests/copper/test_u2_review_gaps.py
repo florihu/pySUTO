@@ -12,15 +12,13 @@ from __future__ import annotations
 
 import matplotlib
 matplotlib.use("Agg")
-from types import SimpleNamespace
-
-
 import numpy as np
 import pandas as pd
 import pytest
 
 import os
 import sys
+from types import SimpleNamespace
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))   # test_collector etc. stay in tests/
 
 import pysuto.relation.param_relation as pr

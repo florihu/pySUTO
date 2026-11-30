@@ -141,7 +141,7 @@ class PriorLedger:
         ``relaxed`` / ``assumed_absent`` tag a relaxed recipe close and the primary
         edges it counted as 0 (provenance only; the arrays are unaffected).
         """
-        val0 = val
+        proposed = val
         if not np.isnan(self.f[e]):
             return False
         if e in self._absent and not self._last_resort:
@@ -152,7 +152,7 @@ class PriorLedger:
         _check_written(np.asarray([val]), np.asarray([sig]), self._imputer_id)
         val, sig, clipped = self.bound(e, val, sig)
         if clipped:
-            self._warn_clip(e, float(val0), float(val), step)
+            self._warn_clip(e, float(proposed), float(val), step)
         self.f[e] = val
         self.sigma[e] = sig
         self._absent.update(int(i) for i in assumed_absent)
@@ -169,8 +169,8 @@ class PriorLedger:
         Write many edges at once (vectorised); returns the number written.
 
         ``sources`` / ``coeffs`` are per-edge lists, empty for every edge when omitted.
-        Edges already holding a value are skipped; out-of-scope ones raise or drop as
-        in :meth:`write`.
+        Edges already holding a value are skipped; out-of-scope ones raise or drop, and
+        out-of-bounds values are clipped with σ kept, as in :meth:`write`.
         """
         edges = np.asarray(edges, dtype=np.int64)
         vals = np.asarray(vals, dtype=np.float64)

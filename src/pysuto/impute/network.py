@@ -172,7 +172,7 @@ class NetworkImputer(BaseImputer):
         self._same_region: np.ndarray | None = None
         self._stock_target: np.ndarray | None = None
         self._writable_mask: np.ndarray | None = None
-        self._lower: np.ndarray | None = None  # per-edge lower bound (eff-less stock-change test)
+        self._lower: np.ndarray | None = None  # per-edge lower bound (stock-change test)
         self._n_clipped: int = 0
         self._n_written: int = 0  # writes made in this impute() call (progress count)
 
@@ -568,9 +568,9 @@ class NetworkImputer(BaseImputer):
            relaxed=False, assumed_absent=()) -> bool:
         """Write a fill through the ledger, behind the imputer's own scope gate.
 
-        The ledger clips the value to the edge's ``[lower, upper]`` bounds *before* it is
-        written (:meth:`PriorLedger.bound`), so a negative residual (e.g. ``Ore→SXEW = Mining→Ore − Ore→MF`` in
-        a no-SXEW region) cannot propagate through the internal fixpoint and drag
+        :meth:`PriorLedger.bound` clips the value to the edge's ``[lower, upper]`` bounds
+        *before* it is written, so a negative residual (e.g.
+        ``Ore→SXEW = Mining→Ore − Ore→MF`` in a no-SXEW region) cannot propagate through the internal fixpoint and drag
         downstream sums below their true values. A clipped fill widens σ to the clip
         gap (a saturated estimate, not a precise bound) and is tagged ``_clipped``.
         """

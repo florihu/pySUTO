@@ -1603,7 +1603,8 @@ class _Writer(BaseImputer):
 class TestPriorLedger:
 
     def _ledger(self, strict):
-        ledger = PriorLedger(np.full(10, np.nan), np.full(10, np.nan), _OPEN, strict_scope=strict)
+        ledger = PriorLedger(np.full(10, np.nan), np.full(10, np.nan), _OPEN,
+                             strict_scope=strict)
         scope = np.zeros(10, dtype=bool)
         scope[:3] = True
         ledger.open("w", 2, scope)
@@ -1696,7 +1697,8 @@ class TestPriorLedger:
 class TestLedgerRefusesUnusableWrites:
 
     def _ledger(self):
-        ledger = PriorLedger(np.full(10, np.nan), np.full(10, np.nan), _OPEN, strict_scope=True)
+        ledger = PriorLedger(np.full(10, np.nan), np.full(10, np.nan), _OPEN,
+                             strict_scope=True)
         ledger.open("w", None, np.ones(10, dtype=bool))
         return ledger
 
