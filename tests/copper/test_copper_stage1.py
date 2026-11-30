@@ -1,4 +1,4 @@
-"""test_copper_stage1.py — copper's Stage 1 hook (#109) and its steps table (#247).
+"""test_copper_stage1.py — copper's Stage 1 hook and its steps table.
 
 The hook's ordering and wiring are checked with stubs for the script runner and for
 ``run_feed``; no real data is read. The table's execution and its guards are checked on
@@ -8,7 +8,7 @@ rebuild leave every input version alone, is checked on a toy feed input.
 from __future__ import annotations
 
 import json
-import os
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -16,7 +16,7 @@ import pytest
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
 import copper_stage1
 from copper_case import copper
-from copper_stage1 import Step, StepOrderError
+from copper_stage1 import Kind, Step, StepOrderError
 from pysuto.input_registry import InputRegistries
 
 
@@ -38,8 +38,10 @@ def calls(monkeypatch):
 def _icsg_parents(root, baci_version):
     d = root / "input" / "feed" / "icsg" / "current"
     d.mkdir(parents=True, exist_ok=True)
-    (d / "parents.json").write_text(json.dumps({"inputs": {"feed": {"baci": baci_version}}}))
-    (root / "input" / "feed" / "baci" / f"v{baci_version}").mkdir(parents=True, exist_ok=True)
+    record = {"inputs": {"feed": {"baci": baci_version}}}
+    (d / "parents.json").write_text(json.dumps(record))
+    gross = root / "input" / "feed" / "baci" / f"v{baci_version}"
+    gross.mkdir(parents=True, exist_ok=True)
 
 
 def test_the_hook_runs_the_load_bearing_order_on_the_given_data_dir(calls, tmp_path):
@@ -95,21 +97,6 @@ def test_a_failed_script_raises_with_its_log_tail(tmp_path, monkeypatch):
         copper_stage1._run_script("boom.py", data_dir=str(tmp_path))
 
 
-def test_the_build_scripts_take_a_data_dir(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(__file__), "..", "..", "scripts"))
-    import build_baci_reexport as R
-    import build_trade_shares as T
-    for mod, names in ((R, ("_INPUT_ROOT", "OUT_DIR")),
-                       (T, ("_INPUT_ROOT", "OUT_DIR", "ACC_DIR", "FEED_REG"))):
-        for n in names:                       # restore the module's paths afterwards
-            monkeypatch.setattr(mod, n, getattr(mod, n))
-        mod.set_data_dir(str(tmp_path))
-        assert mod._INPUT_ROOT == str(tmp_path / "input")
-        assert mod.OUT_DIR.startswith(str(tmp_path / "input"))
-    assert T.FEED_REG == str(tmp_path / "proc" / "feed" / "registry")
-    assert T.ACC_DIR == str(tmp_path / "proc" / "acc")
-
-
 def test_the_hook_nets_the_baci_version_the_icsg_input_was_parsed_against(tmp_path):
     _icsg_parents(tmp_path, 28)
     assert copper_stage1.baci_source_version(str(tmp_path)) == 28
@@ -134,52 +121,87 @@ def test_a_byte_identical_rebuild_of_a_feed_input_bumps_no_version(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# The steps table (#247): one source of the order, its guards by name
+# The steps table: one source of the order, its guards by name
 # ---------------------------------------------------------------------------
 
-def _names(steps=None):
-    return [s.name for s in (steps or copper_stage1.STEPS)]
+def _script(name, reads=(), writes=(), **kw):
+    return Step(name, Kind.SCRIPT, f"{name}.py", reads=reads, writes=writes,
+                script=f"{name}.py", args=kw.pop("args", lambda d: ()), **kw)
 
 
-def test_the_table_holds_the_load_bearing_order_once():
-    assert _names() == [
-        "baci_parse", "register_gross_baci", "icsg_clean", "build_baci_reexport",
-        "baci_feed", "build_trade_shares", "icsg_feed", "crude_ore_feed", "build_ore_grade"]
-    assert [s.name for s in copper_stage1.STEPS if s.how == "manual"] == [
-        "baci_parse", "register_gross_baci", "icsg_clean", "build_ore_grade"]
+def test_the_shipped_table_validates():
     copper_stage1.validate(copper_stage1.STEPS)
 
 
-def test_the_guards_of_53_and_63_sit_on_the_steps_that_refuse():
+def test_the_table_holds_the_load_bearing_order_once():
+    names = [s.name for s in copper_stage1.STEPS]
+    assert names == [
+        "baci_parse", "register_gross_baci", "icsg_clean", "build_baci_reexport",
+        "baci_feed", "build_trade_shares", "icsg_feed", "crude_ore_feed",
+        "build_ore_grade"]
+    assert [s.name for s in copper_stage1.STEPS if s.how is Kind.MANUAL] == [
+        "baci_parse", "register_gross_baci", "icsg_clean", "build_ore_grade"]
+
+
+def test_the_stale_input_guards_sit_on_the_steps_that_refuse():
     by = {s.name: s for s in copper_stage1.STEPS}
-    assert "#63" in by["build_baci_reexport"].guard
-    assert "#53" in by["icsg_feed"].guard
+    assert "another BACI version" in by["build_baci_reexport"].guard
+    assert "another BACI feed run" in by["icsg_feed"].guard
+    assert "older baci input" in by["build_trade_shares"].guard
+
+
+def test_no_row_of_the_table_cites_an_issue_number():
+    import re
+    text = copper_stage1.render_table(copper_stage1.STEPS)
+    assert not re.search(r"#\d+", text)
 
 
 def test_a_step_that_reads_what_only_a_later_step_writes_fails_by_name():
-    steps = (Step("late_reader", "script", "a.py", reads=("x",), writes=()),
-             Step("writer", "script", "b.py", reads=(), writes=("x",)))
+    steps = (_script("late_reader", reads=("x",)), _script("writer", writes=("x",)))
     with pytest.raises(StepOrderError, match="'late_reader'.*'x'.*'writer'"):
-        copper_stage1.validate(steps)
+        copper_stage1.validate(steps, external=())
 
 
-def test_an_artifact_no_step_writes_is_an_external_input():
-    copper_stage1.validate((Step("a", "script", "a.py", reads=("raw",), writes=("x",)),))
+def test_a_read_that_no_step_writes_and_the_table_does_not_declare_is_a_typo():
+    steps = (_script("a", reads=("raw",), writes=("x",)),)
+    copper_stage1.validate(steps, external=("raw",))
+    with pytest.raises(StepOrderError, match="'a' reads 'raw'.*typo"):
+        copper_stage1.validate(steps, external=())
 
 
-def test_a_carried_read_is_not_ordered():
+def test_a_carried_read_is_not_ordered_but_must_be_written():
     """build_ore_grade feeds icsg_feed from the previous run: a loop, not an order."""
-    copper_stage1.validate((Step("icsg_feed", "script", "a.py", reads=(), writes=("f",),
-                                 carries=("grade",)),
-                            Step("build_ore_grade", "manual", "b.py", reads=("f",),
-                                 writes=("grade",))))
+    loop = (_script("icsg_feed", writes=("f",), carries=("grade",)),
+            Step("build_ore_grade", Kind.MANUAL, "b.py", reads=("f",), writes=("grade",)))
+    copper_stage1.validate(loop, external=())
+    with pytest.raises(StepOrderError, match="carries 'grade'"):
+        copper_stage1.validate(loop[:1], external=())
+
+
+def test_the_ore_grade_loop_is_marked_on_both_rows_of_the_rendered_table():
+    text = copper_stage1.render_table(copper_stage1.STEPS)
+    assert "params:ore_grade (previous build)" in text
+    assert "params:ore_grade (read by icsg_feed on its next build)" in text
 
 
 def test_a_duplicate_step_name_is_refused():
-    steps = (Step("a", "script", "a.py", reads=(), writes=()),
-             Step("a", "script", "b.py", reads=(), writes=()))
     with pytest.raises(StepOrderError, match="'a'.*twice"):
-        copper_stage1.validate(steps)
+        copper_stage1.validate((_script("a"), _script("a")), external=())
+
+
+@pytest.mark.parametrize("step, match", [
+    (Step("s", Kind.SCRIPT, "s.py", (), (), script="s.py"), "no args"),
+    (Step("s", Kind.SCRIPT, "s.py", (), (), args=lambda d: ()), "no script"),
+    (Step("f", Kind.FEED, "f.py", (), ()), "no spec"),
+    (Step("f", Kind.FEED, "f.py", (), (), spec=copper_stage1.BACI_FEED,
+          script="f.py"), "must not have script"),
+    (Step("m", Kind.MANUAL, "m.py", (), (), spec=copper_stage1.BACI_FEED),
+     "must not have spec"),
+    (Step("k", "script", "k.py", (), ()), "no kind"),
+])
+def test_the_fields_of_a_step_must_fit_its_kind(step, match):
+    with pytest.raises(StepOrderError, match=match):
+        copper_stage1.validate((step,), external=())
 
 
 def _stub(tmp_path, name):
@@ -187,50 +209,53 @@ def _stub(tmp_path, name):
         "import sys\nopen(sys.argv[1], 'a').write(__file__.split('/')[-1] + '\\n')\n")
 
 
-def test_the_executor_runs_the_automatic_steps_in_table_order_as_scripts(tmp_path, monkeypatch):
-    monkeypatch.setattr(copper_stage1, "_SCRIPTS_DIR", tmp_path)
+def _traced(tmp_path, name, **kw):
     trace = tmp_path / "trace.txt"
-    for n in ("one.py", "two.py"):
-        _stub(tmp_path, n)
-    steps = (Step("one", "script", "one.py", reads=(), writes=("x",),
-                  args=lambda d: (str(trace),)),
-             Step("by_hand", "manual", "hand.py", reads=("x",), writes=("y",)),
-             Step("two", "script", "two.py", reads=("x",), writes=("z",),
-                  args=lambda d: (str(trace),)))
+    return Step(name, Kind.SCRIPT, f"{name}.py", reads=kw.pop("reads", ()),
+                writes=kw.pop("writes", ()), script=f"{name}.py",
+                args=lambda d: (str(trace),), **kw)
+
+
+def test_the_executor_runs_the_automatic_steps_in_table_order_as_scripts(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(copper_stage1, "_SCRIPTS_DIR", tmp_path)
+    for n in ("one", "two"):
+        _stub(tmp_path, f"{n}.py")
+    steps = (_traced(tmp_path, "one", writes=("x",)),
+             Step("by_hand", Kind.MANUAL, "hand.py", reads=("x",), writes=("y",)),
+             _traced(tmp_path, "two", reads=("x",), writes=("z",)))
     copper_stage1.run_steps(steps, str(tmp_path / "d"))
-    assert trace.read_text().split() == ["one.py", "two.py"]
+    assert (tmp_path / "trace.txt").read_text().split() == ["one.py", "two.py"]
 
 
-def test_a_manual_step_whose_check_fails_stops_the_run_before_any_script(tmp_path, monkeypatch):
+def test_a_manual_step_whose_check_fails_stops_the_run_before_any_script(
+        tmp_path, monkeypatch):
     monkeypatch.setattr(copper_stage1, "_SCRIPTS_DIR", tmp_path)
-    trace = tmp_path / "trace.txt"
     _stub(tmp_path, "one.py")
 
     def missing(data_dir):
         raise StepOrderError("stage 1: step 'by_hand' was skipped: no y")
 
-    steps = (Step("one", "script", "one.py", reads=(), writes=("x",),
-                  args=lambda d: (str(trace),)),
-             Step("by_hand", "manual", "hand.py", reads=(), writes=("y",), check=missing))
+    steps = (_traced(tmp_path, "one", writes=("x",)),
+             Step("by_hand", Kind.MANUAL, "hand.py", reads=(), writes=("y",),
+                  check=missing))
     with pytest.raises(StepOrderError, match="'by_hand' was skipped"):
         copper_stage1.run_steps(steps, str(tmp_path / "d"))
-    assert not trace.exists()
+    assert not (tmp_path / "trace.txt").exists()
 
 
 def test_a_reordered_table_is_refused_before_any_script_runs(tmp_path, monkeypatch):
     monkeypatch.setattr(copper_stage1, "_SCRIPTS_DIR", tmp_path)
-    trace = tmp_path / "trace.txt"
     _stub(tmp_path, "one.py")
-    steps = (Step("reader", "script", "one.py", reads=("x",), writes=(),
-                  args=lambda d: (str(trace),)),
-             Step("writer", "script", "one.py", reads=(), writes=("x",),
-                  args=lambda d: (str(trace),)))
+    steps = (_traced(tmp_path, "reader", reads=("x",)),
+             _traced(tmp_path, "writer", writes=("x",)))
     with pytest.raises(StepOrderError, match="'reader'"):
-        copper_stage1.run_steps(steps, str(tmp_path / "d"))
-    assert not trace.exists()
+        copper_stage1.run_steps(steps, str(tmp_path / "d"), external=())
+    assert not (tmp_path / "trace.txt").exists()
 
 
-def test_the_hook_refuses_an_unregistered_gross_baci_version_by_step_name(calls, tmp_path):
+def test_the_hook_refuses_an_unregistered_gross_baci_version_by_step_name(
+        calls, tmp_path):
     _icsg_parents(tmp_path, 28)
     (tmp_path / "input" / "feed" / "baci" / "v28").rmdir()
     with pytest.raises(StepOrderError, match="'register_gross_baci'.*v28"):
@@ -255,9 +280,51 @@ def test_scripts_readme_holds_the_table_as_rendered():
     assert body == copper_stage1.render_table(copper_stage1.STEPS).strip()
 
 
-def test_a_feed_driver_takes_its_description_and_lock_name_from_the_table():
-    by = {s.name: s for s in copper_stage1.STEPS}
-    step = by["icsg_feed"]
-    assert step.spec is copper_stage1.ICSG_SPEC and step.how == "feed"
+# ---------------------------------------------------------------------------
+# The feed drivers' one body
+# ---------------------------------------------------------------------------
+
+def test_a_feed_driver_takes_its_description_from_the_table():
+    step = {s.name: s for s in copper_stage1.STEPS}["icsg_feed"]
+    assert step.spec is copper_stage1.ICSG_SPEC and step.how is Kind.FEED
     text = copper_stage1.driver_description(step)
-    assert "config/config.yaml" in text and "#53" in text and "build_trade_shares" in text
+    assert "config/config.yaml" in text and "another BACI feed run" in text
+    assert "build_trade_shares" in text
+
+
+def test_drive_takes_the_lock_named_after_the_step(monkeypatch, tmp_path):
+    seen = {}
+    from contextlib import contextmanager
+
+    @contextmanager
+    def lock(name, *a, **kw):
+        seen["lock"] = name
+        yield
+
+    monkeypatch.setattr(copper_stage1, "stage_lock", lock)
+    monkeypatch.setattr(copper_stage1, "start_run_log", lambda *a: seen.update(log=a))
+    monkeypatch.setattr(copper_stage1, "run_feed",
+                        lambda spec, acc_id: seen.update(feed=spec.feed_id, acc=acc_id))
+    monkeypatch.setattr(sys, "argv", ["x"])
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "config.yaml").write_text("pipeline:\n  acc_id: copper\n")
+    for step in (s for s in copper_stage1.STEPS if s.how is Kind.FEED):
+        copper_stage1.drive(step.spec)
+        assert seen["lock"] == step.name and seen["feed"] == step.spec.feed_id
+        assert seen["log"] == ("data", step.spec.feed_id)
+
+
+def test_drive_help_exits_zero_and_builds_nothing(monkeypatch, tmp_path, capsys):
+    def boom(*a, **kw):
+        raise AssertionError("built or locked")
+
+    monkeypatch.setattr(copper_stage1, "stage_lock", boom)
+    monkeypatch.setattr(copper_stage1, "run_feed", boom)
+    monkeypatch.setattr(sys, "argv", ["x", "--help"])
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as e:
+        copper_stage1.drive(copper_stage1.BACI_FEED)
+    assert e.value.code == 0
+    assert "config/config.yaml" in capsys.readouterr().out
+    assert list(tmp_path.iterdir()) == []

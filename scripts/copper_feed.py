@@ -6,8 +6,8 @@ inputs the feed-side algorithms of ``feedprep`` are bound to, the raw-ICSG reade
 (usage, intake, production), the observed-zero stamping of the ICSG feed (#76–#97), and the
 **complete ICSG FeedSpec**, ``ICSG_SPEC`` (#147): ``ICSG_FEED`` plus the BACI-trade-share
 weights (ADR 0002 option D; #53's refusal of stale weights) and the observed-zero hook.
-The feed drivers run these specs (``scripts/copper_stage1.py``), whose ``STEPS`` table holds
-the Stage-1 build order and whose ``run_stage1`` is copper's Stage-1 hook (#109, #247).
+The feed drivers run these specs (``scripts/copper_stage1.py``), whose ``STEPS`` table
+holds the Stage-1 build order and whose ``run_stage1`` is copper's Stage-1 hook.
 
 Every reader takes the ``InputRegistries`` it resolves from, read-only (#93); nothing here
 reads the working directory.
@@ -27,7 +27,6 @@ non_producer_mask, production_zero_mask, stamp_observed_zeros   The observed zer
 from __future__ import annotations
 
 import dataclasses
-import glob
 import os
 
 import numpy as np
@@ -39,6 +38,7 @@ from feedprep.ore_grade import OreGradeLabels
 from feedprep.trade_shares import (check_parents_record, decoded_edges,
                                           trade_share_parents as _trade_share_parents)
 from feedprep.reexport import MAX_CV_SCALE, icsg_aggregate_members
+from feedprep.run_context import latest_feed_run
 from pysuto.input_registry import InputRegistries
 from pysuto.logging import get_logger
 from pysuto.relation.param_relation import expand_edge_index
@@ -642,14 +642,6 @@ def icsg_raw_production(inputs: InputRegistries, sectors,
 # =============================================================================
 # The trade-share weights' parents (#53)
 # =============================================================================
-
-def latest_feed_run(registry_dir: str, label: str) -> str:
-    """The newest ``feed_<label>_*`` run directory under ``registry_dir``."""
-    dirs = sorted(glob.glob(os.path.join(registry_dir, f"feed_{label}_*")))
-    if not dirs:
-        raise FileNotFoundError(f"no feed_{label}_* run under {registry_dir}")
-    return dirs[-1]
-
 
 def trade_share_parents(inputs: InputRegistries, registry_dir: str) -> dict:
     """The parents the trade-share weights are built from, as they stand now: the newest

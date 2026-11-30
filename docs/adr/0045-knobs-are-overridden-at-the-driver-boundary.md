@@ -21,7 +21,7 @@ handlers) and hold Stage 3's 0.85 GB and Stage 4's eight solver threads in one p
 The boundary keeps every knob's single home in its driver, keeps per-stage logs, frees each stage's
 memory between steps and costs ≈ 20 lines per driver; its price is string parsing, a `KNOBS` list kept
 by hand (a test checks it against the module), and function defaults bound at import that must be
-passed explicitly (`scale_total_cv` in Stage 3). Knobs that must agree across stages are declared in
+passed explicitly (`ScaleTotalRule` in Stage 3). Knobs that must agree across stages are declared in
 `pipeline.TIED` and refused when set apart; derived constants are not knobs.
 
 ## Amendment (#108, 2026-10-22): a sweep keeps only Stage 4 through a scratch store

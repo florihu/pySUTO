@@ -39,18 +39,20 @@ def _agg(f_agg, covered: bool):
 # the cv rule and its resolver
 # =============================================================================
 
-def test_scale_total_cv_floors_feed_backed_totals_only():
-    kw = dict(anchor_cv=0.01, fabricated_cv=0.02, feed_share_observed=0.5, abs_floor=0.3)
-    assert anchors.scale_total_cv(1.0, 1.0, **kw) * 1.0 == pytest.approx(0.3)
-    assert anchors.scale_total_cv(1.0, 1000.0, **kw) == pytest.approx(0.01)
-    assert anchors.scale_total_cv(0.0, 1.0, **kw) == 0.02      # fabricated: no floor
-    assert anchors.scale_total_cv(1.0, 0.0, **kw) is None
+def test_scale_total_rule_floors_feed_backed_totals_only():
+    rule = anchors.ScaleTotalRule(anchor_cv=0.01, fabricated_cv=0.02,
+                                  feed_share_observed=0.5, abs_floor=0.3)
+    assert rule.cv(1.0, 1.0) * 1.0 == pytest.approx(0.3)
+    assert rule.cv(1.0, 1000.0) == pytest.approx(0.01)
+    assert rule.cv(0.0, 1.0) == 0.02      # fabricated: no floor
+    assert rule.cv(1.0, 0.0) is None
 
 
 def test_resolver_classifies_a_group_by_its_feed_share(toy_acc, f_agg):
-    kw = dict(anchor_cv=0.01, fabricated_cv=0.5, feed_share_observed=0.5, abs_floor=0.3)
-    covered = anchors.scale_total_resolver(toy_acc, _agg(f_agg, True), **kw)
-    fabricated = anchors.scale_total_resolver(toy_acc, _agg(f_agg, False), **kw)
+    rule = anchors.ScaleTotalRule(anchor_cv=0.01, fabricated_cv=0.5,
+                                  feed_share_observed=0.5, abs_floor=0.3)
+    covered = anchors.scale_total_resolver(toy_acc, _agg(f_agg, True), rule)
+    fabricated = anchors.scale_total_resolver(toy_acc, _agg(f_agg, False), rule)
     ids = [0, 1, 2]
     assert covered({}, ids) == pytest.approx(max(0.01, 0.3 / f_agg[ids].sum()))
     assert fabricated({}, ids) == 0.5
@@ -62,13 +64,14 @@ def test_resolver_applies_the_contradicted_node_cv_only_to_a_flagged_node(toy_ac
     flagged = ("Concentrate", "Montara", "2001")
     monkeypatch.setattr(anchors, "contradicted_flow_nodes",
                         lambda acc, agg, sectors: ({flagged}, None))
-    kw = dict(anchor_cv=0.01, fabricated_cv=0.01, feed_share_observed=0.5, abs_floor=0.3,
-              unclosed_sectors=("Concentrate",))
+    rule = anchors.ScaleTotalRule(anchor_cv=0.01, fabricated_cv=0.01,
+                                  feed_share_observed=0.5, abs_floor=0.3)
+    kw = dict(unclosed_sectors=("Concentrate",))
     key = dict(zip(("sector_from", "region_from", "time"), flagged))
     other = dict(key, region_from="Portua")
-    off = anchors.scale_total_resolver(toy_acc, _agg(f_agg, True), **kw)
-    on = anchors.scale_total_resolver(toy_acc, _agg(f_agg, True), unclosed_anchor_cv=1.0,
-                                      **kw)
+    off = anchors.scale_total_resolver(toy_acc, _agg(f_agg, True), rule, **kw)
+    on = anchors.scale_total_resolver(toy_acc, _agg(f_agg, True), rule,
+                                      unclosed_anchor_cv=1.0, **kw)
     assert off(key, [0]) == pytest.approx(0.3)                 # detector only
     assert on(key, [0]) == 1.0
     assert on(other, [0]) == pytest.approx(0.3)
@@ -171,13 +174,16 @@ def test_nodata_anchor_exempt_spares_data_aware_sectors_in_listed_region_years(
 # the library keeps no case's sector list
 # =============================================================================
 
-def test_engine_spares_no_sector_from_the_pin_unless_the_case_names_them(toy_acc,
-                                                                         tmp_path):
-    assert ConstraintEngine(toy_acc, storage_dir=str(tmp_path), sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)._pin_exclude_sectors == ()
-    named = ConstraintEngine(toy_acc, storage_dir=str(tmp_path),
-                             pin_exclude_sectors=("Ore",),
-                             sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
-    assert named._pin_exclude_sectors == ("Ore",)
+def test_engine_spares_no_sector_from_the_pin_unless_the_case_names_them(toy_acc):
+    import inspect
+    assert inspect.signature(ConstraintEngine).parameters[
+        "pin_exclude_sectors"].default == ()
+    flat = np.ones(toy_acc.n_edges, dtype=bool)
+    assert anchors.pin_mask(flat, toy_acc, ()).all()
+    named = anchors.pin_mask(flat, toy_acc, ("Ore",))
+    em = toy_acc.edge_meta
+    touches = em["from_sector"].eq("Ore") | em["to_sector"].eq("Ore")
+    np.testing.assert_array_equal(named, ~touches.to_numpy())
 
 
 def test_the_toy_case_spares_no_sector_from_the_pin():

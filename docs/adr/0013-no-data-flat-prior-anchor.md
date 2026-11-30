@@ -56,7 +56,7 @@ scale: `σ = max(abs_floor, cv · median|a₀| of anchored siblings in the same
 (from_sector, valuation))`, so the zero prior actually pulls and these edges stop
 absorbing routed mass. The prior mean stays 0; a hard mass balance can still force
 flow at a finite penalty (soft anchor, no hard infeasibility). Lives in
-[`ConstraintEngine._anchor_nodata_sigma`](../../src/pysuto/constraints/engine.py),
+[`NodataAnchor.apply`](../../src/pysuto/constraints/anchors.py),
 gated by `nodata_anchor_cv` (`scripts/constraints.py:NODATA_ANCHOR_CV`).
 
 ### The carve-out, stated correctly

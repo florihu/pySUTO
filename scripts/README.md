@@ -8,27 +8,27 @@ The pipeline, the run ids and the knobs are in [docs/workflow.md](../docs/workfl
 
 | File | What it is |
 |---|---|
-| [copper.py](copper.py) | The copper case: `CASE`, the Stage 2 and Stage 3 model as one `CaseSpec`. Pass it as `--case scripts/copper.py`. The Stage 2 and 3 knobs are fields of its sections. |
+| [copper.py](copper.py) | The copper case: `CASE`, the Stage 2 and Stage 3 model as one `CaseSpec`. Pass it as `--case scripts/copper.py`. The Stage 2 and 3 knobs are fields of its sections, and the sidecars record every one of them; the class attribute `RECORDS` renames a key and `imp_extra_config` and `const_extra_config` add the values that are no knob. |
 | [copper_feed.py](copper_feed.py) | Stage 1 of the case: the three `FeedSpec`s, the loaders and the raw-ICSG readers. |
 | [copper_stage1.py](copper_stage1.py) | The Stage 1 build order as the table `STEPS`, with its guards, the hook `run_stage1` and `drive`, the body of the feed drivers. |
 | [acc.py](acc.py) | Builds and saves the accounting structure of an id (`--id copper`). |
 
 ## Stage 1: feeds and builders
 
-The build order is load-bearing (ADR 0024, 0027, 0030). [copper_stage1.py](copper_stage1.py) holds it once, as `STEPS`; `run_stage1` runs the rows marked hook, and the table below is `render_table(STEPS)`, which a test compares to this file. A manual row is never run: its check runs first, so a skipped step fails by name. A step the table orders wrongly fails in `validate`.
+The build order is load-bearing (ADR 0024, 0027, 0030). [copper_stage1.py](copper_stage1.py) holds it once, as `STEPS`; `run_stage1` runs the rows marked hook, and the table below is `render_table(STEPS)`, which a test compares to this file. A manual row is never run: its check runs first, so a skipped step fails by name. A table that orders a step wrongly, or reads an artifact it does not declare, fails in `validate`.
 
 <!-- stage1-table:begin -->
 | # | Step | Run by | Command | Reads | Writes | Guard |
 |---|---|---|---|---|---|---|
-| 1 | baci_parse | hand | `scripts/parse/baci_parse/baci_parse_feed.py` | raw:baci | parse:baci | Writes data/input/feed/baci/v0, which is not a registered gross version yet. |
-| 2 | register_gross_baci | hand | `InputRegistries.initialize` | parse:baci | input:baci_gross | Copy v0 into current/ with no reexport_ledger.csv; icsg_clean refuses a netted version. |
-| 3 | icsg_clean | hand | `scripts/parse/icsg_parse/icsg_clean.py --baci-version N --to-feed` | input:baci_gross, raw:icsg | input:icsg | Records N in the ICSG input's parents.json (#63). |
-| 4 | build_baci_reexport | hook | `scripts/build_baci_reexport.py --source-version N` | input:baci_gross, input:icsg | input:baci | Refuses an ICSG input parsed against another BACI version than N, or none (#63). |
+| 1 | baci_parse | hand | `scripts/parse/baci_parse/baci_parse_feed.py` | raw:baci | parse:baci |  |
+| 2 | register_gross_baci | hand | `InputRegistries.initialize` | parse:baci | input:baci_gross | Set aside current/reexport_*.csv, copy v0/{values,quantity_recon,quantity_cv_scale}.csv into current/, register; icsg_clean refuses a netted version. |
+| 3 | icsg_clean | hand | `scripts/parse/icsg_parse/icsg_clean.py --baci-version N --to-feed` | input:baci_gross, raw:icsg | input:icsg | Records N in the ICSG input's parents.json. |
+| 4 | build_baci_reexport | hook | `scripts/build_baci_reexport.py --source-version N` | input:baci_gross, input:icsg | input:baci | Refuses an ICSG input parsed against another BACI version than N, or none. |
 | 5 | baci_feed | hook | `scripts/baci_feed.py` | input:baci | feed:baci |  |
 | 6 | build_trade_shares | hook | `scripts/build_trade_shares.py` | feed:baci, input:icsg | params:trade_shares | Refuses when the newest BACI feed run was built from an older baci input; records the BACI feed run in parents.json. |
-| 7 | icsg_feed | hook | `scripts/icsg_feed.py` | input:icsg, params:trade_shares, params:ore_grade (previous build) | feed:icsg | Refuses trade-share weights whose parents.json names another BACI feed run or input version (#53). |
+| 7 | icsg_feed | hook | `scripts/icsg_feed.py` | input:icsg, params:trade_shares, params:ore_grade (previous build) | feed:icsg | Refuses trade-share weights whose parents.json names another BACI feed run or input version. |
 | 8 | crude_ore_feed | hook | `scripts/crude_ore_feed.py` | input:crude_ore | feed:crude_ore |  |
-| 9 | build_ore_grade | hand | `scripts/build_ore_grade.py` | feed:icsg, feed:crude_ore | params:ore_grade | Records its parents in parents.json; no guard refuses a stale grade, so rebuild it, then icsg_feed, after a feed change. |
+| 9 | build_ore_grade | hand | `scripts/build_ore_grade.py` | feed:icsg, feed:crude_ore | params:ore_grade (read by icsg_feed on its next build) | Records its parents in parents.json; no guard refuses a stale grade, so rebuild it, then icsg_feed, after a feed change. |
 <!-- stage1-table:end -->
 
 `build_ore_grade` reads the finished feed runs, and `icsg_feed` reads its params: the loop is why the hook does not run it. Run it by hand after the feeds, then `icsg_feed` again.
@@ -42,7 +42,7 @@ The build order is load-bearing (ADR 0024, 0027, 0030). [copper_stage1.py](coppe
 
 ## Feed preparation
 
-[feedprep/](feedprep/) holds the library functions behind the three builders: `reexport.py`, `trade_shares.py` and `ore_grade.py`. The case supplies the labels as parameters. The wheel does not ship this folder.
+[feedprep/](feedprep/) holds the library functions behind the three builders: `reexport.py`, `trade_shares.py` and `ore_grade.py`. The case supplies the labels as parameters. `run_context.py` holds `BuilderRun`, the run context of the three builders and `icsg_clean.py`: it owns the paths of one `--data-dir`, the read-only and the registering registry view, the stage lock, the newest feed run, the #53 guard and the `parents.json` write. The wheel does not ship this folder.
 
 ## Parse layer
 

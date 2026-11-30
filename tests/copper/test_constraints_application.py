@@ -134,12 +134,16 @@ class TestScrapLevelAnchorApplication:
         so ADR 0025's 0.3 kt floor applies unconditionally and the fabricated
         branch is never taken."""
         from copper import CASE
-        from pysuto.constraints.anchors import scale_total_cv
+        from pysuto.constraints.anchors import ScaleTotalRule
         spec = CASE.const
         SCALE_TOTAL_ABS_FLOOR = spec.SCALE_TOTAL_ABS_FLOOR
         acc = _make_scrap_acc()
         f, cov = _scrap_f_and_cov(acc)
         absf = np.abs(f)
+        rule = ScaleTotalRule(anchor_cv=spec.ANCHOR_CV,
+                              fabricated_cv=spec.FABRICATED_ANCHOR_CV,
+                              feed_share_observed=spec.FEED_SHARE_OBSERVED,
+                              abs_floor=SCALE_TOTAL_ABS_FLOOR)
         seen = []
 
         def _resolver(key_map, edge_ids):
@@ -147,11 +151,7 @@ class TestScrapLevelAnchorApplication:
             tot = absf[ids].sum()
             feed_share = absf[ids[cov[ids]]].sum() / tot
             seen.append(feed_share)
-            return scale_total_cv(feed_share, abs(float(f[ids].sum())),
-                                  anchor_cv=spec.ANCHOR_CV,
-                                  fabricated_cv=spec.FABRICATED_ANCHOR_CV,
-                                  feed_share_observed=spec.FEED_SHARE_OBSERVED,
-                                  abs_floor=SCALE_TOTAL_ABS_FLOOR)
+            return rule.cv(feed_share, abs(float(f[ids].sum())))
 
         smelt, cfr = self._masks(acc, cov)
         for mask, prefix in ((smelt, "smelterscrap"), (cfr, "directrefscrap")):

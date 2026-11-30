@@ -62,7 +62,7 @@ class TestLpCombineAxis:
             np.testing.assert_array_equal(lp_combine_axis(x, p, axis=0), old)
 
     def test_bit_identical_to_the_regularisation_inline_form(self):
-        from pysuto.constraints.engine import _lp_regularize
+        from pysuto._sigma_lift import SigmaLift
         rng = np.random.default_rng(2)
         sigma  = rng.lognormal(size=1000) * (rng.random(1000) > 0.2)
         centre = rng.normal(size=1000) * 10
@@ -70,7 +70,7 @@ class TestLpCombineAxis:
             cv_term = 0.05 * np.abs(centre)
             old = (np.abs(sigma) ** p + np.abs(cv_term) ** p
                    + np.abs(1e-3) ** p) ** (1.0 / p)
-            new, _, _ = _lp_regularize(sigma, centre, 0.05, 1e-3, p)
+            new, _, _ = SigmaLift(0.05, 1e-3, p).lift(sigma, centre)
             np.testing.assert_array_equal(new, old)
 
     def test_bit_identical_to_the_scale_total_nansum_form(self):
