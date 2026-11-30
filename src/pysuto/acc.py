@@ -135,6 +135,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
+from .admissibility import edge_index_from_pairs, node_pair_table, structural_masks
 from .input_registry import ACC_ODS_FILES, ACC_SPEC, InputRegistry
 
 from .logging import get_logger
@@ -1129,8 +1130,10 @@ class AccountingStructure:
             * len(self.valuation)
         )
 
-        n_node_pairs    = self._count_admissible_node_pairs()
-        self.edge_index = self._build_edge_index()
+        pairs           = node_pair_table(self.ruleset, self.node_index)
+        n_node_pairs    = pairs.n_rule_pairs
+        self.edge_index = edge_index_from_pairs(pairs, self.time_range, self.valuation)
+        self.n_edges    = len(self.edge_index)
 
         # Report edge reduction
         n_after_node_rules = n_node_pairs * len(self.time_range) * len(self.valuation)
@@ -1237,30 +1240,8 @@ class AccountingStructure:
         User-defined masks are layered on top by ``_set_user_masks`` (acc-local)
         and ``apply_mask_overlay`` (separate mask input kind).
         """
-        ei = self.edge_index
-        ni = self.node_index.loc[ei["from_id"].values]
-        nj = self.node_index.loc[ei["to_id"].values]
-        sf = ni["sector"].values
-        st = nj["sector"].values
-        et = nj["entity"].values
-
-        sp_set  = self.ruleset.supply_pairs
-        up_set  = self.ruleset.use_pairs
-        tr_set  = self.ruleset.tradable_flows
-        supply   = np.array([(s, d) in sp_set for s, d in zip(sf, st)], dtype=bool)
-        use      = np.array([(s, d) in up_set for s, d in zip(sf, st)], dtype=bool)
-        tradable = np.array([s in tr_set for s in sf], dtype=bool)
-
-        sb = (et == "SB")
-        cross_region = (ni["region"].values != nj["region"].values)
-
-        self.masks: dict[str, np.ndarray] = {
-            "supply":       supply,
-            "use":          use,
-            "tradable":     tradable,
-            "sb":           sb,
-            "cross_region": cross_region,
-        }
+        self.masks: dict[str, np.ndarray] = structural_masks(
+            self.ruleset, self.edge_index, self.node_index)
 
     # ------------------------------------------------------------------
     # User-mask API
@@ -1334,51 +1315,6 @@ class AccountingStructure:
         return self.bounds.u
 
     # ------------------------------------------------------------------
-    # Admissibility  —  the RuleSet
-    # ------------------------------------------------------------------
-
-    def _node_pair_admissible(self, ni_dict: dict, nj_dict: dict) -> bool:
-        """Whether the sector pair and the entity pair are in the rule tables."""
-        sf = ni_dict["sector"]
-        st = nj_dict["sector"]
-
-        # Must appear in supply or use sector-pair table
-        if not self.ruleset.is_sector_pair_admissible(sf, st):
-            return False
-
-        # Must appear in accounting entity-pair table
-        ef = ni_dict["entity"]
-        et = nj_dict["entity"]
-        if (ef, et) not in self.ruleset.accounting:
-            return False
-
-        return True
-
-    def _edge_admissible(
-        self,
-        ni_dict: dict,
-        nj_dict: dict,
-        time,
-        valuation,
-    ) -> bool:
-        """Full edge admissibility using RuleSet (includes region logic)."""
-        if not self._node_pair_admissible(ni_dict, nj_dict):
-            return False
-
-        sf = ni_dict["sector"]
-        st = nj_dict["sector"]
-        ef = ni_dict["entity"]
-        et = nj_dict["entity"]
-        rf = ni_dict["region"]
-        rt = nj_dict["region"]
-
-        same_req = self.ruleset.requires_same_region(sf, st, ef, et)
-        if same_req and rf != rt:
-            return False
-
-        return True
-
-    # ------------------------------------------------------------------
     # Node index
     # ------------------------------------------------------------------
 
@@ -1412,53 +1348,6 @@ class AccountingStructure:
     def _build_dim_indices(self):
         self.time_to_idx = {t: i for i, t in enumerate(self.time_range)}
         self.val_to_idx  = {v: i for i, v in enumerate(self.valuation)}
-
-    # ------------------------------------------------------------------
-    # Node-pair admissibility count
-    # ------------------------------------------------------------------
-
-    def _count_admissible_node_pairs(self) -> int:
-        """Number of ordered node pairs the node-pair rules admit (the middle line of
-        the edge-reduction report)."""
-        dicts = [dict(zip(["sector", "entity", "region"], k))
-                 for k in self.id_to_node.values()]
-        return sum(1 for ni in dicts for nj in dicts
-                   if self._node_pair_admissible(ni, nj))
-
-    # ------------------------------------------------------------------
-    # Edge index DataFrame
-    # ------------------------------------------------------------------
-
-    def _build_edge_index(self) -> pd.DataFrame:
-        rows, cols, times, vals, edge_ids = [], [], [], [], []
-        edge_id = 0
-        keys    = list(self.id_to_node.values())
-
-        for i, ni in enumerate(keys):
-            ni_dict = dict(zip(["sector", "entity", "region"], ni))
-            for j, nj in enumerate(keys):
-                nj_dict = dict(zip(["sector", "entity", "region"], nj))
-
-                if not self._node_pair_admissible(ni_dict, nj_dict):
-                    continue
-
-                for t in self.time_range:
-                    for v in self.valuation:
-                        if not self._edge_admissible(ni_dict, nj_dict, t, v):
-                            continue
-                        rows.append(i);     cols.append(j)
-                        times.append(t);    vals.append(v)
-                        edge_ids.append(edge_id)
-                        edge_id += 1
-
-        self.n_edges = len(edge_ids)
-        return pd.DataFrame({
-            "edge_id":   edge_ids,
-            "from_id":   rows,
-            "to_id":     cols,
-            "time":      times,
-            "valuation": vals,
-        })
 
     # ------------------------------------------------------------------
     # Lookup helpers
@@ -1500,9 +1389,10 @@ class AccountingStructure:
 
         Two edges that differ **only** in ``time`` share one code: the template
         key is ``(from_id, to_id, valuation)`` (the node ids are time-independent
-        — see :meth:`_build_edge_index`). This is the single home for the
-        cross-year edge identity used by the solver's warm-start carry-forward
-        (``a_prior(t) = a_post(t-1)``) and by the solver diagnostics.
+        — see :func:`~pysuto.admissibility.edge_index_from_pairs`). This is the
+        single home for the cross-year edge identity used by the solver's
+        warm-start carry-forward (``a_prior(t) = a_post(t-1)``) and by the solver
+        diagnostics.
         """
         ei = self.edge_index
         codes, _ = pd.factorize(
