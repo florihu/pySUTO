@@ -278,9 +278,8 @@ def test_a_pinned_stage_2_refuses_a_structure_without_a_build_record(case, drive
 # Stages 2 and 3 build from the case spec and record it in the sidecar (#120)
 # ---------------------------------------------------------------------------
 
-# Every stage_config key the Stage 2 and 3 sidecars recorded before #120 (Stage 3's
-# registry adds "p"), and the knobs the hooks left out until #258; the serialised case
-# spec is recorded beside them under "case".
+# Every stage_config key the Stage 2 and 3 sidecars record: every knob of the two
+# sections; the serialised case spec is recorded beside them under "case".
 IMP_KEYS = {
     "p", "q", "alpha_min", "cascade_max_iter", "cascade_order", "flat_mode",
     "outlier_leg_k", "outlier_leg_cv", "outlier_ref", "unclosed_sectors", "unclosed_cv",

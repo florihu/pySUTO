@@ -1,8 +1,7 @@
 """test_copper_recorded.py
-=====================
-Copper's sidecars record the knob values the case's two hand-written ``stage_config``
-hooks returned: ``Section.recorded`` plus the ``extra_config`` hooks derive those
-dicts and record the knobs the hooks left out (#258).
+=======================
+Copper's imp and const sidecars record the keys below, and every other knob of the two
+sections, from ``Section.recorded`` plus the case's ``extra_config`` hooks.
 """
 
 from __future__ import annotations
@@ -43,25 +42,34 @@ CONST = {
 }
 
 
-def _derived(section, ctx):
-    out = section.recorded()
-    out.update(section.extra_config(ctx))
-    return out
+def _imp_added(sec):
+    return {"p": sec.P_PROP, "min_flow_kt": sec.MIN_FLOW_KT,
+            "network_cv_cap": sec.NETWORK_CV_CAP,
+            "flat_cv_lo_supply": sec.FLAT_CV_LO_SUPPLY,
+            "flat_cv_hi_supply": sec.FLAT_CV_HI_SUPPLY,
+            "flat_cv_lo_use": sec.FLAT_CV_LO_USE, "flat_cv_hi_use": sec.FLAT_CV_HI_USE}
 
 
-IMP_ADDED = {
-    "p": 1.3, "min_flow_kt": 0.01, "network_cv_cap": 1.5, "flat_cv_lo_supply": 0.04,
-    "flat_cv_hi_supply": 0.3, "flat_cv_lo_use": 0.2, "flat_cv_hi_use": 0.5,
-}
-CONST_ADDED = {
-    "p": 1.3, "anchor_cv": 0.01, "unclosed_sectors": ["Matte"],
-    "unclosed_anchor_cv": None, "scale_total_abs_floor": 0.3,
-    "pin_exclude_sectors": ["CO", "Mining", "Ore", "WR", "Tailings", "Slag", "PSC"],
-    "diag_plot": True,
-}
+def _const_added(sec):
+    return {"p": sec.P_PROP, "anchor_cv": sec.ANCHOR_CV,
+            "unclosed_sectors": list(sec.UNCLOSED_SECTORS),
+            "unclosed_anchor_cv": sec.UNCLOSED_ANCHOR_CV,
+            "scale_total_abs_floor": sec.SCALE_TOTAL_ABS_FLOOR,
+            "pin_exclude_sectors": list(sec.PIN_EXCLUDE_SECTORS),
+            "diag_plot": sec.DIAG_PLOT}
 
 
-def test_copper_records_the_knobs_its_hooks_returned_and_every_other_knob():
-    ctx = SimpleNamespace(case=copper.CASE, n_anchor_exempt=7)
-    assert _derived(copper.CASE.imp, ctx) == {**IMP, **IMP_ADDED}
-    assert _derived(copper.CASE.const, ctx) == {**CONST, **CONST_ADDED}
+def test_copper_records_its_hook_keys_and_every_other_knob():
+    case = copper.CASE
+    ctx = SimpleNamespace(case=case, n_anchor_exempt=7)
+    assert case.imp.stage_config(ctx) == {**IMP, **_imp_added(case.imp)}
+    assert case.const.stage_config(ctx) == {**CONST, **_const_added(case.const)}
+
+
+def test_the_flat_prior_keys_follow_the_active_flat_mode():
+    case = copper.CASE.with_knobs("imp", {"FLAT_MODE": "magnitude_aware"})
+    cfg = case.imp.stage_config(SimpleNamespace(case=case))
+    assert cfg["flat_mode"] == "magnitude_aware"
+    assert cfg["flat_sigma_high"] is None
+    assert cfg["flat_default_cv"] == case.imp.FLAT_DEFAULT_CV
+    assert IMP["flat_mode"] == "noisy_zero" and IMP["flat_default_cv"] is None

@@ -74,12 +74,28 @@ class Section:
             raise ValueError(f"{type(self).__name__}.RECORDS names {bad}, which are not "
                              f"knobs; its knobs are {', '.join(knobs)}")
         out: dict = {}
+        taken: dict = {}
         for name, value in knobs.items():
+            key = records.get(name, name.lower())
+            if key in taken:
+                raise ValueError(f"{type(self).__name__}: the knobs {taken[key]} and "
+                                 f"{name} both record as {key!r}")
+            taken[key] = name
             node = out
-            *path, leaf = records.get(name, name.lower()).split(".")
+            *path, leaf = key.split(".")
             for part in path:
                 node = node.setdefault(part, {})
             node[leaf] = list(value) if isinstance(value, tuple) else value
+        return out
+
+    def stage_config(self, ctx) -> dict:
+        """What the stage's sidecar records of this section: :meth:`recorded` overlaid
+        by the section's ``extra_config(ctx)`` hook (``None`` is no hook), which wins on a
+        shared key."""
+        out = self.recorded()
+        hook = getattr(self, "extra_config", None)
+        if hook is not None:
+            out.update(hook(ctx))
         return out
 
     def with_knobs(self, overrides: Mapping[str, object]) -> "Section":
@@ -179,9 +195,9 @@ class ImpSection(Section):
     on a shared key.
     ``diag_year`` is the year the Stage 2 diagnostics focus on (``None``: the first year
     of the acc's time range). The knob ``P_PROP`` (the Lp exponent of the aggregation) is
-    read by the stage body, and ``Q_REG`` and ``ALPHA_MIN_REG`` by a parametric fill, so
-    every case's section declares them. ``MIN_FLOW_KT`` is the coverage threshold of the
-    feed collector (kt): a feed leg below it is not aggregated (the case documents
+    read by the stage body, and ``Q_REG`` and ``ALPHA_MIN_REG`` by a parametric fill; the
+    section declares them, recorded as ``p``, ``q`` and ``alpha_min``. ``MIN_FLOW_KT``
+    is the coverage threshold of the feed collector (kt): a feed leg below it is not aggregated (the case documents
     its coupling to the feed weights); the imp sidecar records it with the case's other
     knobs (#279).
     """
@@ -194,6 +210,11 @@ class ImpSection(Section):
     CASCADE_ORDER:    tuple = ()
     CASCADE_MAX_ITER: int   = 10
     MIN_FLOW_KT:      float = 0.01
+    P_PROP:           float = 1.3
+    Q_REG:            float = 3.0
+    ALPHA_MIN_REG:    float = 0.05
+    RECORDS: ClassVar[Mapping[str, str]] = {"P_PROP": "p", "Q_REG": "q",
+                                            "ALPHA_MIN_REG": "alpha_min"}
 
     def ordered(self) -> list:
         """The cascade entries in ``CASCADE_ORDER``, which must be a permutation of
@@ -249,6 +270,8 @@ class ConstSection(Section):
     nodata_anchor_exempt: Optional[Callable] = None
     extra_config:         Optional[Callable] = None
     diag_year:            Optional[str] = None
+    P_PROP:               float = 1.3
+    RECORDS: ClassVar[Mapping[str, str]] = {"P_PROP": "p"}
 
 
 @dataclass(frozen=True)

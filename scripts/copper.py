@@ -85,9 +85,8 @@ class CopperImp(ImpSection):
     # Note: P_PROP must match CopperConst's P_PROP (pysuto.pipeline TIED); Stage 3
     # raises if not (#141).
 
-    # The sidecar's names for the knobs it renames (the stage records P_PROP as ``p``).
-    RECORDS = {"P_PROP": "p", "Q_REG": "q", "ALPHA_MIN_REG": "alpha_min",
-               "TIME_WINDOW": "time.window", "TIME_MIN_OBS": "time.min_obs",
+    # The sidecar's names for the knobs it renames beyond the base section's.
+    RECORDS = {"TIME_WINDOW": "time.window", "TIME_MIN_OBS": "time.min_obs",
                "TIME_GAP_INFLATION": "time.gap_inflation", "TIME_METHOD": "time.method",
                "TIME_INTERPOLATE_ONLY": "time.interpolate_only",
                "TIME_SCOPE_SAME_REGION": "time.scope_same_region",
@@ -461,8 +460,6 @@ class CopperConst(ConstSection):
 
     # Note: P_PROP must match CopperImp's P_PROP (pysuto.pipeline TIED); Stage 3 raises
     # when it differs from the p the imp run recorded (#141).
-
-    RECORDS = {"P_PROP": "p"}
 
     P_PROP:            float = 1.3
     SIGMA_A_CV_MIN:    float = 0.001
