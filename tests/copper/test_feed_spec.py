@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pysuto.tutorial import toy
+from pysuto.tutorial import toy, toy_world
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
 from copper_feed import BACI_FEED, CRUDE_ORE_FEED, ICSG_FEED, icsg_sector_key
 from pysuto.feedpipe import FeedSpec, run_feed
@@ -41,10 +41,10 @@ def _survey_spec(feed):
 @pytest.fixture
 def toy_data_dir(tmp_path):
     """A data dir holding the toy's accounting structure and its survey feed's values."""
-    tree = toy.run_tree(tmp_path)
-    entry = toy.write_inputs(tmp_path).acc.entry(toy.ACC_ID)
-    acc = toy.build_acc(tree["acc"], entry)
-    feed = toy.make_feeds(toy.truth(), toy.SEED)["survey"]
+    tree = toy_world.run_tree(tmp_path)
+    entry = toy_world.write_inputs(tmp_path).acc.entry(toy_world.ACC_ID)
+    acc = toy_world.build_acc(tree["acc"], entry)
+    feed = toy_world.make_feeds(toy_world.truth(), toy_world.SEED)["survey"]
     current = tmp_path / "input" / "feed" / feed.feed_id / "current"
     current.mkdir(parents=True)
     feed.raw.to_csv(current / "values.csv", index=False)
@@ -53,18 +53,18 @@ def toy_data_dir(tmp_path):
 
 def test_a_toy_feed_spec_produces_a_registered_feed_run(toy_data_dir):
     data_dir, acc, feed = toy_data_dir
-    entry = run_feed(_survey_spec(feed), acc_id=toy.ACC_ID, data_dir=str(data_dir),
+    entry = run_feed(_survey_spec(feed), acc_id=toy_world.ACC_ID, data_dir=str(data_dir),
                      diag=False)
 
     assert entry.run_id.startswith("feed_survey_")
     assert str(data_dir / "proc" / "feed" / "registry") in str(entry.run_dir)
     sidecar = json.loads((Path(entry.run_dir) / "metadata.json").read_text())
-    assert sidecar["parents"]["inputs"]["acc"]["id"] == toy.ACC_ID
+    assert sidecar["parents"]["inputs"]["acc"]["id"] == toy_world.ACC_ID
     assert sidecar["parents"]["inputs"]["feed"]["id"] == "survey"
     assert sidecar["parents"]["upstream"] == {}
 
     # the run's F_root is the toy's own steps B-D over the same raw rows and maps
-    _, _, _, expected, _ = toy._feed_steps(feed, acc)
+    _, _, _, expected, _ = toy_world.feed_steps(feed, acc, toy.CASE.imp.P_PROP)
     got = np.load(os.path.join(entry.run_dir, "result.npz"))["F_root"]
     # the CSV round trip reads floats to the last digit or two
     np.testing.assert_allclose(got, expected.F_root, rtol=1e-12, atol=0)
@@ -76,7 +76,7 @@ def test_run_feed_writes_nothing_outside_its_data_dir(toy_data_dir, tmp_path_fac
     old = os.getcwd()
     os.chdir(cwd)
     try:
-        run_feed(_survey_spec(feed), acc_id=toy.ACC_ID, data_dir=str(data_dir),
+        run_feed(_survey_spec(feed), acc_id=toy_world.ACC_ID, data_dir=str(data_dir),
                  diag=False)
     finally:
         os.chdir(old)
@@ -88,8 +88,8 @@ def test_a_run_log_handler_is_removed_when_the_run_ends(toy_data_dir, tmp_path):
     root = logging.getLogger()
     handlers, level = list(root.handlers), root.level
     log = tmp_path / "logs" / "survey.log"
-    run_feed(_survey_spec(feed), acc_id=toy.ACC_ID, data_dir=str(data_dir), diag=False,
-             run_log=str(log))
+    run_feed(_survey_spec(feed), acc_id=toy_world.ACC_ID, data_dir=str(data_dir),
+             diag=False, run_log=str(log))
     assert log.exists() and "Registering feed" in log.read_text()
     assert root.handlers == handlers and root.level == level
 
@@ -141,32 +141,32 @@ def _scoped(spec):
 def test_a_scoped_feed_without_a_sidecar_raises(toy_data_dir):
     data_dir, _, feed = toy_data_dir
     with pytest.raises(ValueError, match="names no Edge_scope_mask"):
-        run_feed(_scoped(_survey_spec(feed)), acc_id=toy.ACC_ID, data_dir=str(data_dir),
-                 diag=False)
+        run_feed(_scoped(_survey_spec(feed)), acc_id=toy_world.ACC_ID,
+                 data_dir=str(data_dir), diag=False)
 
 
 def test_a_scoped_feed_whose_sidecar_names_no_mask_raises(toy_data_dir):
     data_dir, _, feed = toy_data_dir
     _write_sidecar(data_dir, feed)
     with pytest.raises(ValueError, match="names no Edge_scope_mask"):
-        run_feed(_scoped(_survey_spec(feed)), acc_id=toy.ACC_ID, data_dir=str(data_dir),
-                 diag=False)
+        run_feed(_scoped(_survey_spec(feed)), acc_id=toy_world.ACC_ID,
+                 data_dir=str(data_dir), diag=False)
 
 
 def test_a_scoped_feed_whose_mask_the_structure_lacks_raises(toy_data_dir):
     data_dir, _, feed = toy_data_dir
     _write_sidecar(data_dir, feed, mask="no_such_mask")
     with pytest.raises(ValueError, match="not present in acc_struct.masks"):
-        run_feed(_scoped(_survey_spec(feed)), acc_id=toy.ACC_ID, data_dir=str(data_dir),
-                 diag=False)
+        run_feed(_scoped(_survey_spec(feed)), acc_id=toy_world.ACC_ID,
+                 data_dir=str(data_dir), diag=False)
 
 
 def test_a_scope_that_keeps_every_row_leaves_the_feed_unchanged(toy_data_dir):
     data_dir, _, feed = toy_data_dir
-    unscoped = run_feed(_survey_spec(feed), acc_id=toy.ACC_ID, data_dir=str(data_dir),
-                        diag=False)
+    unscoped = run_feed(_survey_spec(feed), acc_id=toy_world.ACC_ID,
+                        data_dir=str(data_dir), diag=False)
     _write_sidecar(data_dir, feed, mask="massbal_scope")
-    scoped = run_feed(_scoped(_survey_spec(feed)), acc_id=toy.ACC_ID,
+    scoped = run_feed(_scoped(_survey_spec(feed)), acc_id=toy_world.ACC_ID,
                       data_dir=str(data_dir), diag=False)
     got = np.load(os.path.join(scoped.run_dir, "result.npz"))["F_root"]
     want = np.load(os.path.join(unscoped.run_dir, "result.npz"))["F_root"]
@@ -192,7 +192,7 @@ def test_the_hooks_read_their_context_and_run_feed_records_what_they_return(toy_
 
     spec = dataclasses.replace(_survey_spec(feed), user_weights=weights,
                                post_propagate=post)
-    entry = run_feed(spec, acc_id=toy.ACC_ID, data_dir=str(data_dir), diag=False)
+    entry = run_feed(spec, acc_id=toy_world.ACC_ID, data_dir=str(data_dir), diag=False)
 
     w, p = seen["weights"], seen["post"]
     assert {f.name for f in dataclasses.fields(w)} == {
@@ -215,10 +215,10 @@ def test_a_post_propagate_hook_returns_the_result_the_run_stores(toy_data_dir):
         res.F_root = res.F_root * 2.0
         return res, {}
 
-    base = run_feed(_survey_spec(feed), acc_id=toy.ACC_ID, data_dir=str(data_dir),
+    base = run_feed(_survey_spec(feed), acc_id=toy_world.ACC_ID, data_dir=str(data_dir),
                     diag=False)
     spec = dataclasses.replace(_survey_spec(feed), post_propagate=post)
-    new = run_feed(spec, acc_id=toy.ACC_ID, data_dir=str(data_dir), diag=False)
+    new = run_feed(spec, acc_id=toy_world.ACC_ID, data_dir=str(data_dir), diag=False)
     f0 = np.load(os.path.join(base.run_dir, "result.npz"))["F_root"]
     f1 = np.load(os.path.join(new.run_dir, "result.npz"))["F_root"]
     np.testing.assert_array_equal(f1, f0 * 2.0)
@@ -229,13 +229,13 @@ def test_a_hook_that_returns_no_pair_is_refused_by_name(toy_data_dir, hook):
     data_dir, _, feed = toy_data_dir
     spec = dataclasses.replace(_survey_spec(feed), **{hook: lambda ctx: None})
     with pytest.raises(ValueError, match=rf"feed 'survey': hook {hook} must return"):
-        run_feed(spec, acc_id=toy.ACC_ID, data_dir=str(data_dir), diag=False)
+        run_feed(spec, acc_id=toy_world.ACC_ID, data_dir=str(data_dir), diag=False)
 
 
 def test_the_concordance_step_logs_its_inputs_and_summary(toy_data_dir, caplog):
     data_dir, _, feed = toy_data_dir
     with caplog.at_level(logging.INFO):
-        run_feed(_survey_spec(feed), acc_id=toy.ACC_ID, data_dir=str(data_dir),
+        run_feed(_survey_spec(feed), acc_id=toy_world.ACC_ID, data_dir=str(data_dir),
                  diag=False)
     assert "B  building concordance  feed='survey'" in caplog.text
     assert "src_edges=" in caplog.text

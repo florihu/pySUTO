@@ -18,7 +18,7 @@ import pytest
 import pysuto.registry._sidecar as sidecar_module
 from pysuto.feedpipe import FeedSpec, run_feed
 from pysuto.registry import build_sidecar, stage_timer
-from pysuto.tutorial import toy
+from pysuto.tutorial import toy, toy_world
 
 ENV_KEYS = {"pysuto_version", "git_commit", "git_dirty", "python",
             "numpy", "scipy", "pandas", "pyarrow", "clarabel"}
@@ -34,12 +34,12 @@ def _sidecar(path) -> dict:
 def chain(tmp_path_factory):
     """The six toy stages into one data directory; no PNG (Kaleido needs Chrome)."""
     root = tmp_path_factory.mktemp("provenance")
-    ids = {"feed": toy.run_stage1(root)}
-    ids["imp"]     = toy.run_stage2(root, ids["feed"])
-    ids["const"]   = toy.run_stage3(root, ids["imp"])
-    ids["opt"]     = toy.run_stage4(root, ids["const"])
-    ids["uncprop"] = toy.run_stage5(root, ids["opt"])
-    ids["psut"]    = toy.run_stage6(root, ids["opt"], png=False)
+    ids = {"feed": toy.ToyRun(root).stage1()}
+    ids["imp"]     = toy.ToyRun(root).stage2(ids["feed"])
+    ids["const"]   = toy.ToyRun(root).stage3(ids["imp"])
+    ids["opt"]     = toy.ToyRun(root).stage4(ids["const"])
+    ids["uncprop"] = toy.ToyRun(root).stage5(ids["opt"])
+    ids["psut"]    = toy.ToyRun(root).stage6(ids["opt"], png=False)
     return root, ids
 
 
@@ -77,17 +77,17 @@ def _survey_spec(feed, knobs):
 
 
 def test_a_feed_run_sidecar_records_p_the_hooks_and_the_knobs(tmp_path):
-    tree = toy.run_tree(tmp_path)
-    entry = toy.write_inputs(tmp_path).acc.entry(toy.ACC_ID)
-    toy.build_acc(tree["acc"], entry)
-    feed = toy.make_feeds(toy.truth(), toy.SEED)["survey"]
+    tree = toy_world.run_tree(tmp_path)
+    entry = toy_world.write_inputs(tmp_path).acc.entry(toy_world.ACC_ID)
+    toy_world.build_acc(tree["acc"], entry)
+    feed = toy_world.make_feeds(toy_world.truth(), toy_world.SEED)["survey"]
     current = tmp_path / "input" / "feed" / feed.feed_id / "current"
     current.mkdir(parents=True)
     feed.raw.to_csv(current / "values.csv", index=False)
     knobs = {"CAP": 5.0, "EDGES": (("MF", "Concentrate"),)}
 
-    run = run_feed(_survey_spec(feed, knobs), acc_id=toy.ACC_ID, data_dir=str(tmp_path),
-                   diag=False)
+    run = run_feed(_survey_spec(feed, knobs), acc_id=toy_world.ACC_ID,
+                   data_dir=str(tmp_path), diag=False)
 
     sidecar = _sidecar(run.run_dir)
     config = sidecar["stage_config"]

@@ -17,7 +17,7 @@ import textwrap
 import numpy as np
 import pytest
 
-from pysuto.tutorial import toy, toy_ext
+from pysuto.tutorial import toy, toy_ext, toy_world
 from pysuto.impute.ledger import run_imputer
 from pysuto.registry import (ConstraintRunRegistry, DataFeedRegistry,
                              OptimRunRegistry)
@@ -27,23 +27,23 @@ from pysuto.registry import (ConstraintRunRegistry, DataFeedRegistry,
 def tree(tmp_path_factory):
     """The toy chain, Stages 1-5, in a temporary run tree; its run ids."""
     root = tmp_path_factory.mktemp("toy_ext")
-    feed = toy.run_stage1(root)
-    imp  = toy.run_stage2(root, feed)
-    const = toy.run_stage3(root, imp)
-    opt  = toy.run_stage4(root, const)
-    uncprop = toy.run_stage5(root, opt)
-    return {"root": root, "base": {"imp": imp, "const": const, "opt": opt,
-                                   "uncprop": uncprop}}
+    feed = toy.ToyRun(root).stage1()
+    imp  = toy.ToyRun(root).stage2(feed)
+    const = toy.ToyRun(root).stage3(imp)
+    opt  = toy.ToyRun(root).stage4(const)
+    uncprop = toy.ToyRun(root).stage5(opt)
+    return {"root": root, "run": toy.ToyRun(root),
+            "base": {"imp": imp, "const": const, "opt": opt, "uncprop": uncprop}}
 
 
 def _core_latest(root) -> dict:
     """The latest ``"toy"``-labelled run of each stage: what the core chapters read."""
-    return toy_ext.base_ids(root)
+    return toy_ext.base_ids(toy.ToyRun(root))
 
 
 @pytest.fixture(scope="module")
 def contradiction(tree):
-    return toy_ext.break_contradiction(tree["root"], row_cvs=(0.01, 1.0))
+    return toy_ext.break_contradiction(tree["run"], row_cvs=(0.01, 1.0))
 
 
 def test_the_variant_refuses_the_core_label(tmp_path):
@@ -57,8 +57,21 @@ def test_a_variant_is_a_value_and_touches_no_module_global(tmp_path):
     variant = core.variant("x", other)
     assert (variant.root, variant.label, variant.case) == (core.root, "x", other)
     assert (core.label, core.case) == (toy.LABEL, toy.CASE)
-    assert core.variant("y").case is toy.CASE                # the case defaults to the run's
+    assert core.variant("y").case is toy.CASE       # the case defaults to the run's
     assert (toy.LABEL, toy.CASE.id) == ("toy", "toy")
+
+
+def test_a_variant_refuses_stage_1_and_registers_its_feed_under_its_label(tree):
+    core, exp = tree["run"], tree["run"].variant("toy_t_variant")
+    with pytest.raises(ValueError, match="core feeds"):
+        exp.stage1()
+    feed = toy_world.make_feeds(toy_world.truth(toy_world.SEED))["survey"]
+    run_id = exp.register_feed(feed, "t_variant_survey")
+    reg = DataFeedRegistry(odir=str(core.tree["feed"]))
+    reg.load_index()
+    assert reg.latest_by_label("t_variant_survey").run_id == run_id
+    assert reg.latest_by_label("survey").run_id == core.feed_run_ids(
+        tree["base"]["imp"])["survey"]               # the core's survey is unchanged
 
 
 def test_latest_selects_by_the_runs_own_label(tree):
@@ -113,7 +126,7 @@ def test_check_8_1_accepts_the_table_s_z_ratio_and_rejects_another(contradiction
 
 def test_an_experiment_never_becomes_the_latest_core_run(tree, contradiction):
     assert _core_latest(tree["root"]) == tree["base"]
-    feeds = DataFeedRegistry(odir=str(toy.run_tree(tree["root"])["feed"]))
+    feeds = DataFeedRegistry(odir=str(toy_world.run_tree(tree["root"])["feed"]))
     feeds.load_index()
     assert feeds.latest_by_label("customs").run_id \
         == toy.ToyRun(tree["root"]).feed_run_ids(tree["base"]["imp"])["customs"]
@@ -124,7 +137,7 @@ def test_an_experiment_never_becomes_the_latest_core_run(tree, contradiction):
 # =============================================================================
 
 def test_stage_4_refuses_a_leg_larger_than_its_exporters_output(tree):
-    out = toy_ext.break_phantom(tree["root"])
+    out = toy_ext.break_phantom(tree["run"])
     row = out["table"].iloc[0]
     assert row["prior"] > row["output"]                 # the leg the exporter cannot make
     assert row["a_star"] < 0.10 * row["prior"]
@@ -139,14 +152,14 @@ def test_stage_4_refuses_a_leg_larger_than_its_exporters_output(tree):
 # =============================================================================
 
 def test_without_an_inequality_cone_both_gaps_return_the_same_solution(tree):
-    out = toy_ext.break_tolerance(tree["root"], bands=False)
+    out = toy_ext.break_tolerance(tree["run"], bands=False)
     assert out["summary"]["iterations"] == (0, 0)       # KKT solved directly
     assert out["summary"]["max_abs_diff"] == 0.0
     assert out["runs"]["const"] == tree["base"]["const"]
 
 
 def test_with_the_non_negativity_cone_the_gap_decides_where_the_solver_stops(tree):
-    out = toy_ext.break_tolerance(tree["root"], bands=True)
+    out = toy_ext.break_tolerance(tree["run"], bands=True)
     s = out["summary"]
     assert s["iterations"][0] < s["iterations"][1]
     assert s["max_abs_diff"] > 1e-3                     # the loose solve is another point
@@ -162,7 +175,7 @@ def test_with_the_non_negativity_cone_the_gap_decides_where_the_solver_stops(tre
 # =============================================================================
 
 def test_scrap_share_seed_writes_only_unset_scrap_legs_at_a_share_of_the_input(tree):
-    acc = toy.load_acc(toy.run_tree(tree["root"]))
+    acc = toy_world.load_acc(toy_world.run_tree(tree["root"]))
     em, content = acc.edge_meta, acc.valuation_roles.content
     f, sigma = np.full(acc.n_edges, np.nan), np.full(acc.n_edges, np.nan)
     conc = em[(em["from_sector"] == "Concentrate") & (em["to_sector"] == "Smelting")
@@ -182,36 +195,38 @@ def test_scrap_share_seed_writes_only_unset_scrap_legs_at_a_share_of_the_input(t
     assert f[target.iloc[0]] == pytest.approx(0.6)
     assert sigma[target.iloc[0]] == pytest.approx(0.3)
     assert f[held] == 7.0
-    assert np.isnan(f[em["valuation"] == toy.GROSS]).all()
+    assert np.isnan(f[em["valuation"] == toy_world.GROSS]).all()
 
 
 def test_net_stock_row_is_one_soft_row_per_region_and_year(tree):
-    acc = toy.load_acc(toy.run_tree(tree["root"]))
+    acc = toy_world.load_acc(toy_world.run_tree(tree["root"]))
     block = toy_ext.NetStockRow(sigma=0.1).build_static(acc)
-    assert block.G_rows.shape == (len(toy.REGIONS) * len(toy.YEARS), acc.n_edges)
+    n_rows = len(toy_world.REGIONS) * len(toy_world.YEARS)
+    assert block.G_rows.shape == (n_rows, acc.n_edges)
     assert (block.G_rows.sum(axis=1) == 1).all() and not block.row_meta["is_hard"].any()
     assert (block.sigma_c == 0.1).all() and (block.c == 0.0).all()
     hit = np.asarray(block.G_rows.indices)
     assert set(acc.edge_meta.loc[hit, "to_sector"]) == {"Stock"}
-    assert set(acc.edge_meta.loc[hit, "valuation"]) == {toy.CONTENT}
+    assert set(acc.edge_meta.loc[hit, "valuation"]) == {toy_world.CONTENT}
 
 
 def test_the_three_seams_run_through_stages_2_to_4(tree):
-    out = toy_ext.run_seams(tree["root"])
+    out = toy_ext.run_seams(tree["run"])
     runs, root = out["runs"], tree["root"]
-    tree_ = toy.run_tree(root)
-    assert out["n_seeded"] == len(toy.BUREAU_GAPS)    # the scrap legs the Bureau skipped
+    tree_ = toy_world.run_tree(root)
+    assert out["n_seeded"] == len(toy_world.BUREAU_GAPS)   # scrap legs the Bureau skipped
     feeds = DataFeedRegistry(odir=str(tree_["feed"]))
     feeds.load_index()
     hit = np.flatnonzero(feeds.load_result(runs["feed"]["ministry"])["F_root"])
-    em = toy.load_acc(tree_).edge_meta.loc[hit]
+    em = toy_world.load_acc(tree_).edge_meta.loc[hit]
     # the Ministry covers exactly the two region-years the Bureau did not publish
-    assert set(zip(em["from_region"], em["time"])) == set(toy.BUREAU_GAPS)
-    assert len(hit) == len(toy.BUREAU_GAPS)
+    assert set(zip(em["from_region"], em["time"])) == set(toy_world.BUREAU_GAPS)
+    assert len(hit) == len(toy_world.BUREAU_GAPS)
     meta = ConstraintRunRegistry(str(tree_["const"])).load(runs["const"]).row_meta
     assert int((meta["variant"] == "netstock").sum()) \
-        == len(toy.REGIONS) * len(toy.YEARS)
-    sidecar = OptimRunRegistry(str(toy.run_tree(root)["opt"])).load_sidecar(runs["opt"])
+        == len(toy_world.REGIONS) * len(toy_world.YEARS)
+    sidecar = OptimRunRegistry(str(toy_world.run_tree(root)["opt"])
+                               ).load_sidecar(runs["opt"])
     assert sidecar["label"] == "toy_seams"
     assert _core_latest(root) == tree["base"]
 

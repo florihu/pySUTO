@@ -1,10 +1,10 @@
 """test_generic_drivers.py — the Stage 2–6 drivers take ``--case`` and run the toy case
 (#124).
 
-One module-scoped chain seeds the toy's Stage 1 (the case's own ``run_stage1``) into a
+One module-scoped chain seeds the toy's Stage 1 (the case's own ``ToyRun.stage1``) into a
 data dir under ``tmp_path`` and runs the five stage drivers as subprocesses with
 ``--case toy --data-dir …`` from an empty working directory, which must hold no ``data/``
-afterwards. The chain is compared with the toy's own ``run_stage4`` on the same const run
+afterwards. The chain is compared with the toy's own ``ToyRun.stage4`` on the same const run
 (the drivers add no policy to the library) and with the numbers of ``test_toy_case.py``.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ import pytest
 
 from copper_case import copper
 from pysuto.case import ALIASES, CaseSpec, check_case, resolve_case
-from pysuto.tutorial import toy
+from pysuto.tutorial import toy, toy_score, toy_world
 from pysuto.registry import (ConstraintRunRegistry, ImputationRunRegistry,
                              OptimRunRegistry, PsutRunRegistry, UncPropRunRegistry)
 
@@ -40,7 +40,7 @@ def _run(cwd: Path, script: str, *args: str) -> subprocess.CompletedProcess:
 def chain(tmp_path_factory):
     """The toy's Stage 1, then Stages 2–6 through the drivers."""
     root, cwd = tmp_path_factory.mktemp("toy_data"), tmp_path_factory.mktemp("cwd")
-    feeds = toy.run_stage1(root)
+    feeds = toy.ToyRun(root).stage1()
     case  = ["--case", "toy", "--data-dir", str(root)]
     ids   = {"feed": feeds}
 
@@ -80,20 +80,20 @@ def test_every_sidecar_records_the_case_id(chain):
 
 
 def test_the_driver_chain_reproduces_the_toy_s_own_numbers(chain):
-    """Same posterior as ``toy.run_stage4`` on the same const run, and the scoreboard of
+    """Same posterior as ``ToyRun.stage4`` on the same const run, and the scoreboard of
     ``test_toy_case.py``: the planted leg leads the soft residuals and 396 of the 420
     edges lie inside their interval (396 since #60's hooks, from 392)."""
     root, ids = chain["root"], chain["ids"]
-    own = toy.run_stage4(root, ids["const"])
+    own = toy.ToyRun(root).stage4(ids["const"])
     registry = OptimRunRegistry(str(root / "proc" / "opt"))
     theirs, ours = registry.load(ids["opt"]), registry.load(own)
-    assert set(theirs) == set(ours) == set(toy.YEARS)
-    for t in toy.YEARS:
+    assert set(theirs) == set(ours) == set(toy_world.YEARS)
+    for t in toy_world.YEARS:
         assert theirs[t].solver_status == "solved"
         np.testing.assert_allclose(theirs[t].F_opt, ours[t].F_opt, rtol=1e-6, atol=1e-8)
-    soft = toy.soft_residuals(root, ids["opt"])
+    soft = toy_score.soft_residuals(toy.ToyRun(root), ids["opt"])
     assert soft.iloc[0]["z"] == pytest.approx(-4.779, abs=5e-4)
-    board = toy.scoreboard(root, ids)
+    board = toy_score.scoreboard(toy.ToyRun(root), ids)
     assert round(board.coverage() * 420) == 396
 
 
@@ -150,7 +150,7 @@ def test_a_stage_4_knob_override_beats_the_case_and_is_checked(chain):
 def test_the_psut_primary_defaults_to_the_acc_s_content_valuation(chain):
     root, ids = chain["root"], chain["ids"]
     psut = PsutRunRegistry(str(root / "proc" / "psut")).load(ids["psut"])
-    assert psut.primary == toy.CONTENT
+    assert psut.primary == toy_world.CONTENT
 
 
 def test_an_unknown_case_raises_listing_the_known_ones():
@@ -191,9 +191,9 @@ def test_the_constraint_engine_exempts_no_sector_from_the_anchor_by_default():
 
 def test_saving_a_weight_matrix_to_a_path_creates_no_default_directory(tmp_path,
                                                                        monkeypatch):
-    acc  = toy.build_acc(tmp_path / "acc")
-    feed = toy.make_feeds(toy.truth())["survey"]
-    wm   = toy._feed_steps(feed, acc)[1]
+    acc  = toy_world.build_acc(tmp_path / "acc")
+    feed = toy_world.make_feeds(toy_world.truth())["survey"]
+    wm   = toy_world.feed_steps(feed, acc, toy.CASE.imp.P_PROP)[1]
     monkeypatch.chdir(tmp_path)
     wm.save(path=str(tmp_path / "out" / "wm.pkl"))
     assert (tmp_path / "out" / "wm.pkl").is_file()
@@ -201,7 +201,7 @@ def test_saving_a_weight_matrix_to_a_path_creates_no_default_directory(tmp_path,
 
 
 def test_building_an_acc_prints_nothing(tmp_path, capsys):
-    toy.build_acc(tmp_path)
+    toy_world.build_acc(tmp_path)
     assert capsys.readouterr().out == ""
 
 
@@ -210,8 +210,8 @@ def test_the_default_diagnostic_year_is_the_first_year_of_the_run(chain):
     from pysuto.diag.stats.const import ConstStatsDiagnostic
     cr = ConstraintRunRegistry(str(chain["root"] / "proc" / "const")).load(
         chain["ids"]["const"])
-    assert ConstDiagnostic(cr).year == toy.YEARS[0]
-    assert ConstStatsDiagnostic(cr).years == [toy.YEARS[0]]
+    assert ConstDiagnostic(cr).year == toy_world.YEARS[0]
+    assert ConstStatsDiagnostic(cr).years == [toy_world.YEARS[0]]
 
 
 def _load_driver(monkeypatch, script: str):

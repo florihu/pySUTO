@@ -24,7 +24,7 @@ import pytest
 
 import test_toy_case as toy_checks
 from pysuto import acc_store
-from pysuto.tutorial import toy
+from pysuto.tutorial import toy, toy_world
 from pysuto.pipeline import ALL_STEPS, Chain, Pipeline
 from pysuto.registry import (ConstraintRunRegistry, ImputationRunRegistry,
                              OptimRunRegistry, PsutRunRegistry, UncPropRunRegistry)
@@ -45,10 +45,10 @@ def chain(tmp_path_factory):
                 "--data-dir", str(root))
     assert proc.returncode == 0, f"{proc.stdout[-1500:]}\n{proc.stderr[-3000:]}"
     printed = {line.split()[0]: line.split()[1:] for line in proc.stdout.splitlines()}
-    ids = {"feed": dict(zip(toy.FEED_IDS, printed["feed"]))}
+    ids = {"feed": dict(zip(toy_world.FEED_IDS, printed["feed"]))}
     ids.update({s: printed[s][0] for s in ("imp", "const", "opt", "uncprop", "psut")})
     return {"root": root, "cwd": cwd, "ids": ids, "stdout": proc.stdout,
-            "acc": acc_store.load(toy.ACC_ID,
+            "acc": acc_store.load(toy_world.ACC_ID,
                                             storage_dir=str(root / "proc" / "acc"))}
 
 
