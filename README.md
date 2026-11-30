@@ -150,7 +150,7 @@ The package is organised into **six sequential stages**: datafeed assembly (per 
 │ in : OptimRun (+ ConstraintRun)  │  │ in : OptimRun (a* = F_opt)       │
 │ out: UncPropResult per t         │  │      + acc via provenance chain  │
 │      σ_a* · lower · upper · diag │  │ out: PsutRun (parquet/period) ·  │
-│                                  │  │      PIOT · footprints · ew-MFA  │
+│                                  │  │      PIOT · footprints · trade   │
 └──────────────────────────────────┘  └──────────────────────────────────┘
 ```
 

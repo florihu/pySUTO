@@ -19,10 +19,8 @@ came from. Levels ``'A'`` and ``'L'`` (issues #21/#22) add the industry-by-indus
 calculus on that network — ``x = Z·1 + y``, ``A = Z·x̂⁻¹``, ``L = (I−A)⁻¹``
 — and on top of it the consumption-based **footprints** and **embodied
 bilateral trade** of a boundary extension (``E`` extraction, ``O`` secondary
-input), the **ew-MFA headline indicators** (DE, imports, exports, PTB, DMI,
-DMC, RMC) per region, **output multipliers** and a two-factor **SDA** across
-periods. The product-by-product construct (``'suh_product'``, #20) raises
-``NotImplementedError``; with one producer per commodity — copper — the two
+input) and **output multipliers**. The product-by-product construct
+(``'suh_product'``, #20) raises ``NotImplementedError``; with one producer per commodity — copper — the two
 constructs coincide.
 
 The tidy ``table`` has one row per directed edge of the process network:
@@ -374,59 +372,10 @@ class PIOT(TidyView):
         return M.groupby(level="region").sum().T.groupby(level="region").sum().T
 
     # ------------------------------------------------------------------
-    # ew-MFA indicators, multipliers, SDA (issue #22)
+    # Output multipliers
     # ------------------------------------------------------------------
-
-    def ew_mfa(self, period=None, valuation=None, extension: str = "E") -> pd.DataFrame:
-        """Headline indicators per region, in the unit of ``valuation``
-        (:meth:`unit_of`): ``DE`` (the
-        ``extension`` entering the region's processes), ``imports`` and
-        ``exports`` (network edges crossing into / out of the region —
-        ``region_crossed`` rows of a collapsed table count as both), ``PTB =
-        imports − exports``, ``DMI = DE + imports``, ``DMC = DMI − exports``,
-        ``RMC`` (the footprint of the region's final demand)."""
-        self._require("L", "ew_mfa()")
-        period, valuation = self.resolve(period, valuation)
-        t = self._slice(period, valuation)
-        regions = sorted(self.nodes["region"].unique().tolist())
-        de = (t[t["block"] == extension].groupby("to_region")["val"].sum()
-                .reindex(regions, fill_value=0.0))
-        flows = t[t["block"].isin(["Z", "Y"])]
-        crossed = flows["from_region"].to_numpy() != flows["to_region"].to_numpy()
-        if "region_crossed" in flows.columns:
-            crossed = crossed | flows["region_crossed"].to_numpy(dtype=bool)
-        traded  = flows[crossed]
-        exports = traded.groupby("from_region")["val"].sum().reindex(regions, fill_value=0.0)
-        imports = traded.groupby("to_region")["val"].sum().reindex(regions, fill_value=0.0)
-        rmc = (self.footprint(extension, period, valuation, by="region")
-                   .reindex(regions, fill_value=0.0))
-        out = pd.DataFrame({"DE": de, "imports": imports, "exports": exports})
-        out["PTB"] = out["imports"] - out["exports"]
-        out["DMI"] = out["DE"] + out["imports"]
-        out["DMC"] = out["DMI"] - out["exports"]
-        out["RMC"] = rmc
-        out.index.name = "region"
-        return out.astype(float)
 
     def multipliers(self, period=None, valuation=None) -> pd.Series:
         """Output multipliers: the column sums of ``L`` — total system output
         per unit of final demand for each process's output."""
         return self.L(period, valuation).sum(axis=0).rename("output_multiplier")
-
-    def sda(self, period_a, period_b, valuation=None) -> pd.DataFrame:
-        """Two-factor structural decomposition of ``Δ(L·y) = L_b y_b − L_a y_a``
-        into a technology term (``ΔL·y``) and a final-demand term (``L·Δy``),
-        polar average of the two orderings so the terms sum to ``dx`` exactly.
-        ``x_a``, ``x_b`` and ``dx`` are ``L·y``, which equals the output ``x``
-        only where ``L·y = x`` (see :meth:`L`)."""
-        self._require("L", "sda()")
-        period_a, valuation = self.resolve(period_a, valuation)
-        period_b, _         = self.resolve(period_b, valuation)
-        La, Lb = self.L(period_a, valuation).to_numpy(), self.L(period_b, valuation).to_numpy()
-        ya, yb = self.y(period_a, valuation).to_numpy(), self.y(period_b, valuation).to_numpy()
-        tech = 0.5 * ((Lb - La) @ ya + (Lb - La) @ yb)
-        dem  = 0.5 * (La @ (yb - ya) + Lb @ (yb - ya))
-        out = pd.DataFrame({"x_a": La @ ya, "x_b": Lb @ yb, "technology": tech,
-                            "final_demand": dem}, index=self.L(period_a, valuation).index)
-        out["dx"] = out["x_b"] - out["x_a"]
-        return out

@@ -954,12 +954,10 @@ enters (extraction), columns the region whose final demand embodies it (`Σ_{p�
 are each region's extraction, column sums its **RMC**. _Avoid_: reading it as physical trade (that is the `Z`/`Y`
 edges crossing a border).
 
-**ew-MFA headline indicators** — per region and period, in the table's unit: **DE** (domestic extraction,
-the `E` block into the region's processes), **imports** / **exports** (network edges crossing into / out
-of the region), **PTB** `= imports − exports`, **DMI** `= DE + imports`, **DMC** `= DMI − exports`,
-**RMC** (raw-material consumption, the extraction footprint of the region's final demand). Over a closed
-world `Σ RMC = Σ DE`. _Avoid_: comparing DMC (territorial, gross trade) with RMC (consumption-based,
-embodied) as if they measured the same thing.
+**RMC** (raw-material consumption) — the extraction footprint of a region's final demand, in the table's
+unit. Over a closed world `Σ RMC = Σ DE`, with **DE** (domestic extraction) the `E` block into the region's
+processes. _Avoid_: comparing it with the territorial DMC (gross trade) as if the two measured the same thing;
+RMC is consumption-based and embodied.
 
 **Realized `conc`** — the *ex-post* concentration `CC/Mass` of an edge in the materialised PSUT, versus the
 parametric **concentration coefficient** input; the gap is solver slack. Ore grade is the Ore-sector instance.
