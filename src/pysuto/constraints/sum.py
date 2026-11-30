@@ -7,39 +7,99 @@ edge group equals a per-timestep target.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
 import pandas as pd
-import scipy.sparse as sp
 
 from pysuto.acc import BALANCE_ENTITIES
 from pysuto.logging import get_logger
-from pysuto.lp import P_DEFAULT, lp_combine_axis
+from pysuto.lp import P_DEFAULT
 from pysuto.relation.param_relation import ParamRelationResolver, expand_edge_index
 from pysuto.relation.params import SELECTOR_KEYS, WILDCARD, ParamRow
+from pysuto.relation.relation import Relation
 
-from .base import BaseConstraintBuilder, ConstraintBlock, _empty_block
-from .naming import TYPE_SUM, _safe, build_constraint_id, empty_row_meta_dict
+from .activation import SumPrior
+from .base import BaseConstraintBuilder, ConstraintBlock
+from .emit import emit
+from .naming import SENSE_EQ, TYPE_SUM, _safe, build_constraint_id
 
 _log = get_logger(__name__)
 
-
-# σ_c sentinel used to deactivate a soft sum-constraint row in timesteps
-# whose year does not match the row's spec time. Effective when squared in
-# the objective: (1/σ_c)² = 1e-20, four orders below any realistic floor,
-# so the row's slack ε is essentially unpenalised → constraint inactive.
-SIGMA_C_INACTIVE: float = 1e10
-
-# RHS sentinel used to deactivate a hard le ratio_bound row in
-# timesteps where it should not apply. Setting c = BOUND_C_INACTIVE turns
-# the row "A x ≤ c" into a no-op: with u_max = 1e9 and typical ratios
-# |r| ≤ 4000, worst-case |A x| ≤ 4e12 ≪ 1e15, so the inequality holds for
-# any feasible x. Used by RatioBoundBuilder.build_dynamic.
-BOUND_C_INACTIVE: float = 1e15
-
-# The σ_c rules of a sum spec (SumConstraintBuilder docstring).
+# The σ_c rules of a sum row (SumConstraintBuilder docstring).
 SIGMA_CK_MODES = ("sd", "pedigree", "fraction_of_flow", "p_mean")
+
+
+def _sum_row(*, variant, specs, time, valuation, edge_ids, coefficients, c_k, mode,
+             sigma_value, sigma_fraction, prior_ids=None, sector=None, region=None,
+             entity=None, entity_sub=None):
+    """One soft-sum :class:`Relation` and its prior record.
+
+    ``mode`` is the σ_c rule: ``"sd"`` and ``"pedigree"`` take ``sigma_value``; the
+    other two read the prior of ``prior_ids`` in each year (``fraction_of_flow``:
+    default the row's own edges), so the Relation carries σ = 0 and the record
+    ``(mode, ids, fraction)`` the rule needs, else ``None``. An unknown mode, or
+    ``"p_mean"`` without ``prior_ids``, raises ``ValueError``.
+    """
+    label = build_constraint_id(TYPE_SUM, variant, *specs, year=time)
+    if mode not in SIGMA_CK_MODES:
+        raise ValueError(
+            f"SumConstraintBuilder: constraint {label!r} has "
+            f"sigma_ck_mode={mode!r}; expected one of {list(SIGMA_CK_MODES)}.")
+    if mode == "p_mean" and not len(prior_ids if prior_ids is not None else ()):
+        raise ValueError(
+            f"SumConstraintBuilder: constraint {label!r} has "
+            f"sigma_ck_mode='p_mean' but no right-hand-side edges to propagate σ "
+            f"over; its σ_c would stay 0.")
+    static = mode in ("sd", "pedigree")
+    rel = Relation(
+        edges        = np.asarray(edge_ids, dtype=np.int64),
+        coefficients = np.asarray(coefficients, dtype=np.float64),
+        type         = TYPE_SUM,
+        variant      = variant,
+        specs        = tuple(specs),
+        time         = time,
+        valuation    = valuation,
+        rhs          = c_k,
+        sense        = SENSE_EQ,
+        hard         = False,
+        sigma        = sigma_value if static else 0.0,
+        meta         = {"sector": sector, "region": region, "entity": entity,
+                        "entity_sub": entity_sub},
+    )
+    if static:
+        return rel, None
+    ids = edge_ids if prior_ids is None else prior_ids
+    return rel, _Prior(mode, np.asarray(ids, dtype=np.int64), sigma_fraction)
+
+
+@dataclass(frozen=True, eq=False)
+class _Prior:
+    """The prior-dependent σ rule of one sum row: ``mode`` reads the prior over ``edges``
+    (``fraction_of_flow``: its supply edges; ``p_mean``: its right-hand side)."""
+    mode:     str
+    edges:    np.ndarray
+    fraction: float
+
+
+def _node_meta(n_row, ni) -> dict:
+    """The ``row_meta`` identity columns of a node-sum row from its node."""
+    return {
+        "sector":     str(n_row["sector"]),
+        "region":     str(n_row["region"]),
+        "entity":     str(n_row["entity"]),
+        "entity_sub": (str(n_row.get("entity_sub", ""))
+                       if "entity_sub" in ni.columns else None),
+    }
+
+
+def _append(rels: list, priors: dict, row) -> None:
+    """Add a :func:`_sum_row` result to the rows and the priors of a builder."""
+    rel, prior = row
+    if prior is not None:
+        priors[len(rels)] = prior
+    rels.append(rel)
 
 
 class SumConstraintBuilder(BaseConstraintBuilder):
@@ -55,36 +115,33 @@ class SumConstraintBuilder(BaseConstraintBuilder):
       from_csv()                  — loads user-defined sum constraints from a CSV file
                                     (the bilateral anchoring rows of ADR 0001)
 
-    G rows are static (built once).  c and sigma_c are dynamic when
-    sigma_ck_mode is ``"fraction_of_flow"`` (σ_c = fraction · Σ|f_agg| of the supply
-    edges) or ``"p_mean"`` (c = Σ f_agg and σ_c the Lp combination of σ_agg over
-    ``_rhs_ids``, both per timestep). For modes ``"sd"`` and ``"pedigree"`` σ_c is the
-    spec's ``sigma_ck_value``, static (pedigree: pre-computed by the caller).
-    An unknown mode, or ``"p_mean"`` on a spec without ``_rhs_ids``, raises.
+    The rows are :class:`~pysuto.relation.relation.Relation` objects emitted by
+    :func:`pysuto.constraints.emit.emit`, gated by year: a row off its own year is
+    switched off (:func:`pysuto.constraints.activation.rows_at`). σ_c is the spec's
+    ``sigma_ck_value`` for modes ``"sd"`` and ``"pedigree"`` (pedigree: pre-computed by
+    the caller). Mode ``"fraction_of_flow"`` (σ_c = fraction · Σ|f_agg| of the supply
+    edges) and mode ``"p_mean"`` (c = Σ f_agg and σ_c the Lp combination of σ_agg over
+    the right-hand-side edges) read the prior in each year
+    (:class:`~pysuto.constraints.activation.SumPrior`). An unknown mode, or ``"p_mean"``
+    on a row without right-hand-side edges, raises.
     """
 
-    def __init__(self, specs: list[dict], p: float = P_DEFAULT):
+    def __init__(self, relations: list[Relation], priors: Optional[dict] = None,
+                 p: float = P_DEFAULT):
         """
-        specs : list of dicts, each with keys:
-            constraint_id, description,
-            edge_ids: list[int], coefficients: list[float],
-            c_k: float, sigma_ck_mode: str,
-            sigma_ck_value: float, sigma_ck_fraction: float
+        relations : the soft-sum rows, in row order (``hard=False``, ``sense="eq"``)
+        priors    : ``{row index: _Prior}`` of the rows whose σ rule
+                    reads the prior (``fraction_of_flow``, ``p_mean``)
+        p         : the Lp exponent of ``p_mean``
         """
-        for spec in specs:
-            mode = spec["sigma_ck_mode"]
-            if mode not in SIGMA_CK_MODES:
+        self._relations = relations
+        self._priors    = priors or {}
+        self._p         = p
+        for prior in self._priors.values():
+            if prior.mode not in ("fraction_of_flow", "p_mean"):
                 raise ValueError(
-                    f"SumConstraintBuilder: constraint {spec['constraint_id']!r} has "
-                    f"sigma_ck_mode={mode!r}; expected one of {list(SIGMA_CK_MODES)}.")
-            if mode == "p_mean" and not spec.get("_rhs_ids"):
-                raise ValueError(
-                    f"SumConstraintBuilder: constraint {spec['constraint_id']!r} has "
-                    f"sigma_ck_mode='p_mean' but no right-hand-side edges (_rhs_ids) "
-                    f"to propagate σ over; its σ_c would stay 0.")
-        self._specs = specs
-        self._p = p
-        self._cached_static: ConstraintBlock | None = None
+                    f"SumConstraintBuilder: prior rule with sigma_ck_mode={prior.mode!r}; "
+                    f"expected 'fraction_of_flow' or 'p_mean'.")
 
     @staticmethod
     def _resolve_scope_mask(acc_struct, mask_name: Optional[str]) -> np.ndarray:
@@ -134,7 +191,7 @@ class SumConstraintBuilder(BaseConstraintBuilder):
         valuations = list(acc_struct.valuation)
         scope    = cls._resolve_scope_mask(acc_struct, mask)
 
-        specs = []
+        rels, priors = [], {}
         for time in times:
             t_mask_base = (t_arr == str(time)) & scope
             for valuation in valuations:
@@ -169,28 +226,22 @@ class SumConstraintBuilder(BaseConstraintBuilder):
 
                     sector = str(n_row["sector"])
                     region = str(n_row["region"])
-                    specs.append({
-                        "constraint_id":   build_constraint_id(
-                            TYPE_SUM, "usefulsupply", sector, region, valuation, year=time,
-                        ),
-                        "variant":         "usefulsupply",
-                        "description":     f"Useful supply balance node {nid} t={time} val={valuation}",
-                        "edge_ids":        all_ids,
-                        "coefficients":    all_coeff,
-                        "c_k":             0.0,
-                        "sigma_ck_mode":   "fraction_of_flow",
-                        "sigma_ck_value":  0.0,
-                        "sigma_ck_fraction": sigma_fraction,
-                        "_supply_ids":     sup_ids,
-                        "time":            str(time),
-                        "valuation":       valuation,
-                        "sector":          sector,
-                        "region":          region,
-                        "entity":          str(n_row["entity"]),
-                        "entity_sub":      str(n_row.get("entity_sub", "")) if "entity_sub" in ni.columns else None,
-                    })
+                    _append(rels, priors, _sum_row(
+                        variant        = "usefulsupply",
+                        specs          = (sector, region, valuation),
+                        time           = str(time),
+                        valuation      = valuation,
+                        edge_ids       = all_ids,
+                        coefficients   = all_coeff,
+                        c_k            = 0.0,
+                        mode           = "fraction_of_flow",
+                        sigma_value    = 0.0,
+                        sigma_fraction = sigma_fraction,
+                        prior_ids      = sup_ids,
+                        **_node_meta(n_row, ni),
+                    ))
 
-        return cls(specs)
+        return cls(rels, priors)
 
     # ------------------------------------------------------------------
     # Factory: entity/entity_sub-routed sum constraints
@@ -245,7 +296,7 @@ class SumConstraintBuilder(BaseConstraintBuilder):
         from_ids        = ei["from_id"].values
         to_ids          = ei["to_id"].values
 
-        specs = []
+        rels, priors = [], {}
         for time in times:
             t_mask_base = (t_arr == str(time)) & scope
             for valuation in valuations:
@@ -290,35 +341,26 @@ class SumConstraintBuilder(BaseConstraintBuilder):
 
                     sector = str(n_row["sector"])
                     region = str(n_row["region"])
-                    spec: dict = {
-                        "constraint_id":   build_constraint_id(
-                            TYPE_SUM, "subentity", sector, region, valuation, year=time,
-                        ),
-                        "variant":         "subentity",
-                        "description":     f"Subentity sum node {nid} t={time} val={valuation}",
-                        "edge_ids":        all_ids,
-                        "coefficients":    all_coeff,
-                        "c_k":             0.0,
-                        "sigma_ck_mode":   sigma_mode,
-                        "sigma_ck_value":  0.0,
-                        "sigma_ck_fraction": sigma_fraction,
-                        "_rhs_ids":        rhs_ids,
-                        "time":            str(time),
-                        "valuation":       valuation,
-                        "sector":          sector,
-                        "region":          region,
-                        "entity":          str(n_row["entity"]),
-                        "entity_sub":      str(n_row.get("entity_sub", "")) if "entity_sub" in ni.columns else None,
-                    }
-                    if sigma_mode == "fraction_of_flow":
-                        spec["_supply_ids"] = rhs_ids
-                    specs.append(spec)
+                    _append(rels, priors, _sum_row(
+                        variant        = "subentity",
+                        specs          = (sector, region, valuation),
+                        time           = str(time),
+                        valuation      = valuation,
+                        edge_ids       = all_ids,
+                        coefficients   = all_coeff,
+                        c_k            = 0.0,
+                        mode           = sigma_mode,
+                        sigma_value    = 0.0,
+                        sigma_fraction = sigma_fraction,
+                        prior_ids      = rhs_ids,
+                        **_node_meta(n_row, ni),
+                    ))
 
         _log.info(
-            "SumConstraintBuilder.from_acc_struct_subentity: %d specs (entity_filter=%s)",
-            len(specs), sorted(entity_filter),
+            "SumConstraintBuilder.from_acc_struct_subentity: %d rows (entity_filter=%s)",
+            len(rels), sorted(entity_filter),
         )
-        return cls(specs, p=p)
+        return cls(rels, priors, p=p)
 
     # ------------------------------------------------------------------
     # Factory: load from CSV
@@ -374,11 +416,10 @@ class SumConstraintBuilder(BaseConstraintBuilder):
         edge_val = acc_struct.edge_index["valuation"].values
 
         grouped = df.groupby("constraint_id", sort=False)
-        specs   = []
+        rels, priors = [], {}
 
         for cid, grp in grouped:
             all_ids, all_coeff = [], []
-            desc = str(grp["description"].iloc[0]) if "description" in grp.columns else str(cid)
             c_k  = _read_cell(grp["c_k"].iloc[0], None)
             if c_k is None:
                 raise ValueError(
@@ -443,28 +484,24 @@ class SumConstraintBuilder(BaseConstraintBuilder):
                 mask_v = (row_vals == val)
                 sub_ids   = ids_arr[mask_v].tolist()
                 sub_coeff = coeff_arr[mask_v].tolist()
-                specs.append({
-                    "constraint_id":     build_constraint_id(
-                        TYPE_SUM, variant, val, year=spec_time,
-                    ),
-                    "variant":           variant,
-                    "description":       desc,
-                    "edge_ids":          sub_ids,
-                    "coefficients":      sub_coeff,
-                    "c_k":               c_k,
-                    "sigma_ck_mode":     mode,
-                    "sigma_ck_value":    sv,
-                    "sigma_ck_fraction": sf,
-                    "_supply_ids":       [e for e, c in zip(sub_ids, sub_coeff) if c > 0],
-                    "time":              spec_time,
-                    "valuation":         val,
-                    "sector":            None,
-                    "region":            None,
-                    "entity":            None,
-                    "entity_sub":        None,
-                })
+                _append(rels, priors, _sum_row(
+                    variant        = variant,
+                    specs          = (val,),
+                    time           = spec_time,
+                    valuation      = val,
+                    edge_ids       = sub_ids,
+                    coefficients   = sub_coeff,
+                    c_k            = c_k,
+                    mode           = mode,
+                    sigma_value    = sv,
+                    sigma_fraction = sf,
+                    # a CSV row names no right-hand side: only fraction_of_flow reads
+                    # the prior, over its supply (positive-coefficient) edges
+                    prior_ids      = ([e for e, c in zip(sub_ids, sub_coeff) if c > 0]
+                                      if mode == "fraction_of_flow" else None),
+                ))
 
-        return cls(specs)
+        return cls(rels, priors)
 
     # ------------------------------------------------------------------
     # Factory: anchor the group-sum of a masked edge family to a reference
@@ -540,7 +577,7 @@ class SumConstraintBuilder(BaseConstraintBuilder):
         masked = ei_exp[scope].copy()
         masked["_anchor"] = anchor[scope]
 
-        specs = []
+        rels = []
         for key_vals, grp in masked.groupby(list(group_keys), sort=True):
             c = float(np.nansum(grp["_anchor"].values))
             if abs(c) <= min_abs_c:
@@ -557,145 +594,51 @@ class SumConstraintBuilder(BaseConstraintBuilder):
             # key becomes a spec token. id_prefix is the grammar `variant`.
             variant = _safe(id_prefix, field="anchor id_prefix")
             spec_tokens = [str(key_map[k]) for k in group_keys if k != "time"]
-            specs.append({
-                "constraint_id":     build_constraint_id(
-                    TYPE_SUM, variant, *spec_tokens,
-                    year=key_map.get("time"),
-                ),
-                "variant":           variant,
-                "description":       f"{id_prefix} anchor {key_map}",
-                "edge_ids":          edge_ids,
-                "coefficients":      [coeff] * len(edge_ids),
-                "c_k":               c,
-                "sigma_ck_mode":     "sd",
-                "sigma_ck_value":    cv * abs(c),
-                "sigma_ck_fraction": 0.0,
-                "_supply_ids":       edge_ids,
-                "time":              str(key_map["time"]) if "time" in key_map else None,
-                "valuation":         str(key_map["valuation"]) if "valuation" in key_map else None,
+            rels.append(_sum_row(
+                variant        = variant,
+                specs          = spec_tokens,
+                time           = str(key_map["time"]) if "time" in key_map else None,
+                valuation      = (str(key_map["valuation"])
+                                  if "valuation" in key_map else None),
+                edge_ids       = edge_ids,
+                coefficients   = [coeff] * len(edge_ids),
+                c_k            = c,
+                mode           = "sd",
+                sigma_value    = cv * abs(c),
+                sigma_fraction = 0.0,
                 # Node-sum rows (grouped on a sector key) carry their node identity in
-                # sector/region, symmetric fills; set-sum rows (no sector key) leave sector None.
-                "sector":            (str(key_map.get("sector_from", key_map.get("sector_to")))
-                                      if ("sector_from" in key_map or "sector_to" in key_map) else None),
-                "region":            (str(key_map.get("region_to", key_map.get("region_from")))
-                                      if ("region_to" in key_map or "region_from" in key_map) else None),
-                "entity":            None,
-                "entity_sub":        None,
-            })
+                # sector/region, symmetric fills; set-sum rows (no sector key) leave
+                # sector None.
+                sector         = (str(key_map.get("sector_from", key_map.get("sector_to")))
+                                  if ("sector_from" in key_map or "sector_to" in key_map)
+                                  else None),
+                region         = (str(key_map.get("region_to", key_map.get("region_from")))
+                                  if ("region_to" in key_map or "region_from" in key_map)
+                                  else None),
+            )[0])
 
         _log.info(
             "SumConstraintBuilder.from_mask_anchor: %d anchor rows "
             "(mask=%s, %d edges in scope, group_keys=%s, cv=%.3g)",
-            len(specs), mask_label, int(scope.sum()), list(group_keys), sigma_cv,
+            len(rels), mask_label, int(scope.sum()), list(group_keys), sigma_cv,
         )
-        return cls(specs, p=p)
+        return cls(rels, p=p)
 
     # ------------------------------------------------------------------
 
-    def build_static(self, acc_struct) -> ConstraintBlock:
-        n_edges = acc_struct.n_edges
-        if not self._specs:
-            return _empty_block(n_edges)
-
-        rows_list, cols_list, vals_list = [], [], []
-        meta_list = []
-
-        for row_id, spec in enumerate(self._specs):
-            for eid, coeff in zip(spec["edge_ids"], spec["coefficients"]):
-                rows_list.append(row_id); cols_list.append(eid); vals_list.append(coeff)
-            meta = empty_row_meta_dict()
-            meta.update({
-                "constraint_id": spec["constraint_id"],
-                "type":          TYPE_SUM,
-                "variant":       spec.get("variant"),
-                "is_hard":       False,
-                "sense":         "eq",
-                "time":          spec.get("time"),
-                "valuation":     spec.get("valuation"),
-                "sector":        spec.get("sector"),
-                "region":        spec.get("region"),
-                "entity":        spec.get("entity"),
-                "entity_sub":    spec.get("entity_sub"),
-            })
-            meta_list.append(meta)
-
-        M = len(self._specs)
-        G = sp.csr_matrix((vals_list, (rows_list, cols_list)), shape=(M, n_edges))
-        _log.info("SumConstraintBuilder.build_static: %d rows", M)
-
-        # For non-dynamic sigma modes, fill sigma_c here
-        sigma_c = np.zeros(M)
-        c       = np.array([s["c_k"] for s in self._specs])
-
-        for i, spec in enumerate(self._specs):
-            mode = spec["sigma_ck_mode"]
-            if mode == "sd":
-                sigma_c[i] = spec["sigma_ck_value"]
-            elif mode == "pedigree":
-                sigma_c[i] = spec["sigma_ck_value"]  # pre-computed at load time
-            # "fraction_of_flow" and "p_mean" are both dynamic — leave as 0.0 placeholder
-
-        block = ConstraintBlock(
-            G_rows   = G,
-            c        = c,
-            sigma_c  = sigma_c,
-            row_meta = pd.DataFrame(meta_list),
-        )
-        self._cached_static = block
+    def build(self, acc_struct) -> ConstraintBlock:
+        rules = ()
+        if self._priors:
+            rows = sorted(self._priors)
+            rules = (SumPrior(
+                rows      = np.asarray(rows, dtype=np.int64),
+                modes     = tuple(self._priors[r].mode for r in rows),
+                fractions = tuple(self._priors[r].fraction for r in rows),
+                edges     = tuple(self._priors[r].edges for r in rows),
+                p         = self._p,
+            ),)
+        block = emit(self._relations, acc_struct.n_edges, gated=True, keep_untimed=True,
+                     rules=rules)
+        if self._relations:
+            _log.info("SumConstraintBuilder.build: %d rows", len(self._relations))
         return block
-
-    def build_dynamic(self, acc_struct, f_agg, sigma_agg, t) -> ConstraintBlock:
-        """
-        Assemble (c, σ_c) for this builder at timestep ``t``.
-
-        Rows whose spec has ``time != t`` are *deactivated* for this
-        timestep: ``c = 0`` and ``σ_c = SIGMA_C_INACTIVE`` so the row's
-        slack ε is essentially unpenalised in the objective. Rows with
-        ``spec["time"] is None`` (hand-written CSV constraints with wildcard
-        time) are not deactivated here; the engine's per-year partition
-        rejects them (#51).
-
-        This is what turns the per-timestep loop in
-        ``ConstraintEngine.run`` into real per-year solves — without it,
-        ``c(t)`` and ``σ_c(t)`` would be identical for every t.
-        """
-        has_fraction = any(s["sigma_ck_mode"] == "fraction_of_flow" for s in self._specs)
-        has_p_mean   = any(s["sigma_ck_mode"] == "p_mean" for s in self._specs)
-        any_per_year = any(s.get("time") is not None for s in self._specs)
-        if not (has_fraction or has_p_mean or any_per_year):
-            return _empty_block(acc_struct.n_edges)
-
-        static  = self._cached_static
-        if static is None:
-            static = self.build_static(acc_struct)
-        c_out   = static.c.copy()
-        sigma_c = static.sigma_c.copy()
-        t_str   = str(t)
-
-        for i, spec in enumerate(self._specs):
-            spec_time = spec.get("time")
-            active = (spec_time is None) or (str(spec_time) == t_str)
-
-            if not active:
-                c_out[i]   = 0.0
-                sigma_c[i] = SIGMA_C_INACTIVE
-                continue
-
-            mode = spec["sigma_ck_mode"]
-            if mode == "fraction_of_flow":
-                sup_ids = spec.get("_supply_ids", spec["edge_ids"])
-                total   = float(np.nansum(np.abs(f_agg[sup_ids]))) if len(sup_ids) else 0.0
-                sigma_c[i] = spec["sigma_ck_fraction"] * total
-            elif mode == "p_mean":
-                rhs = spec.get("_rhs_ids", [])
-                if rhs:
-                    c_out[i]   = float(np.nansum(f_agg[rhs]))
-                    sigma_c[i] = float(lp_combine_axis(
-                        np.where(np.isnan(sigma_agg[rhs]), 0.0, sigma_agg[rhs]), self._p))
-
-        return ConstraintBlock(
-            G_rows   = static.G_rows,
-            c        = c_out,
-            sigma_c  = sigma_c,
-            row_meta = static.row_meta,
-        )
