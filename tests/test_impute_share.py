@@ -4,6 +4,8 @@ test_impute_share.py
 ShareImputer (Part B): PSC share-transfer (with 1995 boundary seed) and the
 MESC/USC zero-mean seed held at 1 % of the co-located FU leg / 0.3 kt (ADR 0040).
 """
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -43,6 +45,7 @@ class _Acc:
              "time":      ["1995", "1996", "1995", "1995", "1996", "1996", "1995", "1995"],
              "valuation": ["Mass"] * 8})
         self.n_edges = 8
+        self.bounds = SimpleNamespace(l=np.full(8, -np.inf), u=np.full(8, np.inf))
 
 
 def test_share_transfer_seeds_1995_and_seed_is_zero_mean():

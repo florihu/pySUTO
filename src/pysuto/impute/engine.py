@@ -10,7 +10,6 @@ registration order and stamps the resulting log + metadata onto the
 from __future__ import annotations
 
 import time
-import warnings
 from datetime import datetime
 
 import numpy as np
@@ -120,7 +119,8 @@ class ImputationEngine:
     both the ImputationLog and the per-step metadata.
 
     Every write goes through one :class:`~pysuto.impute.ledger.PriorLedger`, which
-    enforces no-overwrite and each imputer's declared writer scope at write time.
+    enforces no-overwrite, each imputer's declared writer scope and the edge bounds at
+    write time.
     ``strict_scope=True`` raises :class:`~pysuto.impute.ledger.ScopeError` on an
     out-of-scope write (tests); the default logs it at WARNING and drops it.
     """
@@ -158,7 +158,9 @@ class ImputationEngine:
     def run(self, agg_result: AggregationResult) -> AggregationResult:
         f     = agg_result.f_agg.copy()
         sigma = agg_result.sigma_agg.copy()
-        ledger = PriorLedger(f, sigma, strict_scope=self._strict_scope)
+        ledger = PriorLedger(f, sigma, self._acc_struct.bounds,
+                             strict_scope=self._strict_scope,
+                             edge_label=self._edge_label)
         log   = ImputationLog()
         meta  = ImputationMetadata()
         run_ts = datetime.now().isoformat(timespec="seconds")
@@ -215,10 +217,16 @@ class ImputationEngine:
         agg_result.flat_prior          = self._flat_prior
         return agg_result
 
+    def _edge_label(self, e: int) -> str:
+        """The edge's ``from[..]→to[..], t, valuation`` text in a clip warning."""
+        _, _, id_to_tuple, _, _, _ = get_edge_cache(self._acc_struct)
+        tup = id_to_tuple[int(e)]
+        return f"{tup[0]}[{tup[2]}]→{tup[3]}[{tup[5]}], t={tup[6]}, {tup[7]}"
+
     def _run_one(
         self, imputer, pass_no, ledger, agg_result, log, meta, n_total, run_ts,
     ) -> None:
-        """Run one imputer once: impute, clip, log + record."""
+        """Run one imputer once: impute (the ledger clips), log + record."""
         step = self._step
         f = ledger.f
         missing = np.isnan(f)
@@ -240,38 +248,6 @@ class ImputationEngine:
         if isinstance(imputer, FlatPriorImputer):
             # Relation provenance: the edges the last-resort imputer filled.
             self._flat_prior[[e["edge_id"] for e in entries]] = True
-
-        # Post-step bounds enforcement: warn and clip any newly-filled
-        # out-of-bounds values.
-        newly_filled = np.where(missing & ~np.isnan(f))[0]
-        if newly_filled.size > 0:
-            bl = self._acc_struct.bounds.l[newly_filled]
-            bu = self._acc_struct.bounds.u[newly_filled]
-            fv = f[newly_filled]
-            clip_needed = (fv < bl) | (fv > bu)
-            if clip_needed.any():
-                _, _, id_to_tuple, _, _, _ = get_edge_cache(self._acc_struct)
-                for e_id in newly_filled[clip_needed]:
-                    lo  = float(self._acc_struct.bounds.l[e_id])
-                    hi  = float(self._acc_struct.bounds.u[e_id])
-                    val = float(f[e_id])
-                    clipped_val = float(np.clip(val, lo, hi))
-                    tup = id_to_tuple[int(e_id)]
-                    warnings.warn(
-                        f"step {step} ({type(imputer).__name__}): "
-                        f"edge {e_id} ({tup[0]}[{tup[2]}]→{tup[3]}[{tup[5]}], "
-                        f"t={tup[6]}, {tup[7]}): "
-                        f"imputed {val:.4g} clipped to {clipped_val:.4g} "
-                        f"(bounds [{lo:.4g}, {hi:.4g}])",
-                        UserWarning,
-                        stacklevel=2,
-                    )
-                    f[e_id] = clipped_val
-                    # the log row records the value the prior holds (σ is untouched,
-                    # #238)
-                    for entry in entries:
-                        if entry["edge_id"] == int(e_id):
-                            entry["f_after"] = clipped_val
 
         n_missing_after = int(np.isnan(f).sum())
         n_filled = n_missing_before - n_missing_after

@@ -1580,6 +1580,9 @@ class TestTimeImputerSameRegionScope:
 # 8. PriorLedger — write-time no-overwrite + writer scope (#131)
 # =============================================================================
 
+_OPEN = SimpleNamespace(l=np.full(10, -np.inf), u=np.full(10, np.inf))   # no bound binds
+
+
 class _Writer(BaseImputer):
     """Writes value 7.0 (σ 0.7) on every edge in ``targets`` inside ``scope``."""
 
@@ -1600,7 +1603,8 @@ class _Writer(BaseImputer):
 class TestPriorLedger:
 
     def _ledger(self, strict):
-        ledger = PriorLedger(np.full(10, np.nan), np.full(10, np.nan), strict_scope=strict)
+        ledger = PriorLedger(np.full(10, np.nan), np.full(10, np.nan), _OPEN,
+                             strict_scope=strict)
         scope = np.zeros(10, dtype=bool)
         scope[:3] = True
         ledger.open("w", 2, scope)
@@ -1642,7 +1646,7 @@ class TestPriorLedger:
             self._ledger(strict=True).write_many(np.array([6]), np.zeros(1), np.ones(1), 0, "m")
 
     def test_a_scope_of_the_wrong_shape_is_refused(self):
-        ledger = PriorLedger(np.full(10, np.nan), np.full(10, np.nan))
+        ledger = PriorLedger(np.full(10, np.nan), np.full(10, np.nan), _OPEN)
         with pytest.raises(ValueError, match="writer scope"):
             ledger.open("w", None, np.ones(4, dtype=bool))
 
@@ -1678,7 +1682,7 @@ class TestPriorLedger:
         f, sigma = np.full(10, np.nan), np.full(10, np.nan)
         f[0], sigma[0] = 10.0, 1.0
         imp = _fill([(0, 2, 0.5, 0.05, 0.0, "a", "")])
-        ledger = PriorLedger(f, sigma, strict_scope=True)
+        ledger = PriorLedger(f, sigma, acc.bounds, strict_scope=True)
         ledger.open(imp.id, None, imp.writer_scope(acc))
         imp.impute(ledger, 0, acc)
         assert f[2] == pytest.approx(5.0)
@@ -1693,7 +1697,8 @@ class TestPriorLedger:
 class TestLedgerRefusesUnusableWrites:
 
     def _ledger(self):
-        ledger = PriorLedger(np.full(10, np.nan), np.full(10, np.nan), strict_scope=True)
+        ledger = PriorLedger(np.full(10, np.nan), np.full(10, np.nan), _OPEN,
+                             strict_scope=True)
         ledger.open("w", None, np.ones(10, dtype=bool))
         return ledger
 

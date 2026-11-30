@@ -1110,7 +1110,7 @@ def _log_with_later_fill(imputer, acc, fill_later: bool):
     log = ImputationLog()
     log.extend([dict(e, imputer_id="network", **{"pass": 1}) for e in entries])
     if fill_later:
-        ledger = PriorLedger(f, sigma)
+        ledger = PriorLedger(f, sigma, acc.bounds)
         ledger.open("conc", 1, np.ones(acc.n_edges, dtype=bool))
         ledger.write(acc.eid("CSXEW", "CP", "CC"), 5.0, 1.0, 1, "conc_x", [], [])
         log.extend(ledger.close())
@@ -1237,7 +1237,7 @@ def test_time_interp_never_fills_a_primary_a_relaxed_close_counted_absent(
                                 ("CER", "CP", "CC", "2021"): 70.0}.items():
         f[acc2.eid(fs, ts, v, t)] = val
         sigma[acc2.eid(fs, ts, v, t)] = 0.01 * val
-    ledger = PriorLedger(f, sigma, strict_scope=True)
+    ledger = PriorLedger(f, sigma, acc2.bounds, strict_scope=True)
     ledger.open("net", None, imputer2.writer_scope(acc2))
     imputer2.impute(ledger, 0, acc2)
     entries = ledger.close()
