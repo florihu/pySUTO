@@ -9,8 +9,8 @@ subcommand of :mod:`pysuto.steps`, whose table says what each stage reads and ta
 the pipeline and the person at the shell speak one grammar. The child resolves the case
 reference the pipeline holds, calls the stage function of :mod:`pysuto.stages` and hands
 the run id back through ``--run-id-file``. The overrides cross as ``--set KNOB=VALUE``
-literals, parsed and type-checked by the knob protocol (:mod:`pysuto.knobs`). A child frees its memory when it exits, which ADR 0045 measured one process
-does not do across points. A step's stdout and stderr go to
+literals, parsed and type-checked by the knob protocol (:mod:`pysuto.knobs`). A child frees its memory when it exits, which ADR 0045 measured
+one process does not do across points. A step's stdout and stderr go to
 ``<log_dir>/<label>_<step>.log``; the parent holds the stage lock of the data dir around
 each child (#101). The module never imports ``scripts/`` or the cases (architecture.md, import
 direction): the parent and the child resolve the case reference with the one resolver of
