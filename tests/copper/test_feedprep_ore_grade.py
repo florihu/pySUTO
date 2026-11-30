@@ -241,23 +241,24 @@ def test_tailings_for_carried_year_use_that_years_production():
 
 # ---- #93: a lookup reads the registered version and registers nothing ------
 
-def test_eff_lookup_does_not_version_an_edited_current(tmp_path, monkeypatch):
+def test_eff_lookup_does_not_version_an_edited_current(tmp_path):
     """The params lookups are importable helpers; a diagnostic calling one must
     not register what current/ holds mid-edit (#93)."""
     import build_ore_grade as O
+    from feedprep.run_context import BuilderRun
     from pysuto.input_registry import InputRegistries
 
-    csv = tmp_path / "params" / "eff" / "current" / "params.csv"
+    root = tmp_path / "input"
+    csv = root / "params" / "eff" / "current" / "params.csv"
     csv.parent.mkdir(parents=True)
     csv.write_text("param_id;param_type;value_nominal\n"
                    "effmfflotation;efficiency;0.9\neffsxew;efficiency;0.8\n")
-    InputRegistries.initialize(root=tmp_path)
+    InputRegistries.initialize(root=root)
     csv.write_text("param_id;param_type;value_nominal\n"
                    "effmfflotation;efficiency;0.85\neffsxew;efficiency;0.8\n")
-    monkeypatch.setattr(O, "_INPUT_ROOT", str(tmp_path))
 
-    assert O._eff_nominals() == (pytest.approx(0.9), pytest.approx(0.8))
-    assert not (tmp_path / "params" / "eff" / "v2").exists()
+    assert O._eff_nominals(BuilderRun(str(tmp_path))) == (pytest.approx(0.9), pytest.approx(0.8))
+    assert not (root / "params" / "eff" / "v2").exists()
 
 
 # ---- the production frame reads the case's edges by its labels and valuation roles ----

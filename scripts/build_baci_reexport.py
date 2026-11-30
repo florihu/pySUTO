@@ -113,8 +113,7 @@ from feedprep.reexport import (
     icsg_aggregate_members, label_row, load_root_trade, net_reexports, rebuild_values,
     reexport_volumes, screened_origins)
 from feedprep.trade_shares import traded_conc_lookup
-from pysuto.input_registry import InputRegistries
-from pysuto.registry import stage_lock
+from feedprep.run_context import BuilderRun
 
 # ---------------------------------------------------------------------------
 # USER CONFIGURATION
@@ -129,31 +128,12 @@ from pysuto.registry import stage_lock
 # are the copper case's (``copper_feed``) and ``feedprep.reexport``'s.
 SECTORS = NETTED_SECTORS
 
-_INPUT_ROOT   = os.path.join("data", "input")
 FEED_ID       = BACI_ID
-OUT_DIR       = os.path.join(_INPUT_ROOT, "feed", FEED_ID, "current")
-
-
-def set_data_dir(data_dir: str) -> None:
-    """Point the script at ``data_dir`` instead of ``data`` (the Stage 1 hook, #109)."""
-    global _INPUT_ROOT, OUT_DIR
-    _INPUT_ROOT = os.path.join(data_dir, "input")
-    OUT_DIR     = os.path.join(_INPUT_ROOT, "feed", FEED_ID, "current")
 
 
 # ---------------------------------------------------------------------------
 # I/O helpers
 # ---------------------------------------------------------------------------
-
-def _input_registries():
-    """Read-only: a lookup never versions a ``current/`` (#93)."""
-    return InputRegistries.load(root=_INPUT_ROOT)
-
-
-def _register_inputs():
-    """Version every edited ``current/`` — ``main``'s call, as a pipeline step's."""
-    return InputRegistries.initialize(root=_INPUT_ROOT)
-
 
 def _sha256(path: str) -> str:
     h = hashlib.sha256()
@@ -163,10 +143,10 @@ def _sha256(path: str) -> str:
     return h.hexdigest()
 
 
-def _source_dir(version: int) -> str:
+def _source_dir(run: BuilderRun, version: int) -> str:
     """The immutable snapshot the netting reads, hash-checked against the registry."""
-    src = os.path.join(_INPUT_ROOT, "feed", FEED_ID, f"v{version}")
-    with open(os.path.join(_INPUT_ROOT, "feed", "registry.json"), encoding="utf-8") as f:
+    src = os.path.join(run.input_root, "feed", FEED_ID, f"v{version}")
+    with open(os.path.join(run.input_root, "feed", "registry.json"), encoding="utf-8") as f:
         reg = json.load(f)
     entry = next((v for v in reg[FEED_ID]["versions"] if v["version"] == version), None)
     if entry is None:
@@ -205,17 +185,18 @@ def carry_quantity_sidecars(src_dir: str, out_dir: str) -> None:
 # MAIN
 # ---------------------------------------------------------------------------
 
-def main(source_version: int) -> None:
+def main(run: BuilderRun, source_version: int) -> None:
     print("=" * 70)
     print("Re-attributing re-exported trade at feed time (ADR 0027)")
     print(f"   sectors    : {SECTORS}")
-    src_dir = _source_dir(source_version)
-    check_region_map(src_dir, OUT_DIR)
-    check_icsg_baci_version(_register_inputs().feed.resolve(ICSG_ID), source_version,
+    src_dir = _source_dir(run, source_version)
+    out_dir = run.current_dir("feed", FEED_ID)
+    check_region_map(src_dir, out_dir)
+    check_icsg_baci_version(run.register().feed.resolve(ICSG_ID), source_version,
                             FEED_ID)
 
     conc_lookup = traded_conc_lookup(
-        _input_registries().params.resolve("conc") / "params.csv", GROSS_VALUATION,
+        run.inputs().params.resolve("conc") / "params.csv", GROSS_VALUATION,
         TRADED_SECTORS)
     _wild = {s_: v for (s_, r_), v in conc_lookup.items() if r_ == "*"}
     _reg = len(conc_lookup) - len(_wild)
@@ -224,7 +205,7 @@ def main(source_version: int) -> None:
     print(f"   raw rows   : {len(raw):,}   cross-region root legs: {len(legs_old):,}"
           f"   gross {legs_old['cc'].sum():,.0f} kt CC")
 
-    inputs = _input_registries()
+    inputs = run.inputs()
     intake, production, reported = icsg_intake_production(inputs)
     params = inputs.params
     aggregate_of = icsg_aggregate_members(params.resolve(AGGREGATES_ID) / "params.csv",
@@ -277,8 +258,8 @@ def main(source_version: int) -> None:
           f"mass {raw['Value'].sum():,.0f} → {values_new['Value'].sum():,.0f} kt")
 
     # ── write ────────────────────────────────────────────────────────────────
-    os.makedirs(OUT_DIR, exist_ok=True)
-    values_new.to_csv(os.path.join(OUT_DIR, "values.csv"), index=False)
+    os.makedirs(out_dir, exist_ok=True)
+    values_new.to_csv(os.path.join(out_dir, "values.csv"), index=False)
     led = volumes.merge(
         events.groupby(["sector", "region", "time"]).agg(
             T_applied=("T_applied", "sum"), self_dropped=("self_dropped", "sum"),
@@ -287,21 +268,21 @@ def main(source_version: int) -> None:
     led["origins_screened"] = [
         len({a for (s, a, t) in screened if s == r.sector and t == r.time})
         for r in led.itertuples(index=False)]
-    led.to_csv(os.path.join(OUT_DIR, "reexport_ledger.csv"), index=False)
+    led.to_csv(os.path.join(out_dir, "reexport_ledger.csv"), index=False)
     key = ["sector", "region_from", "region_to", "time"]
     legs_old.merge(legs_new, on=key, how="outer", suffixes=("_obs", "_new")) \
         .fillna({"cc_obs": 0.0, "cc_new": 0.0}) \
         .assign(delta=lambda d: d["cc_new"] - d["cc_obs"]) \
         .query("abs(delta) > 1e-9") \
-        .to_csv(os.path.join(OUT_DIR, "reexport_legs.csv"), index=False)
-    scales.to_csv(os.path.join(OUT_DIR, "reexport_cv_scale.csv"), index=False)
+        .to_csv(os.path.join(out_dir, "reexport_legs.csv"), index=False)
+    scales.to_csv(os.path.join(out_dir, "reexport_cv_scale.csv"), index=False)
     # ADR 0033's σ multiplier is produced by the parse, one stage further up,
     # and rides the same cv_root_scale seam — so it has to travel with the
     # netted feed rather than being left behind in the source version.
-    carry_quantity_sidecars(src_dir, OUT_DIR)
-    print(f"\n   wrote values.csv + 3 ledgers → {OUT_DIR}")
+    carry_quantity_sidecars(src_dir, out_dir)
+    print(f"\n   wrote values.csv + 3 ledgers → {out_dir}")
 
-    entry = _register_inputs().feed.entry(FEED_ID)
+    entry = run.register().feed.entry(FEED_ID)
     print(f"   registered {FEED_ID} v{entry['version']} ({entry['code']})")
 
 
@@ -313,6 +294,6 @@ if __name__ == "__main__":
     ap.add_argument("--data-dir", default="data",
                     help="data root holding input/ (default: %(default)s)")
     args = ap.parse_args()
-    set_data_dir(args.data_dir)
-    with stage_lock("build_baci_reexport", root=os.path.join(args.data_dir, "proc")):
-        main(args.source_version)
+    run = BuilderRun(args.data_dir)
+    with run.lock("build_baci_reexport"):
+        main(run, args.source_version)
