@@ -172,8 +172,7 @@ class NetworkImputer(BaseImputer):
         self._same_region: np.ndarray | None = None
         self._stock_target: np.ndarray | None = None
         self._writable_mask: np.ndarray | None = None
-        self._lower: np.ndarray | None = None  # per-edge bounds (for in-imputer clipping)
-        self._upper: np.ndarray | None = None
+        self._lower: np.ndarray | None = None  # per-edge lower bound (eff-less stock-change test)
         self._n_clipped: int = 0
         self._n_written: int = 0  # writes made in this impute() call (progress count)
 
@@ -216,7 +215,6 @@ class NetworkImputer(BaseImputer):
         # (e.g. Ore→SXEW = Mining→Ore − Ore→MF) cannot propagate through the
         # internal fixpoint and drag downstream sums below their true values.
         self._lower = acc.bounds.l
-        self._upper = acc.bounds.u
 
         # CC edge -> (Mass twin edge, conc, σ_conc). conc first, ore_grade
         # overlaid (more specific for CO → wins, since it is applied second).
@@ -570,21 +568,16 @@ class NetworkImputer(BaseImputer):
            relaxed=False, assumed_absent=()) -> bool:
         """Write a fill through the ledger, behind the imputer's own scope gate.
 
-        The value is clipped to the edge's ``[lower, upper]`` bounds *before* it is
-        written, so a negative residual (e.g. ``Ore→SXEW = Mining→Ore − Ore→MF`` in
+        The ledger clips the value to the edge's ``[lower, upper]`` bounds *before* it is
+        written (:meth:`PriorLedger.bound`), so a negative residual (e.g. ``Ore→SXEW = Mining→Ore − Ore→MF`` in
         a no-SXEW region) cannot propagate through the internal fixpoint and drag
         downstream sums below their true values. A clipped fill widens σ to the clip
         gap (a saturated estimate, not a precise bound) and is tagged ``_clipped``.
         """
         if not self._writable(e) or not np.isnan(ledger.f[e]):
             return False
-        val = float(val)
-        sig = float(sig)
-        clipped_val = float(min(max(val, self._lower[e]), self._upper[e]))
-        was_clipped = clipped_val != val
+        val, sig, was_clipped = ledger.bound(e, val, sig, widen_p=self.p)
         if was_clipped:
-            sig = lp_combine([sig, abs(val - clipped_val)], self.p)  # widen σ to the clip gap
-            val = clipped_val
             self._n_clipped += 1
         capped = False
         if not uncapped:  # cap self-disables at val==0

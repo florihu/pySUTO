@@ -10,7 +10,7 @@ Public surface (re-exported here so call sites can keep using
 * :class:`ImputationEngine`    — orchestrator
 * :class:`ImputationLog`       — per-edge fill provenance table
 * :class:`ImputationMetadata`  — run-level per-step summary
-* :class:`PriorLedger`         — the one write path: no-overwrite + writer scope
+* :class:`PriorLedger`         — the one write path: no-overwrite + writer scope + bounds
 * :class:`ScopeError`          — raised on an out-of-scope write under ``strict_scope``
 
 Imputers (run order is up to the engine's registration sequence):

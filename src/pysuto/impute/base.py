@@ -91,7 +91,7 @@ class BaseImputer(ABC):
     (once, at registration), :meth:`attach` (before each step),
     :meth:`writer_scope` (before each step) and :meth:`impute`. ``impute`` reads
     ``ledger.f`` / ``ledger.sigma`` and writes only through the
-    :class:`~pysuto.impute.ledger.PriorLedger`, which enforces no-overwrite and the
+    :class:`~pysuto.impute.ledger.PriorLedger`, which enforces no-overwrite, the bounds and the
     scope :meth:`writer_scope` declares.
 
     ``id`` is a provenance label stamped onto every log entry and sidecar
