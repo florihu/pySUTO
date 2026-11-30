@@ -6,6 +6,69 @@ All notable changes to pySUTO are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-30
+
+The repo cleanup release (#298). The library holds the method, `scripts/` the copper
+application and `tools/` the repo tooling, and a CI job runs the library with the
+application deleted. Windows is a supported platform. Two fixes of milestone `manuscript
+final` move copper's numbers: common-set sum-row Σz² +0.050 % vs `opt_20261119_130302_b20f0dba`,
+the 0.1.0 reference chain (the REPs of #313 and #314). `opt_20261124_141714_e2892160` is the
+new reference chain. The toy chain is identical to 0.1.0's, 248 arrays. The check chains
+of this release are in `docs/rep/` (the 0.1.1 check REP).
+
+### Added
+- Windows support: a `windows` CI job runs the suite and the toy chain, and `publish` waits
+  for it. The README states what Windows support means, and the classifiers name Linux and
+  Windows (#291, #296).
+- A CI job `library` deletes `scripts/` and `tests/copper/` and runs `tests/`: the library
+  passes without the copper application (#304).
+- `CONTRIBUTING.md` tells an outside contributor how to report, set up, change, test and
+  submit a change (#339).
+- README tests: a name the code lacks, a module the README omits or a CLI flag the README
+  omits turns the suite red.
+- A CI status badge beside the PyPI badge in the README.
+
+### Changed
+- No imputer writes a primary that a relaxed close recorded as assumed absent. Before,
+  `time_interp` could fill one (ADR 0010, #312). In copper, one prior edge (CER→CP, Slovakia,
+  2000) goes from 5.80 to 0 kt CC (#314).
+- Copper's BACI parse reads its pedigree CV from `meta.xlsx`, and it averages `cv_scale`
+  over every code of a root leg. The BACI feed σ moves on 842 edges (ADR 0033, #233, #240,
+  #313).
+- The repository layout:
+  - `tools/` holds the repo tooling: the issue audit, the input status, the tutorial
+    refresh, the milestone rates and the run pruning (#303).
+  - `tests/copper/` holds every test that imports or runs `scripts/` or reads copper's
+    input tables (#304, #337).
+  - The README serves a newcomer in about 210 lines. The architecture is in
+    `docs/architecture.md`, the run workflow in `docs/workflow.md`, and the map of the
+    copper application in `scripts/README.md` (#305).
+  - Each `GLOSSARY.md` entry is a term, its definition and its aliases (1,506 → 1,172 lines,
+    the 200 terms unchanged). The detail is in `docs/architecture.md` (#306).
+  - Comments and docstrings state the invariant or the reason, without issue, round or
+    run-id history (#299, #307, #308).
+  - `scripts/explo/` is a frozen record: each script names the commit it last ran
+    against. `TODO.md` is now `docs/history/TODO.md` (#301).
+  - Every ADR status line opens with its status word, and `docs/rep/README.md` indexes the
+    REPs (#300).
+- `results_figs.py` writes a vector PDF beside each PNG (#319).
+
+### Fixed
+- `python -m pysuto`, the step children, the Stage 1 builders and the log files write UTF-8
+  on every platform. The console log replaces a character its stream cannot encode, and
+  keeps the record (#293, #335).
+- On Windows, the stage lock asks the OS whether a holder runs, instead of
+  `os.kill(pid, 0)`, which is a Ctrl+C there (#294). A driver that races for a stale lock
+  is refused with `LockHeld`, and does not crash with `PermissionError` (#338).
+- `.gitattributes` keeps every text file LF, so a `core.autocrlf=true` clone hashes the
+  tracked inputs and `case_sha256` like a Linux clone (#292).
+- A sweep's scratch store exists on every platform (`/dev/shm`, else the temp dir). A
+  scratch run that survives its deletion raises (#295).
+- A sidecar's wall time reads `time.perf_counter`; on Windows it ticked at about 15.6 ms
+  (#336).
+- `python -m pysuto compare` keys a stored file with POSIX separators, and a missing case
+  file is named as copyable text (#334).
+
 ### Removed
 - Two modules leave the library (#302, ADR 0047): `pysuto.feedprep` (re-export netting, trade
   shares, ore-grade carry) is now `scripts/feedprep/`, copper's application code, imported as
@@ -16,6 +79,9 @@ All notable changes to pySUTO are recorded here. The format follows
   `ore_grade`, `scrap_share`, `stock_bounds` and `stripping_ratio`. Only the CC BY 4.0
   tables of `LICENSE-DATA` stay tracked. Older commits, `v0.1.0` among them, still hold
   the 14 tables (#297).
+- From the tracked tree: the paper skeleton, the supervisor deliverables, the March figures
+  and the conference abstracts in `docs/conf/` (#300), and two uncited exploration scripts
+  (#301).
 
 ## [0.1.0] - 2026-11-24
 
