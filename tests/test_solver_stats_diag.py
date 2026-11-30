@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from pysuto._conditioning import Conditioning
 from pysuto.diag import SolverStatsDiagnostic
 
 
@@ -154,7 +155,7 @@ def test_the_frames_divide_by_the_floors_the_solver_recorded():
     a floor binds (U4-S5-1). Soft σ_c are 10 (sumA) and 2 (ratioA); hard rows keep theirs."""
     d = SolverStatsDiagnostic(
         {"1995": ResStub(), "1996": Res96Stub()}, CRStub(), AccStub(), years=("1995",),
-        conditioning={"sigma_a_floor_abs": 0.5, "sigma_c_floor": 4.0})
+        conditioning=Conditioning(sigma_a_floor_abs=0.5, sigma_c_floor=4.0))
     e = d.edge_table("1995").set_index("edge_id")
     assert e.loc[5, "sigma_a"] == pytest.approx(0.5, rel=1e-12)
     assert e.loc[0, "sigma_a"] == pytest.approx(1.0, rel=1e-12)      # above its floor

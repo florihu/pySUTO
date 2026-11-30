@@ -505,7 +505,7 @@ def test_the_exercise_checks_accept_the_reference_and_reject_a_wrong_answer(chai
 
 def test_imports_flow_one_way_tutorial_on_top_and_truth_diag_a_leaf():
     """The library imports no ``pysuto.tutorial`` (``__main__.py``, the
-    ``python -m pysuto`` driver, and ``_step.py``, its step child, are drivers and do); ``diag/truth.py``
+    ``python -m pysuto`` driver, is a driver and does); ``diag/truth.py``
     imports neither the cases nor ``scripts/``."""
     src = Path(toy.__file__).resolve().parents[1]
     imports_cases   = re.compile(
@@ -514,7 +514,7 @@ def test_imports_flow_one_way_tutorial_on_top_and_truth_diag_a_leaf():
     imports_scripts = re.compile(r"^\s*(from|import)\s+scripts\b", re.MULTILINE)
     importers = [str(p.relative_to(src)) for p in src.rglob("*.py")
                  if p.parent.name != "tutorial"
-                 and p.name not in ("__main__.py", "_step.py")
+                 and p.name != "__main__.py"
                  and imports_cases.search(p.read_text(encoding="utf-8"))]
     assert importers == []
     truth_py = (src / "diag" / "truth.py").read_text(encoding="utf-8")
@@ -530,8 +530,8 @@ def test_solution_returns_each_reference_source_and_refuses_an_unknown_key():
 
 def test_the_toy_module_carries_none_of_copper_s_labels():
     """The toy declares its own labels (#123): no copper label is a string literal."""
-    tree     = ast.parse(Path(toy.__file__).read_text(encoding="utf-8"))
-    literals = {n.value for n in ast.walk(tree)
+    literals = {n.value for f in (toy.__file__, toy_world.__file__)
+                for n in ast.walk(ast.parse(Path(f).read_text(encoding="utf-8")))
                 if isinstance(n, ast.Constant) and isinstance(n.value, str)}
     assert literals.isdisjoint({"CC", "Mass", "SEM", "FD", "Nature"})
     assert (toy_world.GROSS, toy_world.CONTENT) == ("Gross", "Content")

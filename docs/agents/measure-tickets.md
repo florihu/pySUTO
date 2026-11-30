@@ -10,23 +10,22 @@ in the main checkout.
 
 1. **Pre-register.** Comment on the issue with the run plan (drivers, base run), the numbered
    decision items (each a rule with its threshold, against the base) and the predictions.
-   *Done when* the comment is posted before the first stage driver of the measurement starts.
-2. **Run** the chain, one stage driver at a time (CLAUDE.md "Pipeline"). Set a knob for one run
-   through the driver's `--set KNOB=VALUE` (Stages 2–4, #100). For Stage 5, until #100 covers it,
-   override the knob in memory under the driver's stage lock (#101); the sidecar records the
-   value and the driver file stays as committed:
+   *Done when* the comment is posted before the first stage command of the measurement starts.
+2. **Run** the chain, one stage command at a time (CLAUDE.md "Pipeline"). Set a knob for one run
+   through the command's `--set KNOB=VALUE` (Stages 2–4, #100). For Stage 5, until #100 covers it,
+   override the knob in memory under the stage lock (#101); the sidecar records the
+   value and the source stays as committed:
 
    ```bash
    python - <<'EOF'
-   import sys; sys.path.insert(0, "scripts")
-   import uncertainty_propagation as U
    import pysuto.stages as S
    from pysuto.case import resolve_case
    from pysuto.registry import stage_lock
+   from pysuto.steps import step
    S.EXCLUDE_SCALE_TOTALS = True       # the stage body reads it from pysuto.stages
-   with stage_lock("uncertainty_propagation", root="data/proc"):
-       U.main("<opt_run_id>", "<label>", data_dir="data",
-              case=resolve_case("scripts/copper.py"))
+   with stage_lock("uncprop", root="data/proc"):
+       step("uncprop").run(resolve_case("scripts/copper.py"), "<opt_run_id>", "<label>",
+                           data_dir="data")
    EOF
    ```
 

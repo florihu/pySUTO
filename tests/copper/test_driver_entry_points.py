@@ -1,14 +1,11 @@
 """test_driver_entry_points.py
 ==========================
-The scripts' entry points (#219): the feed drivers answer ``--help`` without building,
-``solver_stats.py`` requires its run id, ``run_solver.main`` defaults to cold and no
-driver names a file or log that does not exist.
+The scripts' entry points (#219): the feed drivers answer ``--help`` without building
+and no driver names a file or log that does not exist.
 """
 
 from __future__ import annotations
 
-import importlib.util
-import inspect
 import os
 import re
 import subprocess
@@ -40,20 +37,6 @@ def test_a_feed_driver_refuses_an_option_it_does_not_take(script, tmp_path):
     res = _run(script, ["--nonsense"], tmp_path)
     assert res.returncode == 2
     assert list(tmp_path.iterdir()) == []
-
-
-def test_solver_stats_requires_the_run_id(tmp_path):
-    res = _run("solver_stats.py", [], tmp_path)
-    assert res.returncode == 2 and "opt_run_id" in res.stderr
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_run_solver_main_defaults_to_the_cold_prior():
-    spec = importlib.util.spec_from_file_location("run_solver_script",
-                                                  SCRIPTS / "run_solver.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    assert inspect.signature(mod.main).parameters["prior_mode"].default == "cold"
 
 
 def test_no_driver_names_a_file_or_log_that_does_not_exist():

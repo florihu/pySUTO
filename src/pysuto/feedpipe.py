@@ -26,10 +26,10 @@ import numpy as np
 import pandas as pd
 
 from pysuto import acc_store
-from pysuto.acc import AccountingStructure
+from pysuto.acc import AccountingStructure, node_ids_of
 from pysuto.input_registry import InputRegistries
 from pysuto.meta import DataFeedMetadata
-from pysuto.conc import ConcordanceTable, WeightMatrix, node_ids
+from pysuto.conc import ConcordanceTable, WeightMatrix
 from pysuto.unc import PropagationResult
 from pysuto.registry import DataFeedRegistry, stage_timer
 from pysuto.logging import add_run_handler, get_logger
@@ -262,10 +262,8 @@ def _apply_edge_scope_mask(ct, acc_struct, mask_name: str) -> None:
 
     # Resolve each tab row to its edge_id via (from_id, to_id, time, valuation).
     tab = ct.tab
-    from_id = node_ids(acc_struct.node_to_id, tab["root_sector_from"],
-                       tab["root_entity_from"], tab["root_region_from"])
-    to_id   = node_ids(acc_struct.node_to_id, tab["root_sector_to"],
-                       tab["root_entity_to"], tab["root_region_to"])
+    from_id = node_ids_of(acc_struct, tab, "from")
+    to_id   = node_ids_of(acc_struct, tab, "to")
     keys = pd.DataFrame({
         "from_id":   from_id,
         "to_id":     to_id,
@@ -526,7 +524,7 @@ def load_acc_structure(acc_id: str, acc_dir: str) -> AccountingStructure:
         )
         raise FileNotFoundError(
             f"\nAccounting structure '{acc_id}' not found at '{acc_path}'.\n"
-            f"Register it first (scripts/acc.py).\n"
+            f"Register it first (python -m pysuto acc).\n"
             f"Available structures:\n{available}"
         )
 

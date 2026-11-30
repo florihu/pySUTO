@@ -151,7 +151,7 @@ class ToyConst(ConstSection):
     RATIO_SCALE_ABS_FLOOR: float = 1.0
 
 
-# Solver: the ADR 0039 tolerances of scripts/run_solver.py, the cold prior.
+# Solver: the ADR 0039 tolerances of ``pysuto.stages``, the cold prior.
 TOL_FEAS, TOL_GAP_REL, TOL_GAP_ABS = 1e-8, 1e-8, 1e-8
 REDUCED_TOL_FEAS, REDUCED_TOL_GAP_REL, REDUCED_TOL_GAP_ABS = 1e-6, 1e-4, 10.0
 MAX_ITER     = 2000
@@ -161,7 +161,7 @@ MAX_ITER     = 2000
 # c first, and with one prior of ≈ 2·10⁴ kt among values of 1–10³ kt that costs digits:
 # on the seed-59 chain the largest hard-row residual is 9.1e-11 kt under "defects" and
 # 4.5e-13 kt under "flows", for the same a*. ``CASE.driver_knobs`` hands it to
-# ``scripts/run_solver.py --case toy``.
+# ``python -m pysuto opt --case toy``.
 QP_VARIABLES = "flows"
 ALPHA        = 0.05         # Stage 5: (1 − α) intervals
 BIND_TOL     = 1e-6
