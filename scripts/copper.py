@@ -85,9 +85,8 @@ class CopperImp(ImpSection):
     # Note: P_PROP must match CopperConst's P_PROP (pysuto.pipeline TIED); Stage 3
     # raises if not (#141).
 
-    # The sidecar's names for the knobs it renames; the flat-prior and network-cap knobs
-    # are recorded by ``imp_extra_config`` or not at all.
-    RECORDS = {"Q_REG": "q", "ALPHA_MIN_REG": "alpha_min",
+    # The sidecar's names for the knobs it renames (the stage records P_PROP as ``p``).
+    RECORDS = {"P_PROP": "p", "Q_REG": "q", "ALPHA_MIN_REG": "alpha_min",
                "TIME_WINDOW": "time.window", "TIME_MIN_OBS": "time.min_obs",
                "TIME_GAP_INFLATION": "time.gap_inflation", "TIME_METHOD": "time.method",
                "TIME_INTERPOLATE_ONLY": "time.interpolate_only",
@@ -95,9 +94,6 @@ class CopperImp(ImpSection):
                "STOCK_SEED_ABS_FLOOR_KT": "stock_seed_abs_floor",
                "EFFLESS_STOCK_SIGMA_KT": "effless_stock_sigma",
                "LEG_SIGMA_AREF": "leg_sigma_a_ref"}
-    NOT_RECORDED = ("NETWORK_CV_CAP", "FLAT_SIGMA_HIGH", "FLAT_DEFAULT_CV",
-                    "FLAT_CV_LO_SUPPLY", "FLAT_CV_HI_SUPPLY", "FLAT_CV_LO_USE",
-                    "FLAT_CV_HI_USE")
 
     # Propagation / Lp settings
     P_PROP:        float = 1.3      # Lp/power-mean exponent
@@ -466,8 +462,8 @@ class CopperConst(ConstSection):
     # Note: P_PROP must match CopperImp's P_PROP (pysuto.pipeline TIED); Stage 3 raises
     # when it differs from the p the imp run recorded (#141).
 
-    NOT_RECORDED = ("ANCHOR_CV", "UNCLOSED_SECTORS", "UNCLOSED_ANCHOR_CV",
-                    "SCALE_TOTAL_ABS_FLOOR", "PIN_EXCLUDE_SECTORS")
+    RECORDS = {"P_PROP": "p"}
+
     P_PROP:            float = 1.3
     SIGMA_A_CV_MIN:    float = 0.001
     SIGMA_A_ABS_FLOOR: float = 1.0e-6

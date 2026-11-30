@@ -1,8 +1,8 @@
 """test_copper_recorded.py
 =====================
 Copper's sidecars record the knob values the case's two hand-written ``stage_config``
-hooks returned: ``Section.recorded`` plus the ``extra_config`` hooks derive the same
-dicts (#258).
+hooks returned: ``Section.recorded`` plus the ``extra_config`` hooks derive those
+dicts and record the knobs the hooks left out (#258).
 """
 
 from __future__ import annotations
@@ -49,7 +49,19 @@ def _derived(section, ctx):
     return out
 
 
-def test_copper_records_the_knobs_its_hooks_returned():
+IMP_ADDED = {
+    "p": 1.3, "min_flow_kt": 0.01, "network_cv_cap": 1.5, "flat_cv_lo_supply": 0.04,
+    "flat_cv_hi_supply": 0.3, "flat_cv_lo_use": 0.2, "flat_cv_hi_use": 0.5,
+}
+CONST_ADDED = {
+    "p": 1.3, "anchor_cv": 0.01, "unclosed_sectors": ["Matte"],
+    "unclosed_anchor_cv": None, "scale_total_abs_floor": 0.3,
+    "pin_exclude_sectors": ["CO", "Mining", "Ore", "WR", "Tailings", "Slag", "PSC"],
+    "diag_plot": True,
+}
+
+
+def test_copper_records_the_knobs_its_hooks_returned_and_every_other_knob():
     ctx = SimpleNamespace(case=copper.CASE, n_anchor_exempt=7)
-    assert _derived(copper.CASE.imp, ctx) == IMP
-    assert _derived(copper.CASE.const, ctx) == CONST
+    assert _derived(copper.CASE.imp, ctx) == {**IMP, **IMP_ADDED}
+    assert _derived(copper.CASE.const, ctx) == {**CONST, **CONST_ADDED}

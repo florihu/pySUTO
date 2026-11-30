@@ -788,7 +788,7 @@ def write_params(params_dir: PathLike, coproduct: bool = False) -> "dict[str, Pa
 class ToyImp(ImpSection):
     """The toy's Stage 2 section: copper's knob names at the toy's values."""
 
-    RECORDS = {"Q_REG": "q", "ALPHA_MIN_REG": "alpha_min",
+    RECORDS = {"P_PROP": "p", "Q_REG": "q", "ALPHA_MIN_REG": "alpha_min",
                "TIME_WINDOW": "time.window", "TIME_MIN_OBS": "time.min_obs",
                "TIME_GAP_INFLATION": "time.gap_inflation", "TIME_METHOD": "time.method",
                "TIME_INTERPOLATE_ONLY": "time.interpolate_only"}
@@ -814,7 +814,7 @@ class ToyImp(ImpSection):
 class ToyConst(ConstSection):
     """The toy's Stage 3 section: copper's knob names at the toy's values."""
 
-    NOT_RECORDED = ("PRIOR_BOX_K", "PIN_FLAT_PRIOR_ZEROS", "PIN_EXCLUDE_SECTORS")
+    RECORDS = {"P_PROP": "p"}
 
     P_PROP:            float = 1.3
     SIGMA_A_CV_MIN:    float = 0.001

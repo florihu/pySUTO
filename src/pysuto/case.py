@@ -51,13 +51,11 @@ class Section:
     """One stage's part of a case: knobs are its UPPER_CASE fields.
 
     The stage's sidecar records the knobs through :meth:`recorded`: every knob under its
-    lower-case name, except those a class lists in ``NOT_RECORDED`` (a stage records them
-    elsewhere, a case's ``extra_config`` hook records them, or they are not provenance)
-    and those ``RECORDS`` renames (``{KNOB: key}``; a dotted key nests, ``"time.window"``).
-    A new knob is therefore recorded without a line of its own."""
+    lower-case name, except those ``RECORDS`` renames (``{KNOB: key}``; a dotted key
+    nests, ``"time.window"``). A new knob is therefore recorded without a line of its
+    own, and none can stay unrecorded."""
 
-    RECORDS:      ClassVar[Mapping[str, str]] = {}
-    NOT_RECORDED: ClassVar[tuple] = ()
+    RECORDS: ClassVar[Mapping[str, str]] = {}
 
     def knobs(self) -> dict:
         """``{KNOB: value}`` for every UPPER_CASE field, in declaration order."""
@@ -65,17 +63,18 @@ class Section:
 
     def recorded(self) -> dict:
         """The knobs the stage's sidecar records in ``stage_config``: ``{key: value}``
-        with a tuple as a list and a dotted key as a nested dict. ``RECORDS`` and
-        ``NOT_RECORDED`` merge over the class and its bases."""
+        with a tuple as a list and a dotted key as a nested dict. ``RECORDS`` merges over
+        the class and its bases; a name in it that is no knob field raises ``ValueError``."""
         records: dict = {}
-        skip: set = set()
         for cls in reversed(type(self).__mro__):
             records.update(cls.__dict__.get("RECORDS", {}))
-            skip.update(cls.__dict__.get("NOT_RECORDED", ()))
+        knobs = self.knobs()
+        bad = [k for k in records if k not in knobs]
+        if bad:
+            raise ValueError(f"{type(self).__name__}.RECORDS names {bad}, which are not "
+                             f"knobs; its knobs are {', '.join(knobs)}")
         out: dict = {}
-        for name, value in self.knobs().items():
-            if name in skip:
-                continue
+        for name, value in knobs.items():
             node = out
             *path, leaf = records.get(name, name.lower()).split(".")
             for part in path:
@@ -192,7 +191,6 @@ class ImpSection(Section):
     post_impute:  Optional[Callable] = None
     extra_config: Optional[Callable] = None
     diag_year:    Optional[str] = None
-    NOT_RECORDED: ClassVar[tuple] = ("P_PROP", "MIN_FLOW_KT")
     CASCADE_ORDER:    tuple = ()
     CASCADE_MAX_ITER: int   = 10
     MIN_FLOW_KT:      float = 0.01
@@ -251,7 +249,6 @@ class ConstSection(Section):
     nodata_anchor_exempt: Optional[Callable] = None
     extra_config:         Optional[Callable] = None
     diag_year:            Optional[str] = None
-    NOT_RECORDED:         ClassVar[tuple] = ("P_PROP", "DIAG_PLOT")
 
 
 @dataclass(frozen=True)

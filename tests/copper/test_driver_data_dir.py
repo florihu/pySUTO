@@ -279,7 +279,8 @@ def test_a_pinned_stage_2_refuses_a_structure_without_a_build_record(case, drive
 # ---------------------------------------------------------------------------
 
 # Every stage_config key the Stage 2 and 3 sidecars recorded before #120 (Stage 3's
-# registry adds "p"); the serialised case spec is recorded beside them under "case".
+# registry adds "p"), and the knobs the hooks left out until #258; the serialised case
+# spec is recorded beside them under "case".
 IMP_KEYS = {
     "p", "q", "alpha_min", "cascade_max_iter", "cascade_order", "flat_mode",
     "outlier_leg_k", "outlier_leg_cv", "outlier_ref", "unclosed_sectors", "unclosed_cv",
@@ -287,6 +288,8 @@ IMP_KEYS = {
     "flat_sigma_high", "flat_default_cv", "time", "stock_sectors", "stock_seed_cv",
     "stock_seed_abs_floor", "effless_stock_sigma", "stock_share_scale_abs_floor",
     "input_pins", "overrides",
+    "min_flow_kt", "network_cv_cap", "flat_cv_lo_supply", "flat_cv_hi_supply",
+    "flat_cv_lo_use", "flat_cv_hi_use",
 }
 CONST_KEYS = {
     "p", "sigma_a_cv_min", "sigma_a_abs_floor", "sigma_c_cv_min", "sigma_c_abs_floor",
@@ -297,6 +300,8 @@ CONST_KEYS = {
     "feed_share_observed", "stock_bounds_mode", "stock_bounds_skip_reported",
     "scrap_share_mode", "scrap_level_anchor", "massbal_mask", "enforce_lower_bounds",
     "stripping_ratio_hard", "overrides",
+    "anchor_cv", "unclosed_sectors", "unclosed_anchor_cv", "scale_total_abs_floor",
+    "pin_exclude_sectors", "diag_plot",
 }
 
 
