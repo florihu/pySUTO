@@ -3,8 +3,8 @@ time.py
 =======
 ``TimeImputer`` — temporal interpolation / extrapolation per edge series.
 
-Module-local :func:`_time_sort_key` (single caller — :class:`TimeImputer`)
-lives here too.
+The series of an edge — one ``(from_id, to_id, valuation)`` flow over the periods —
+come from :mod:`pysuto.relation.edge_catalog`.
 """
 
 from __future__ import annotations
@@ -16,16 +16,11 @@ import numpy as np
 from pysuto.logging import get_logger
 from pysuto.lp import P_DEFAULT, lp_combine
 
+from pysuto.relation.edge_catalog import edge_catalog
+
 from .base import BaseImputer
 
 logger = get_logger(__name__)
-
-
-def _time_sort_key(t):
-    try:
-        return (0, int(t))
-    except (ValueError, TypeError):
-        return (1, str(t))
 
 
 class TimeImputer(BaseImputer):
@@ -96,6 +91,7 @@ class TimeImputer(BaseImputer):
         # resolved to a bool mask lazily in attach_agg_result / impute.
         self._scope_edges_raw  = scope_edges
         self._scope_mask: Optional[np.ndarray] = None
+        self._feed_obs_mask: Optional[np.ndarray] = None
         if scope_edges is not None:
             arr = np.asarray(scope_edges)
             if arr.dtype == bool:
@@ -126,9 +122,10 @@ class TimeImputer(BaseImputer):
         """The edges the scope options admit: ``scope_edges`` (or the series of
         ``scope_feed_id``) ∩ ``scope_valuations`` ∩ ``scope_times``; all edges when
         none is set."""
-        ei = acc.edge_index
+        cat = edge_catalog(acc)
+        ei = cat.frame
         scope = np.ones(acc.n_edges, dtype=bool)
-        mask = self._resolve_scope_mask(ei)
+        mask = self._resolve_scope_mask(cat)
         if mask is not None:
             scope &= mask
         eid = ei["edge_id"].to_numpy(dtype=np.int64)
@@ -140,21 +137,16 @@ class TimeImputer(BaseImputer):
             scope[eid[~ok]] = False
         return scope
 
-    def _resolve_scope_mask(self, ei) -> Optional[np.ndarray]:
+    def _resolve_scope_mask(self, cat) -> Optional[np.ndarray]:
         """The per-edge mask of ``scope_edges`` / ``scope_feed_id``; None when neither
         is set. Caches the ``scope_edges`` id-list form as a bool mask."""
-        fid_arr = ei["from_id"].to_numpy(dtype=np.int64)
-        tid_arr = ei["to_id"].to_numpy(dtype=np.int64)
-        val_arr = ei["valuation"].to_numpy(dtype=str)
-        eid_arr = ei["edge_id"].to_numpy(dtype=np.int64)
-
         # Resolve scope_edges-as-int-list lazily (N_edges now known).
         if (
             self._scope_mask is None
             and self._scope_edges_raw is not None
             and self._scope_feed_id is None
         ):
-            n_edges = int(eid_arr.max()) + 1 if eid_arr.size else 0
+            n_edges = int(cat.edge_ids.max()) + 1 if cat.edge_ids.size else 0
             mask = np.zeros(n_edges, dtype=bool)
             mask[np.asarray(self._scope_edges_raw, dtype=np.int64)] = True
             self._scope_mask = mask
@@ -162,76 +154,43 @@ class TimeImputer(BaseImputer):
         # Resolve scope_feed_id lazily — expand per-edge feed-observation
         # mask to "every edge whose series saw ≥1 observation from the feed",
         # so NaN target slots in those series are also in-scope.
-        feed_obs = getattr(self, "_feed_obs_mask", None)
-        if self._scope_feed_id is not None and feed_obs is not None:
-            series_seen: dict[tuple, bool] = {}
-            for i in range(len(fid_arr)):
-                key = (fid_arr[i], tid_arr[i], val_arr[i])
-                eid = int(eid_arr[i])
-                if feed_obs[eid]:
-                    series_seen[key] = True
-                else:
-                    series_seen.setdefault(key, False)
-            n_edges = int(eid_arr.max()) + 1 if eid_arr.size else 0
-            mask = np.zeros(n_edges, dtype=bool)
-            for i in range(len(fid_arr)):
-                key = (fid_arr[i], tid_arr[i], val_arr[i])
-                if series_seen.get(key, False):
-                    mask[int(eid_arr[i])] = True
-            self._scope_mask = mask
+        if self._scope_feed_id is not None and self._feed_obs_mask is not None:
+            self._scope_mask = cat.series_any(self._feed_obs_mask)
         return self._scope_mask
 
     def impute(self, ledger, step: int, acc_struct) -> None:
         f = ledger.f
-        ei = acc_struct.edge_index
+        cat = edge_catalog(acc_struct)
+        ei = cat.frame
 
-        # Build sorted time ordering
-        all_times = sorted(set(ei["time"].tolist()), key=_time_sort_key)
-        t_to_idx  = {t: i for i, t in enumerate(all_times)}
-
-        # Group edges by series key → {time_idx: edge_id}
-        fid_arr = ei["from_id"].to_numpy(dtype=np.int64)
-        tid_arr = ei["to_id"].to_numpy(dtype=np.int64)
-        val_arr = ei["valuation"].to_numpy(dtype=str)
-        tim_arr = ei["time"].values
-        eid_arr = ei["edge_id"].to_numpy(dtype=np.int64)
-
-        self._resolve_scope_mask(ei)
+        mask = self._resolve_scope_mask(cat)
 
         # scope_edges / scope_valuations drop entire edges (and their history)
         # from the series. scope_times is applied later — at the per-target
         # loop — so historical observations remain available as LOCF/NOCB
         # anchors when extrapolating into a scoped target year.
-        series: dict[tuple, dict[int, int]] = {}
-        scope_tidx: Optional[set] = None
-        if self._scope_times is not None:
-            scope_tidx = {t_to_idx[t] for t in all_times if str(t) in self._scope_times}
+        keep = np.ones(cat.edge_ids.size, dtype=bool)
+        if mask is not None:
+            keep &= mask[cat.edge_ids]
+        if self._scope_valuations is not None:
+            keep &= np.isin(ei["valuation"].to_numpy(dtype=str), list(self._scope_valuations))
 
-        for i in range(len(fid_arr)):
-            eid = int(eid_arr[i])
-            if self._scope_mask is not None and not self._scope_mask[eid]:
-                continue
-            if self._scope_valuations is not None and val_arr[i] not in self._scope_valuations:
-                continue
-            key = (fid_arr[i], tid_arr[i], val_arr[i])
-            series.setdefault(key, {})[t_to_idx[tim_arr[i]]] = eid
+        for s in cat.series(cat.edge_ids[keep]):
+            pairs = list(zip(s.ranks.tolist(), s.edge_ids.tolist()))
 
-        for key, t_map in series.items():
-            sorted_tidxs = sorted(t_map.keys())
-
-            for t_target in sorted_tidxs:
-                if scope_tidx is not None and t_target not in scope_tidx:
+            for t_target, e_id in pairs:
+                if (self._scope_times is not None
+                        and str(cat.times[t_target]) not in self._scope_times):
                     continue
-                e_id = t_map[t_target]
                 if not np.isnan(f[e_id]):
                     continue
 
-                self._fill_one(ledger, t_map, t_target, e_id, step)
+                self._fill_one(ledger, pairs, t_target, e_id, step)
 
     def _fill_one(
         self,
         ledger,
-        t_map: dict[int, int],
+        pairs: list[tuple[int, int]],
         t_target: int,
         e_id: int,
         step: int,
@@ -241,12 +200,12 @@ class TimeImputer(BaseImputer):
 
         # Collect known observations before and after within window
         before = [
-            (t, t_map[t]) for t in sorted(t_map)
-            if t < t_target and (t_target - t) <= self.wb and not np.isnan(f[t_map[t]])
+            (t, e) for t, e in pairs
+            if t < t_target and (t_target - t) <= self.wb and not np.isnan(f[e])
         ]
         after = [
-            (t, t_map[t]) for t in sorted(t_map)
-            if t > t_target and (t - t_target) <= self.wa and not np.isnan(f[t_map[t]])
+            (t, e) for t, e in pairs
+            if t > t_target and (t - t_target) <= self.wa and not np.isnan(f[e])
         ]
 
         f_val: Optional[float] = None

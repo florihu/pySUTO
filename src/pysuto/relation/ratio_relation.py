@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .param_relation import get_edge_cache
+from .edge_catalog import edge_catalog
 from .params import A_FIELDS, B_FIELDS, WILDCARD
 from .relation import TYPE_RATIO, Relation
 from .structure import ProcessRecipe
@@ -37,7 +37,8 @@ def match_side_edges(row, prefix: str, acc_struct) -> np.ndarray:
     here. Time and valuation are returned alongside the edge ids by callers
     via ``acc_struct.edge_index`` for bucketing.
     """
-    ei_exp, _el, _itt, _fv, _mc, edge_ids_arr = get_edge_cache(acc_struct)
+    cat = edge_catalog(acc_struct)
+    ei_exp, edge_ids_arr = cat.frame, cat.edge_ids
     fields = A_FIELDS if prefix == "a" else B_FIELDS
     mask = np.ones(len(ei_exp), dtype=bool)
     for col_key, ei_col, _ in fields:
@@ -60,10 +61,7 @@ def agg_buckets(row, acc_struct, scope):
     For stock-bounds rows ``region_to`` is pinned by the selector, so adding it to
     the key leaves their bucketing unchanged.
     """
-    ei_exp = get_edge_cache(acc_struct)[0]
-    r_all = ei_exp["region_to"].astype(str).to_numpy()
-    t_all = ei_exp["time"].astype(str).to_numpy()
-    v_all = ei_exp["valuation"].astype(str).to_numpy()
+    cat = edge_catalog(acc_struct)
     a_edges = match_side_edges(row, "a", acc_struct)
     b_edges = match_side_edges(row, "b", acc_struct)
     if scope is not None:
@@ -72,15 +70,13 @@ def agg_buckets(row, acc_struct, scope):
     asz, bsz = int(a_edges.size), int(b_edges.size)
     if asz == 0 or bsz == 0:
         return [], asz, bsz
-    ra, ta, va = r_all[a_edges], t_all[a_edges], v_all[a_edges]
-    rb, tb, vb = r_all[b_edges], t_all[b_edges], v_all[b_edges]
-    keys = sorted(set(zip(ra, ta, va)) & set(zip(rb, tb, vb)))
-    buckets = []
-    for r, t, v in keys:
-        a_sub = a_edges[(ra == r) & (ta == t) & (va == v)]
-        b_sub = b_edges[(rb == r) & (tb == t) & (vb == v)]
-        buckets.append({"region": r, "time": t, "valuation": v,
-                        "a_edges": a_sub.tolist(), "b_edges": b_sub.tolist()})
+    by = ("region_to", "time", "valuation")
+    a_groups, b_groups = cat.group(a_edges, by), cat.group(b_edges, by)
+    buckets = [
+        {"region": r, "time": t, "valuation": v,
+         "a_edges": a_groups[(r, t, v)].tolist(), "b_edges": b_groups[(r, t, v)].tolist()}
+        for r, t, v in sorted(set(a_groups) & set(b_groups))
+    ]
     return buckets, asz, bsz
 
 

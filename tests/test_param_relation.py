@@ -16,7 +16,6 @@ from pysuto.relation.param_relation import (
     ParamRelationResolver,
     ResolvedRelation,
     expand_edge_index,
-    get_edge_cache,
 )
 from pysuto.relation.params import SELECTOR_KEYS, ParamRow
 
@@ -120,26 +119,6 @@ class TestExpandEdgeIndex:
         row0 = ei[ei["edge_id"] == 0].iloc[0]
         assert (row0["sector_from"], row0["entity_from"], row0["region_from"]) == ("Mining", "Process", "A")
         assert (row0["sector_to"],   row0["entity_to"],   row0["region_to"])   == ("Ore",    "Flow",    "A")
-
-
-# =============================================================================
-# get_edge_cache — per-acc_struct cache
-# =============================================================================
-
-class TestGetEdgeCache:
-
-    def test_caches_per_acc_struct(self, acc):
-        c1 = get_edge_cache(acc)
-        c2 = get_edge_cache(acc)
-        assert c1 is c2  # identity preserved across calls
-
-    def test_returns_six_components(self, acc):
-        ei_exp, edge_lookup, id_to_tuple, field_vals, mask_cache, edge_ids_arr = get_edge_cache(acc)
-        assert len(ei_exp) == acc.n_edges
-        assert len(edge_lookup) == acc.n_edges
-        assert len(id_to_tuple) == acc.n_edges
-        assert "sector_from" in field_vals
-        assert edge_ids_arr.shape == (acc.n_edges,)
 
 
 # =============================================================================

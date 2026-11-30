@@ -17,7 +17,7 @@ import pandas as pd
 
 from pysuto.agg import AggregationResult
 from pysuto.logging import get_logger
-from pysuto.relation.param_relation import get_edge_cache
+from pysuto.relation.edge_catalog import edge_catalog
 
 from .base import BaseImputer
 from .flat_prior import FlatPriorImputer
@@ -219,9 +219,8 @@ class ImputationEngine:
 
     def _edge_label(self, e: int) -> str:
         """The edge's ``from[..]→to[..], t, valuation`` text in a clip warning."""
-        _, _, id_to_tuple, _, _, _ = get_edge_cache(self._acc_struct)
-        tup = id_to_tuple[int(e)]
-        return f"{tup[0]}[{tup[2]}]→{tup[3]}[{tup[5]}], t={tup[6]}, {tup[7]}"
+        k = edge_catalog(self._acc_struct).key_of(e)
+        return f"{k.sector_from}[{k.region_from}]→{k.sector_to}[{k.region_to}], t={k.time}, {k.valuation}"
 
     def _run_one(
         self, imputer, pass_no, ledger, agg_result, log, meta, n_total, run_ts,

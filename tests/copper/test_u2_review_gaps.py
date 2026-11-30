@@ -99,6 +99,8 @@ class _TimeAcc:
                 rows.append((len(rows), fi, ti, t, "Mass"))
         self.edge_index = pd.DataFrame(
             rows, columns=["edge_id", "from_id", "to_id", "time", "valuation"])
+        self.node_index = pd.DataFrame({"sector": ["S"] * 4, "entity": ["E"] * 4,
+                                        "region": ["R"] * 4})
         self.n_edges = len(rows)
         self.bounds = SimpleNamespace(l=np.full(len(rows), -np.inf),
                                       u=np.full(len(rows), np.inf))

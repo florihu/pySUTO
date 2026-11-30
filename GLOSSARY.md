@@ -21,6 +21,11 @@ addressed by the 8-tuple
 `a` is the magnitude in a single valuation. _Note:_ lowercase "flow" (= edge) is distinct from the
 capitalised **`Flow` entity** (a commodity node — see Entity); disambiguate by capitalisation.
 
+**Edge series**:
+The edges that share `(from_id, to_id, valuation)` and differ only in `time`, ordered by time. The
+`TimeImputer` fills the gaps of one series; `EdgeCatalog.series` is the one grouping of edges into series.
+_Avoid_: "time series" (that is the data).
+
 **Entity** (`entity_from` / `entity_to`):
 The structural *kind* of a node — a class, one of `Process | Flow | SB`. `Process` + `Flow`
 are the industrial system; `SB` is the system boundary. (The `Flow` entity is a
