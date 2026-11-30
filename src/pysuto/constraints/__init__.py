@@ -19,7 +19,8 @@ Builders (registered in :class:`ConstraintEngine` in any order):
 
 from .base         import BaseConstraintBuilder, ConstraintBlock
 from .run          import ConstraintRun
-from .engine       import ConstraintEngine, ConstraintUnitMixingError, MIXED_VALUATION_OK
+from .engine       import ConstraintEngine
+from .validate     import ConstraintUnitMixingError, MIXED_VALUATION_OK
 from .mass_balance import MassBalanceBuilder
 from .sum          import SumConstraintBuilder, SIGMA_C_INACTIVE, BOUND_C_INACTIVE
 from .ratio        import RatioConstraintBuilder, RatioBoundBuilder
