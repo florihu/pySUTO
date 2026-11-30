@@ -31,7 +31,7 @@ from icsg_labels import VINTAGE_LABELS
 from icsg_yearbooks import parse_yearbooks
 
 # What the parse read: the BACI and conc versions behind the imported-anode subtraction
-# (#63) in a sidecar's vocabulary, and the yearbook workbooks with their sha256.  Beside
+# in a sidecar's vocabulary, and the yearbook workbooks with their sha256.  Beside
 # the feed's values.csv the input registry hashes it, so a parse against another BACI
 # version or another yearbook is another icsg version.
 CLEAN_PARENTS = 'icsg_flows_clean_parents.json'

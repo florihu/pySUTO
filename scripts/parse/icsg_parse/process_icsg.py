@@ -14,7 +14,8 @@ Steps of ``add_net_additions``:
        USC  -> Type = "Cathode", Process = "USC",          Supply_Use = "Use"
 3. Concatenate NAS rows with the combined flows of icsg_comb.py, keep the newest
    vintage of every flow cell
-4. Enforce consistent dtypes: Region/Type/Process/Supply_Use/Unit -> str, Year -> int, Value -> float
+4. Enforce consistent dtypes: Region/Type/Process/Supply_Use/Unit -> str, Year -> int,
+   Value -> float
 """
 from __future__ import annotations
 
@@ -172,8 +173,8 @@ def add_net_additions(flows, levels):
 
     combined = pd.concat([flows, nas_mapped], ignore_index=True)
 
-    # in the case where there are multiple loaded instances (different year loaded from file)
-    # take always the most recent version
+    # where one cell has several loaded instances (different year loaded from file),
+    # the most recent version stands
     combined = combined.sort_values("Year_loaded_from_file",
                                     kind="mergesort").drop_duplicates(
         subset=FLOW_KEY,
@@ -183,7 +184,7 @@ def add_net_additions(flows, levels):
     if combined.duplicated(subset=FLOW_KEY).any():
         raise ValueError("Duplicate rows found after concatenation and deduplication!")
 
-    # -- Enforce consistent dtypes ---------------------------------------------
+    # ==== Enforce consistent dtypes ====
     str_cols = ["Region", "Type", "Process", "Supply_Use", "Unit"]
     for col in str_cols:
         combined[col] = combined[col].astype(str).str.strip()

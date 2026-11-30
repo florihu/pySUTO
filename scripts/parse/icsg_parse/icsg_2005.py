@@ -7,6 +7,9 @@ typo): sheet-to-table parser.
 ``VintageTables`` in memory; ``icsg_yearbooks.parse_yearbooks`` combines the vintages and
 ``icsg_clean.py`` writes the registered table. Nothing is written here.
 
+Run it through ``icsg_clean.py --baci-version N`` (the entry is
+``icsg_yearbooks.parse_yearbooks``, which lists this reader in ``YEARBOOKS``).
+
 Values are kt Cu: the parse stamps ``Unit = 'kt'`` and the icsg feed's ``valuation_map``
 reads it as CC (contained copper), not gross mass.
 """
@@ -19,29 +22,53 @@ import pandas as pd
 
 from icsg_labels import YEARBOOK_LABELS
 from pysuto.logging import get_logger
-from yearbook_common import (VintageTables, checks_stocks, clean_copper_price_table,
-                             clean_exchange_stocks, clean_pmc_stocks, promote_year_row)
+from yearbook_common import (FLOW_TYPE_RENAME, Sheet, VintageTables, checks_stocks,
+                             clean_copper_price_table, clean_exchange_stocks,
+                             clean_pmc_stocks, cut_at_footer, drop_aggregate_rows,
+                             drop_redundant_totals, drop_unnamed_columns, numeric_values,
+                             promote_year_row)
 
 logger = get_logger(__name__)
 
 # One sheet -> (data type, process, supply/use). The sheets of one process are the halves
 # of its table (the printed table runs over two or three workbook sheets).
 SHEETS = {
-    'Semi_supply_1': ('Flow', 'Semi', 'Supply'),
-    'Semi_supply_2': ('Flow', 'Semi', 'Supply'),
-    'Table 25': ('Stock', 'PMC', None),
-    'sheet80': ('Stock', 'Exchange', None),
-    'Table 26': ('Price', None, None),
-    'Mining_1': ('Flow', 'Mining', 'Supply'),
-    'Mining_2': ('Flow', 'Mining', 'Supply'),
-    'Smelting_1': ('Flow', 'Smelting', 'Supply'),
-    'Smelting_2': ('Flow', 'Smelting', 'Supply'),
-    'Refining_1': ('Flow', 'Refining', 'Supply'),
-    'Refining_2': ('Flow', 'Refining', 'Supply'),
-    'Refining_3': ('Flow', 'Refining', 'Supply'),
-    'SXEW': ('Flow', 'SXEW', 'Supply'),
-    'Semi_use_1': ('Flow', 'Semi', 'Use'),
-    'Semi_use_2': ('Flow', 'Semi', 'Use'),
+    "Semi_supply_1": ("Flow", "Semi", "Supply"),
+    "Semi_supply_2": ("Flow", "Semi", "Supply"),
+    "Table 25": ("Stock", "PMC", None),
+    "sheet80": ("Stock", "Exchange", None),
+    "Table 26": ("Price", None, None),
+    "Mining_1": ("Flow", "Mining", "Supply"),
+    "Mining_2": ("Flow", "Mining", "Supply"),
+    "Smelting_1": ("Flow", "Smelting", "Supply"),
+    "Smelting_2": ("Flow", "Smelting", "Supply"),
+    "Refining_1": ("Flow", "Refining", "Supply"),
+    "Refining_2": ("Flow", "Refining", "Supply"),
+    "Refining_3": ("Flow", "Refining", "Supply"),
+    "SXEW": ("Flow", "SXEW", "Supply"),
+    "Semi_use_1": ("Flow", "Semi", "Use"),
+    "Semi_use_2": ("Flow", "Semi", "Use"),
+}
+
+# The sheets that print no type column: every row is cathode.
+USE_SHEETS = ["Semi_use_1", "Semi_use_2", "SXEW"]
+
+# The region cells of these rows are no country: the world, a total or a group.
+AGGREGATE_ROWS = r"\b(TOTALS?|WORLD|Other|OthOtheersrs|EUROPEAN|EU|By)\b"
+
+# The workbook breaks a type cell with a carriage return (_x000d_) in places and prints a
+# type twice in others: each spelling is the type it names.
+FLOW_TYPE_RENAME_2005 = {
+    **FLOW_TYPE_RENAME,
+    "Copper_x000d_\nCu Alloy":                "Copper\nCu Alloy",
+    "Copper_x000d_\nNot Specif.":             "Copper\nNot Specified",
+    "Concentrates_x000d_\nSX-EW":             "Concentrates\nSX-EW",
+    "Primary_x000d_":                         "Primary",
+    "Low-grade_x000d_":                       "Low-grade",
+    "Copper Cu Alloy_x000d_\nNot Specif.":    "Copper\nCu Alloy\nNot Specified",
+    "Primary_x000d_\nSecondary":              "Primary\nSecondary",
+    "Low-grade_x000d_\nElectrowon":           "Low-grade\nElectrowon",
+    "Electrowon_x000d_\nPrimary":             "Electrowon\nPrimary",
 }
 
 # The header row of a sheet, counted from the top: the column header is the first row of
@@ -57,16 +84,16 @@ EXCHANGE_FIRST_DATA_ROW = 3
 # The labels the workbook gives the first columns, as the table's own names; the
 # workbook breaks a header cell in several ways, so one name has many spellings.
 COLUMN_NAMES = {
-    'COUNTRY': 'Region',
-    'Source': 'Type',
-    'Feed': 'Type',
-    'Semis': 'Type',
-    'Semis-': 'Type',
-    'Source_x000d_\n1/': 'Type',
-    'Feed Type': 'Type',
-    'Feed Source  1/': 'Type',
-    'Semis- Type': 'Type',
-    'Semis Tye': 'Type',
+    "COUNTRY": "Region",
+    "Source": "Type",
+    "Feed": "Type",
+    "Semis": "Type",
+    "Semis-": "Type",
+    "Source_x000d_\n1/": "Type",
+    "Feed Type": "Type",
+    "Feed Source  1/": "Type",
+    "Semis- Type": "Type",
+    "Semis Tye": "Type",
 }
 
 # Price column -> (exchange, unit), in the order the workbook prints the columns.
@@ -80,13 +107,13 @@ PRICE_COLUMNS = {
 
 # A producer-stock cell can hold "Region (type)" entries one after the other: the cell is
 # cut at a line break and where a bracket closes and a new region follows on the same
-# line, as in Korea's "... (producers) Korean Rep. (merchants) ..." cell (#35).
-PMC_CELL_SPLIT = r'_x000d_\n|(?<=\))\s+(?=[A-Za-z])'
+# line, as in Korea's "... (producers) Korean Rep. (merchants) ..." cell.
+PMC_CELL_SPLIT = r"_x000d_\n|(?<=\))\s+(?=[A-Za-z])"
 
 
 def sxew_region_years(df_sxew):
     """(Region, Year) pairs the yearbook's SX-EW table reports output for."""
-    return set(zip(df_sxew['Region'], df_sxew['Year'].astype(int)))
+    return set(zip(df_sxew["Region"], df_sxew["Year"].astype(int)))
 
 
 def _cell_types(types, n_values, region, col, sxew):
@@ -101,111 +128,73 @@ def _cell_types(types, n_values, region, col, sxew):
     '500.0 / 50.0' in 1995, a year of no Russian SX-EW, and a positional pairing
     booked its primary refined output as electrowon and its secondary as primary.
     """
-    if sxew is None or n_values >= len(types) or 'Electrowon' not in types:
+    if sxew is None or n_values >= len(types) or "Electrowon" not in types:
         return types
     name = str(region).strip()
-    year = re.search(r'\d{4}', str(col))
+    year = re.search(r"\d{4}", str(col))
     if year is None or (YEARBOOK_LABELS.get(name, name), int(year.group())) in sxew:
         return types
-    return [t for t in types if t != 'Electrowon']
+    return [t for t in types if t != "Electrowon"]
 
 
-def clean_flows(df_init, sheet, process, flow_type, rename_dict, sxew=None):
+def clean_flows(sheet, sxew=None):
+    """Parse and clean a raw ICSG flows sheet into a tidy long-format table.
+
+    A Total row is dropped only where its region-year has another type with a nonzero
+    value; otherwise the Total stays.
+
+    Parameters
+    ----------
+    sheet : the ``yearbook_common.Sheet`` to clean.
+    sxew : the (Region, Year) pairs of the SX-EW table (``sxew_region_years``); a cell
+        with fewer values than types drops its Electrowon type outside them
+        (``_cell_types``).
+
+    Returns
+    -------
+    DataFrame with Region, Type, Year, Value, Process, Supply_Use, Unit.
     """
-    Parse and clean a raw ICSG flows sheet into tidy long-format DataFrame.
+    df = sheet.df.copy()
 
-    Key rule:
-    Drop 'Total' rows ONLY when another Type with a non-zero value exists
-    for the same (Region, Year). Otherwise keep the Total.
+    # Use sheets and the SX-EW sheet print no type column: every row is cathode.
+    if sheet.name in USE_SHEETS:
+        df["Semis- Type"] = "Cathode"
 
-    ``sxew`` holds the (Region, Year) pairs of the SX-EW table
-    (``sxew_region_years``); a cell with fewer values than types drops its
-    Electrowon type outside them (``_cell_types``).
-    """
+    df = cut_at_footer(drop_unnamed_columns(df), "Source|ICSG")
+    df = df.rename(columns=sheet.columns)
 
-    df = df_init.copy()
+    if "Type" not in df.columns or "Region" not in df.columns:
+        raise ValueError(f"Missing 'Type' or 'Region' column after renaming in sheet "
+                         f"{sheet.name}; available columns: {df.columns.tolist()}")
 
-    # ── 1. Sheet-level type override ─────────────────────────────
-    if sheet in ['Semi_use_1', 'Semi_use_2', 'SXEW']:
-        df['Semis- Type'] = 'Cathode'
+    df = drop_aggregate_rows(df, AGGREGATE_ROWS)
+    df = df[df["Region"].notna()]
 
-    # ── 2. Drop unnamed columns ──────────────────────────────────
-    df.columns = df.columns.astype(str)
-    df = df.loc[:, ~df.columns.str.contains('^Unnamed')]
+    # a merged region cell labels the rows above it; a footnote marker ("1/") goes
+    df["Region"] = df["Region"].bfill()
+    df["Region"] = df["Region"].str.replace(r"(\d+/)+\s*", "", regex=True)
 
+    df["Type"] = df["Type"].replace(FLOW_TYPE_RENAME_2005)
 
-    # ── 3. Truncate at Source / ICSG footer row ─────────────────
-    source_row_idx = df[df.iloc[:, 0].astype(str).str.contains('Source|ICSG', na=False)].index
-    if len(source_row_idx):
-        df = df.iloc[:source_row_idx[0], :].copy()
+    # A type cell can hold several types on separate lines, and each value cell as many
+    # values: one row per type, the values paired with the types by position.
+    df["Type"] = df["Type"].astype(str).str.split(r"\n")
 
-    
-    # ── 5. Rename columns according to rename_dict ──────────────
-    df.rename(columns=rename_dict, inplace=True)
-
-    # check if a Type and Region column exist after renaming
-    if 'Type' not in df.columns or 'Region' not in df.columns:
-        logger.warning(f"After renaming columns in sheet {sheet}, 'Type' or 'Region' column is missing. Available columns: {df.columns.tolist()}")
-        raise ValueError(f"Missing 'Type' or 'Region' column after renaming in sheet {sheet}")
-
-    # ── 6. Drop aggregated / regional totals ────────────────────
-    AGG_PATTERN = r'\b(TOTALS?|WORLD|Other|OthOtheersrs|EUROPEAN|EU|By)\b'
-    df = df[~df['Region'].astype(str).str.contains(AGG_PATTERN, case=False, na=False)]
-    df = df[df['Region'].notna()]
-
-    # ── 7. Forward-fill region names ────────────────────────────
-    df['Region'] = df['Region'].bfill()
-    df['Region'] = df['Region'].str.replace(r'(\d+/)+\s*', '', regex=True)
-
-   
-    rename_flow_dict = {
-        'SSecondary': 'Secondary',
-        'Primaryy': 'Primary',
-        'Primary Secondary': 'Primary\nSecondary',
-        'Electrowon Primary': 'Electrowon\nPrimary',
-        'Electrowon Primary Secondary': 'Electrowon\nPrimary\nSecondary',
-        'Electrowon\nPrimary Secondary': 'Electrowon\nPrimary\nSecondary',
-        'Electrowon Primary\nSecondary': 'Electrowon\nPrimary\nSecondary',
-        'Electrowon_x000d_\nPrimary Secondary': 'Electrowon\nPrimary\nSecondary',
-        'Electrowon Primary_x000d_\nSecondary': 'Electrowon\nPrimary\nSecondary',
-        'Copper_x000d_\nCu Alloy': 'Copper\nCu Alloy',
-        'Copper_x000d_\nNot Specif.': 'Copper\nNot Specified',
-        'Concentrates_x000d_\nSX-EW': 'Concentrates\nSX-EW',
-        'Primary_x000d_': 'Primary',
-        'Low-grade_x000d_': 'Low-grade',
-        'Copper Cu Alloy_x000d_\nNot Specif.': 'Copper\nCu Alloy\nNot Specified',
-        'Primary_x000d_\nSecondary': 'Primary\nSecondary',
-        'Low-grade_x000d_\nElectrowon': 'Low-grade\nElectrowon',
-        'Electrowon_x000d_\nPrimary': 'Electrowon\nPrimary',
-
-
-
-
-    }
-   
-
-    df['Type'] = df['Type'].replace(rename_flow_dict)
-
-    # ── 8. Explode multi-line Type/Value correctly ─────────────
-    # Split multi-line Type first
-    df['Type'] = df['Type'].astype(str).str.split(r'\n')
-
-    value_cols = df.columns.difference(['Region', 'Type'])
+    value_cols = df.columns.difference(["Region", "Type"])
 
     exploded_rows = []
 
     for _, row in df.iterrows():
-        types = row['Type']  # list of types, e.g., ['Copper', 'Cu Alloy']
+        types = row["Type"]  # list of types, e.g. ["Copper", "Cu Alloy"]
         if not isinstance(types, list):
-            types = [types]  # wrap single element
+            types = [types]
 
-        # One row per type; each column's values pair with the types positionally
-        new_rows = {t: {'Region': row['Region'], 'Type': t} for t in types}
+        new_rows = {t: {"Region": row["Region"], "Type": t} for t in types}
         for col in value_cols:
             val = str(row[col])
-            val_list = [v.strip() for v in val.replace('_x000d_\n', '\n').split('\n')]
-            cell_types = _cell_types(types, len(val_list), row['Region'], col, sxew)
-            # Pad with NaN if fewer values than types
+            val_list = [v.strip() for v in val.replace("_x000d_\n", "\n").split("\n")]
+            cell_types = _cell_types(types, len(val_list), row["Region"], col, sxew)
+            # pad with NaN if fewer values than types
             val_list += [np.nan] * (len(cell_types) - len(val_list))
             for t in types:
                 new_rows[t][col] = np.nan
@@ -213,58 +202,38 @@ def clean_flows(df_init, sheet, process, flow_type, rename_dict, sxew=None):
                 new_rows[t][col] = v
         exploded_rows.extend(new_rows.values())
 
-    # Convert back to DataFrame
-    df_exploded = pd.DataFrame(exploded_rows)
-    
-    df = df_exploded.copy()
+    df = pd.DataFrame(exploded_rows)
 
+    df = df.melt(id_vars=["Region", "Type"], var_name="Year", value_name="Value")
 
-    # ── 9. Melt wide to long ───────────────────────────────────
-    df = df.melt(id_vars=['Region', 'Type'], var_name='Year', value_name='Value')
+    df["Value"] = numeric_values(df["Value"])
+    df["Year"] = pd.to_numeric(df["Year"].astype(str).str.extract(r"(\d{4})")[0],
+                               errors="coerce")
 
-    # ── 10. Clean numeric values ───────────────────────────────
-    df['Value'] = df['Value'].replace('', np.nan)
-    df['Value'] = df['Value'].str.replace(',', '', regex=False)
-    df['Value'] = pd.to_numeric(df['Value'], errors='coerce')
+    if sheet.process in ["Mining", "Smelting", "Refining"]:
+        df["Type"] = df["Type"].replace({"Electrowon": "SX-EW"})
 
-    # ── 11. Clean year labels ──────────────────────────────────
-    df['Year'] = df['Year'].astype(str).str.extract(r'(\d{4})')
-    df['Year'] = pd.to_numeric(df['Year'], errors='coerce')
+    df["Process"] = sheet.process
+    df["Supply_Use"] = sheet.flow_type
+    df["Unit"] = "kt"
 
-    if process in ['Mining', 'Smelting', 'Refining']:
-        df['Type'] = df['Type'].replace({'Electrowon': 'SX-EW'})
+    # this layout drops zeros at the read; the 2014 and 2023 layouts keep them
+    df = df[df["Value"].notna() & (df["Value"] != 0)]
 
-    # ── 13. Attach metadata ───────────────────────────────────
-    df['Process'] = process
-    df['Supply_Use'] = flow_type
-    df['Unit'] = 'kt'
+    df["Region"] = df["Region"].str.strip()
+    df["Type"] = df["Type"].astype(str).str.strip()
 
-    # ── 14. Drop NaN/zero values ──────────────────────────────
-    df = df[df['Value'].notna() & (df['Value'] != 0)]
+    df["Region"] = df["Region"].replace(YEARBOOK_LABELS)
 
-    # ── 15. Trim whitespace ───────────────────────────────────
-    df['Region'] = df['Region'].str.strip()
-    df['Type'] = df['Type'].astype(str).str.strip()
+    df = drop_redundant_totals(df)
 
-    # ── 16. Fix known region typos ────────────────────────────
-    
-    df['Region'] = df['Region'].replace(YEARBOOK_LABELS)
+    df["Type"] = df["Type"].replace({"Not Specified": "Not Specif."})
 
-    # ── 17. Drop redundant Total rows last ────────────────────
-    total_mask = df['Type'].str.contains(r'\bTotal\b', case=False, na=False)
-    has_specific_value = (~total_mask & df['Value'].notna() & (df['Value'] != 0)).groupby([df['Region'], df['Year']]).transform('any')
-    df = df[~(total_mask & has_specific_value)]
-
-    TYPE_RENAME = {'Not Specified': 'Not Specif.'}
-    df['Type'] = df['Type'].replace(TYPE_RENAME)
-
-    
-    unique_types_after = df['Type'].unique()
-    logger.debug(f"Unique types after cleaning in sheet {sheet}: {unique_types_after}")
-    unique_regions_after = df['Region'].unique()
-    logger.debug(f"Unique regions after cleaning in sheet {sheet}: {unique_regions_after}")
-    df = df.reset_index(drop=True)
-    return df
+    logger.debug(f"Unique types after cleaning in sheet {sheet.name}: "
+                 f"{df['Type'].unique()}")
+    logger.debug(f"Unique regions after cleaning in sheet {sheet.name}: "
+                 f"{df['Region'].unique()}")
+    return df.reset_index(drop=True)
 
 
 def read_yearbook(path):
@@ -284,23 +253,27 @@ def read_yearbook(path):
     VintageTables with ``flows`` (the twelve flow sheets), ``stocks`` (the producer,
     merchant and consumer sheet plus the exchange sheet) and ``prices``.
     """
-    sxew = sxew_region_years(clean_flows(
-        pd.read_excel(path, sheet_name='SXEW', header=HEADER_ROW_SXEW),
-        'SXEW', 'SXEW', 'Supply', COLUMN_NAMES))
+    sxew = sxew_region_years(clean_flows(Sheet(
+        pd.read_excel(path, sheet_name="SXEW", header=HEADER_ROW_SXEW),
+        "SXEW", "SXEW", "Supply", COLUMN_NAMES)))
 
     flows, stocks, prices = [], [], []
     for sheet, (dtype, process, flow_type) in SHEETS.items():
-        logger.debug(f"Processing sheet: {sheet} with data type: {dtype}, process: {process}, flow type: {flow_type}")
-        header = HEADER_ROW_SXEW if sheet == 'SXEW' else HEADER_ROW
+        logger.debug(f"Processing sheet: {sheet} with data type: {dtype}, "
+                     f"process: {process}, flow type: {flow_type}")
+        header = HEADER_ROW_SXEW if sheet == "SXEW" else HEADER_ROW
         df_init = pd.read_excel(path, sheet_name=sheet, header=header)
 
-        if dtype == 'Flow':
-            flows.append(clean_flows(df_init, sheet, process, flow_type, COLUMN_NAMES,
-                                     sxew=sxew))
-        elif dtype == 'Price':
+        if dtype == "Flow":
+            flows.append(clean_flows(Sheet(df_init, sheet, process, flow_type,
+                                           COLUMN_NAMES), sxew=sxew))
+        elif dtype == "Price":
             prices.append(clean_copper_price_table(df_init, PRICE_COLUMNS))
         else:
-            if process == 'PMC':
+            if process == "PMC":
+                # No repair of the U.S. producer level: this workbook prints 12.1 and
+                # 10.3 for 2003 and 2004, and no cell holds the superimposed digits
+                # (1212.99) that the 2014 workbook prints.
                 stock = clean_pmc_stocks(df_init, split_cell=PMC_CELL_SPLIT)
             else:
                 stock = clean_exchange_stocks(promote_year_row(
