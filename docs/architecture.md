@@ -117,7 +117,7 @@ LAYERED MODULE STACK   (imports flow downward only — never upward)
 cross-cutting (import nothing from the data layer):
   any layer    : logging · config · lp (lp_combine)
   all stages   : registry/  (BaseOutputRegistry + _sidecar provenance)
-  St4–St5 only : _conditioning (condition_prior · condition_sigma_c)
+  St4–St5 only : _conditioning (Conditioning · condition_prior · condition_sigma_c)
   St3 only     : _sigma_lift (SigmaLift: the Lp lift of σ_a and σ_c)
   plugin seam  : BaseImputer→ImputationEngine (St2) ;
                  BaseConstraintBuilder→ConstraintEngine (St3) ;
@@ -1054,7 +1054,7 @@ Cone order: `ZeroConeT(n_free)` for the soft-equality residual rows (ε is a fre
 
 ##### Σ_a conditioning
 
-To bound the condition number of $\Sigma_a^{-1}$, `Solver._condition_prior` floors and ceilings σ_a:
+To bound the condition number of $\Sigma_a^{-1}$, `Solver.conditioning.prior` (a `Conditioning`, the four floors as one value) floors and ceilings σ_a:
 
 $$\text{floor} = \max(\sigma_a^\mathrm{floor,abs},\ \sigma_a^\mathrm{floor,rel} \cdot |a_0|), \qquad \text{ceiling} = \sigma_a^\mathrm{ceiling\_factor} \cdot \max_\mathrm{finite}\sigma_a$$
 
@@ -1515,7 +1515,7 @@ Copper's application is the repository's `scripts/` ([ADR
 | [tidyview.py](../src/pysuto/tidyview.py) | `TidyView`, `Provenance` | The base of `PSUT` and `PIOT`: a tidy table with period and valuation columns, one frozen `Provenance` record (`acc_id`, `acc_ref`, `opt_run_id`, `const_run_id`, `aggregation`) copied by reference into every derived view, `periods`, `resolve`, `unit_of`, `sankey` (thin delegate to `diag.psut`) and the repr; a leaf, imports nothing from `pysuto` at module level. |
 | [psut.py](../src/pysuto/psut.py) | `PSUT`, `OptimResultsLike`, `classify_blocks`, `BLOCKS` | Stage-6 tidy-canonical PSUT: `from_opt_run` / `from_results`, block views `S`/`U`/`Y`/`E`/`O`/`P`/`W`, `realized_conc`, `aggregate` (region/sector pushforward with `region_crossed`), `to_piot`, period selection (`at`; `periods`, `latest`, `resolve` and `sankey` come from `TidyView`); every valuation in one table with a `primary`; persists to `data/proc/psut/` via `PsutRunRegistry`. |
 | [piot.py](../src/pysuto/piot.py) | `PIOT`, `market_share_network`, `market_shares`, `CONSTRUCTS`, `LEVELS` | Stage-6 PIOT as a construct family: the market-share process network (`Z()`, `D()`, process-network `sankey()`), levels `A`/`L` (`x`, `y`, `A`, `L`), `intensity`, `footprint`, `embodied_trade`, `ew_mfa`, `multipliers`, `sda`; `suh_product` is a stub until #20. A derived view of a PSUT, never persisted. |
-| [_conditioning.py](../src/pysuto/_conditioning.py) | `condition_prior`, `condition_sigma_c` | Shared σ_a / σ_c conditioning rules — guarantees uncprop sees the same effective prior the solver did. |
+| [_conditioning.py](../src/pysuto/_conditioning.py) | `Conditioning`, `condition_prior`, `condition_sigma_c` | Shared σ_a / σ_c conditioning rules; `Conditioning` is the four recorded floors that the solver, `objective_at` and the solver diag apply — guarantees uncprop sees the same effective prior the solver did. |
 | [_sigma_lift.py](../src/pysuto/_sigma_lift.py) | `SigmaLift` | The Stage 3 Lp lift of σ_a and of the soft rows' σ_c (cv floor, absolute floor, `p`); the engine builds one per side from its kwargs. |
 | [diag/](../src/pysuto/diag/) | `FeedDiagnostics`, `AggDiagnostic`, `ImpDiagnostic`, `ConstDiagnostic`, `SolverDiag`, `UncPropDiag`, `SweepDiag`, `sankey_figure`, `sankey_tables`, `SankeySpec`, `TruthDiag`, `truth.prior_z`; `stats/`: `CoverageDiagnostic`, `StatsDiagnostic`, `ConstStatsDiagnostic`, `SolverStatsDiagnostic`, `UncPropStatsDiagnostic`, `SweepStatsDiagnostic` | Cross-stage diagnostic plot suites (figures), row-level stats tables (CSVs), the Stage-6 supply-use Sankey (Plotly, lazy) and, for a synthetic case, every stage's estimate scored against its ground truth (`truth.py`: error by stage, calibration and coverage, residual rank). **Subpackage layout:** `feed.py`, `agg.py`, `imp.py`, `const.py`, `solver.py`, `uncprop.py`, `sweep.py`, `psut.py`, `truth.py`, `_plot.py`, `stats/{_core,coverage,val,const,solver,objective,uncprop,sweep}.py`. |
 | [tutorial/](../src/pysuto/tutorial/) | `toy`, `toy_ext`, `toy_coproduct`: `ACC_SPEC`, `ACC_REF`, `build_acc`, `truth`, `world_totals`, `make_feeds`, `SyntheticFeed`, `write_params`, `write_inputs`, `CASE`, `run_stage1` … `run_stage6`, `soft_residuals`, `scoreboard`, `reveal`, `check_<chapter>_<n>`, `solution` | The tutorial: the eleven notebooks, the params template (`params_template.csv`) and the toy cases (`toy.py`, `toy_coproduct.py`, `toy_ext.py`), at the top of the import stack beside the stage drivers; `python -m pysuto tutorial DEST` copies the notebooks and the template out (#188, #197). `toy.py` is the **toy case** (#59): a three-region orium case generated from a planted ground truth, its three synthetic feeds, its params CSVs, and the six stages wired into a caller-chosen data dir (the drivers run it with `--case toy --data-dir <dir>`, #124); the tutorial's exercise hooks (#60). It declares its own labels, bound to roles (ADR 0034, #123), and registers no hard bands (#27). |
