@@ -178,7 +178,7 @@ def test_scrap_share_seed_writes_only_unset_scrap_legs_at_a_share_of_the_input(t
 
 def test_net_stock_row_is_one_soft_row_per_region_and_year(tree):
     acc = toy.load_acc(toy.run_tree(tree["root"]))
-    block = toy_ext.NetStockRow(sigma=0.1).build_static(acc)
+    block = toy_ext.NetStockRow(sigma=0.1).build(acc)
     assert block.G_rows.shape == (len(toy.REGIONS) * len(toy.YEARS), acc.n_edges)
     assert (block.G_rows.sum(axis=1) == 1).all() and not block.row_meta["is_hard"].any()
     assert (block.sigma_c == 0.1).all() and (block.c == 0.0).all()

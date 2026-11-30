@@ -132,7 +132,7 @@ def load(id: str, storage_dir: str = DEFAULT_STORAGE_DIR) -> AccountingStructure
     if not os.path.isdir(path):
         raise FileNotFoundError(
             f"Directory '{id}' not found in {storage_dir}: build it with "
-            f"scripts/acc.py --id {id}"
+            f"python -m pysuto acc --id {id} --data-dir <data-dir>"
         )
     obj = AccountingStructure.__new__(AccountingStructure)
     obj._set_identity(id, storage_dir)
@@ -152,7 +152,7 @@ def load(id: str, storage_dir: str = DEFAULT_STORAGE_DIR) -> AccountingStructure
         raise ValueError(
             f"acc {id!r} at {path} records no {missing}: it was saved before roles "
             f"and rule tables were persisted (#119) — rebuild it with "
-            f"scripts/acc.py --id {id}"
+            f"python -m pysuto acc --id {id} --data-dir <data-dir>"
         )
 
     obj.time_range  = list(meta["time_range"])
@@ -215,7 +215,7 @@ def load(id: str, storage_dir: str = DEFAULT_STORAGE_DIR) -> AccountingStructure
                     raise ValueError(
                         f"masks_user.npz: mask {name!r} has shape {arr.shape}, "
                         f"expected ({obj.n_edges},) — rebuild the structure "
-                        f"with scripts/acc.py"
+                        f"with python -m pysuto acc"
                     )
                 obj.masks[name] = arr.astype(bool)
                 obj.user_mask_names.append(name)
@@ -227,7 +227,7 @@ def load(id: str, storage_dir: str = DEFAULT_STORAGE_DIR) -> AccountingStructure
 # Build record — which acc input version a built structure was made from
 # =============================================================================
 
-# Written by scripts/acc.py beside the saved structure, in <storage_dir>/<id>/.
+# Written by `python -m pysuto acc` beside the saved structure, in <storage_dir>/<id>/.
 BUILD_RECORD = "build_record.json"
 
 
@@ -270,14 +270,14 @@ def check_built_acc(storage_dir: str, acc_ref: dict, acc_registry, keys,
                f"(built before #53), so it cannot be checked against acc "
                f"{ref[0]} v{ref[1]}")
         if require_record:
-            raise ValueError(f"{msg}: rebuild it with scripts/acc.py")
+            raise ValueError(f"{msg}: rebuild it with python -m pysuto acc")
         get_logger("AccountingStructure").warning(msg)
         return
     with open(path, encoding="utf-8") as f:
         rec = json.load(f)
     context = (f"{os.path.dirname(path)} was built from acc {rec['id']} "
                f"v{rec['version']}, but the run names acc {ref[0]} v{ref[1]}")
-    remedy  = ("rebuild the structure with scripts/acc.py, or run against the acc it "
+    remedy  = ("rebuild the structure with python -m pysuto acc, or run against the acc it "
                "was built from")
     if rec["id"] != ref[0]:
         raise ValueError(f"{context}: {remedy}")

@@ -470,7 +470,7 @@ class NetStockRow(BaseConstraintBuilder):
     def __init__(self, sigma: float = 0.1):
         self.sigma = sigma
 
-    def build_static(self, acc) -> ConstraintBlock:
+    def build(self, acc) -> ConstraintBlock:
         em, content = acc.edge_meta, acc.valuation_roles.content
         hit = em[(em["to_sector"] == "Stock") & (em["valuation"] == content)]
         m, meta = len(hit), pd.DataFrame({c: [None] * len(hit) for c in ROW_META_COLS})

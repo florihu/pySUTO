@@ -427,7 +427,7 @@ def test_load_refuses_a_user_mask_of_another_length(tmp_path):
 
 
 def test_load_of_a_directory_that_is_not_there_raises(tmp_path):
-    with pytest.raises(FileNotFoundError, match="scripts/acc.py --id toy"):
+    with pytest.raises(FileNotFoundError, match="pysuto acc --id toy"):
         acc_store.load("toy", storage_dir=str(tmp_path))
 
 

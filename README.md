@@ -66,12 +66,12 @@ python -m pysuto run --case toy --data-dir toy-data
 **3. The copper chain.** This runs only from a checkout that holds the licensed source data under `data/input/raw`. It also needs the input tables that carry no licence yet (see *How to cite*). The repository holds neither.
 
 ```bash
-python scripts/acc.py --id copper
+python -m pysuto acc --id copper --data-dir data
 # by hand, once: the BACI parse, the gross registration of BACI and icsg_clean.py --to-feed
 python -m pysuto run --case scripts/copper.py --data-dir data
 ```
 
-The by-hand steps and their order are in [docs/architecture.md](docs/architecture.md) (*Stage 1*). Keep 3 GB of disk free: one constraint run takes about 0.85 GB. The solve takes about 2 min on 8 cores; start the chain in the background.
+The by-hand steps and their order are the table in [scripts/README.md](scripts/README.md) (*Stage 1*); the reasons are in [docs/architecture.md](docs/architecture.md) (*Stage 1*). Keep 3 GB of disk free: one constraint run takes about 0.85 GB. The solve takes about 2 min on 8 cores; start the chain in the background.
 
 ---
 
@@ -113,7 +113,7 @@ The package is organised into **six sequential stages**: datafeed assembly (per 
        │  feed_ids                                                          ┌────────────┐
        ▼                                                                    │ SWEEP      │
 ┌────────────────────────────────────────────────────────────────────────┐  │ scripts/   │
-│  STAGE 2 — Aggregation & Imputation   ·   collect_aggregate_impute.py  │◄─┤  sweep.py  │
+│  STAGE 2 — Aggregation & Imputation   ·   python -m pysuto imp         │◄─┤  sweep.py  │
 │  FeedCollector → AggregationMath → ImputationEngine                    │  │ Pipeline · │
 │  cascade→fixpoint : Trade → Network → Parametric(conc,ore_grade)       │  │  Sweep     │
 │  then terminal    : Time → Share (net stock) → FlatPrior               │  │            │
@@ -123,7 +123,7 @@ The package is organised into **six sequential stages**: datafeed assembly (per 
        │  agg_result                                                        │  pinned) · │
        ▼                                                                    │  axes      │
 ┌────────────────────────────────────────────────────────────────────────┐  │            │
-│  STAGE 3 — Constraint building   ·   scripts/constraints.py            │◄─┤ per point: │
+│  STAGE 3 — Constraint building   ·   python -m pysuto const            │◄─┤ per point: │
 │  ConstraintEngine.register(builders).run()                             │  │  chain 2–4 │
 │  builders : MassBalance(hard) · ScaleTotal(soft)                       │  │  with knob │
 │           · Ratio conc,eff (soft ratioeq)                              │  │  overrides;│
@@ -134,7 +134,7 @@ The package is organised into **six sequential stages**: datafeed assembly (per 
        │  const_run_id                                                      │ out: sweep │
        ▼                                                                    │  run ·     │
 ┌────────────────────────────────────────────────────────────────────────┐  │  manifest  │
-│  STAGE 4 — Solver   ·   scripts/run_solver.py                          │◄─┤ → sweep_   │
+│  STAGE 4 — Solver   ·   python -m pysuto opt                           │◄─┤ → sweep_   │
 │  Solver.solve_all()  (one QP per timestep; warm or cold prior)         │  │   diag.py  │
 │  in  : ConstraintRun                                                   │  │            │
 │  out : OptimResult per t (F_opt · ε · residuals · telemetry)           │  │            │
@@ -144,7 +144,7 @@ The package is organised into **six sequential stages**: datafeed assembly (per 
        ▼                                      ▼
 ┌──────────────────────────────────┐  ┌──────────────────────────────────┐
 │ STAGE 5 — Posterior uncertainty  │  │ STAGE 6 — PSUT/PIOT builder      │
-│ uncertainty_propagation.py       │  │ scripts/psut.py                  │
+│ python -m pysuto uncprop         │  │ python -m pysuto psut            │
 │ KalmanUncProp.compute()          │  │ PSUT: blocks · aggregate         │
 │ (closed-form GLS · sparse Chol.) │  │       · sankey · to_piot         │
 │ in : OptimRun (+ ConstraintRun)  │  │ in : OptimRun (a* = F_opt)       │
@@ -184,12 +184,12 @@ The SI ([docs/manuscript/si.md](docs/manuscript/si.md)) states the equations of 
 | What | Where |
 |---|---|
 | Library | [src/pysuto/](src/pysuto/): the six stages, the registries, the solver, [diag/](src/pysuto/diag/) (diagnostics). It knows no study case. |
-| Application (copper) | [scripts/](scripts/): the case, the feeds and builders, the stage drivers, the sweeps, the reports. See [scripts/README.md](scripts/README.md). |
+| Application (copper) | [scripts/](scripts/): the case, the feeds and builders, the sweeps, the reports. See [scripts/README.md](scripts/README.md). |
 | Tooling | [tools/](tools/): input status, issue audit, run pruning, tutorial refresh. |
 | Tests | [tests/](tests/); [tests/copper/](tests/copper/) holds the tests that need the copper application. Run them with `python -m pytest tests/` (never bare `pytest`). |
 | Tutorial | [src/pysuto/tutorial/](src/pysuto/tutorial/): the toy case and the eleven notebooks. |
 | Architecture and modules | [docs/architecture.md](docs/architecture.md): the stages, their mathematics, the module reference, the import direction. |
-| Workflow | [docs/workflow.md](docs/workflow.md): the driver walk-through, run ids, sidecars, input registries, knobs, sweeps. |
+| Workflow | [docs/workflow.md](docs/workflow.md): the stage commands, run ids, sidecars, input registries, knobs, sweeps. |
 | Vocabulary | [GLOSSARY.md](GLOSSARY.md). |
 | Method and results | [docs/manuscript/](docs/manuscript/): `method.md`, `si.md` and the results. |
 | Records | [docs/adr/](docs/adr/) (decisions), [docs/rep/](docs/rep/) (analyses of runs), [docs/history/](docs/history/) (closed rounds), [scripts/explo/](scripts/explo/) (the scripts behind the records). |

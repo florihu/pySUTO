@@ -550,14 +550,21 @@ class TestObjectiveAgreesWithTheSolver:
             "from_sector": "A", "from_region": "R", "to_sector": "B", "to_region": "R"})
         return acc
 
-    def test_zsq_total_equals_objective_at_per_year(self, monkeypatch):
+    @pytest.mark.parametrize("floors", [
+        {},
+        {"sigma_a_floor_abs": 1.0, "sigma_a_ceiling_factor": 1e-4},
+    ], ids=["default floors", "binding sigma_a floor and ceiling"])
+    def test_zsq_total_equals_objective_at_per_year(self, monkeypatch, floors):
+        """The binding case lifts σ_a of e4 (1e-3) to 1 and caps σ_a of e1 (1e5) at
+        10. A σ_c floor cannot bind: a soft row at the floor raises."""
         import numpy as np
         from pysuto.diag import SolverDiag
         from pysuto.diag.stats.objective import objective_decomposition
         from test_solver import _make_wide_sigma_run
 
         run = _make_wide_sigma_run(periods=("2020", "2021"))
-        s = make_solver(const_dir="unused", verbose_first_solve=False, prior_mode="cold")
+        s = make_solver(const_dir="unused", verbose_first_solve=False, prior_mode="cold",
+                        **floors)
         monkeypatch.setattr(s, "load_run", lambda _rid: run)
         results = s.solve_all(run.run_id)
 

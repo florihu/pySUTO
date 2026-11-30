@@ -22,7 +22,8 @@ from .run          import ConstraintRun
 from .engine       import ConstraintEngine
 from .validate     import ConstraintUnitMixingError, MIXED_VALUATION_OK
 from .mass_balance import MassBalanceBuilder
-from .sum          import SumConstraintBuilder, SIGMA_C_INACTIVE, BOUND_C_INACTIVE
+from .activation   import SIGMA_C_INACTIVE, BOUND_C_INACTIVE
+from .sum          import SumConstraintBuilder
 from .ratio        import RatioConstraintBuilder, RatioBoundBuilder
 from .flow_bound   import FlowBoundsBuilder
 

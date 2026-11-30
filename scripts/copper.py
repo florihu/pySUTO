@@ -6,10 +6,10 @@ the copper application as one :class:`pysuto.case.CaseSpec`, ``CASE``.
 
 - :class:`CopperImp` — every Stage 2 knob at its shipped value; ``CASCADE`` declares the
   fixpoint cascade as :class:`~pysuto.case.FillEntry` data and :func:`terminal` builds the
-  terminal imputers ``scripts/collect_aggregate_impute.py`` registers.
+  terminal imputers ``python -m pysuto imp`` registers.
 - :class:`CopperConst` — every Stage 3 knob at its shipped value;
   :func:`nodata_anchor_exempt` selects the no-data anchor's exemption and
-  :func:`builders` builds the constraint builders ``scripts/constraints.py`` registers.
+  :func:`builders` builds the constraint builders ``python -m pysuto const`` registers.
 - The three copper feeds as :class:`pysuto.feedpipe.FeedSpec` (``ICSG_FEED``,
   ``BACI_FEED``, ``CRUDE_ORE_FEED``, #143) are in ``copper_feed``, which this module
   imports one-way (``copper_feed`` imports nothing from here).
@@ -32,6 +32,7 @@ from typing import Optional
 import numpy as np
 
 import copper_feed
+import copper_stage1
 from pysuto.case import CascadeStep, CaseSpec, ConstSection, FillEntry, ImpSection
 from pysuto.constraints import (
     FlowBoundsBuilder,
@@ -896,8 +897,8 @@ def builders(ctx) -> list:
 # =============================================================================
 
 def stage1(data_dir: str) -> dict:
-    """Copper's Stage 1 hook, ``copper_feed.run_stage1`` (#109)."""
-    return copper_feed.run_stage1(data_dir)
+    """Copper's Stage 1 hook, ``copper_stage1.run_stage1`` (#109)."""
+    return copper_stage1.run_stage1(data_dir)
 
 
 CASE = CaseSpec(
