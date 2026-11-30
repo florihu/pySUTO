@@ -7,7 +7,6 @@ leave every input version alone, is checked on a toy feed input.
 from __future__ import annotations
 
 import json
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -88,21 +87,6 @@ def test_a_failed_script_raises_with_its_log_tail(tmp_path, monkeypatch):
     (tmp_path / "boom.py").write_text("import sys\nprint('why')\nsys.exit(3)\n")
     with pytest.raises(RuntimeError, match="boom.py exited 3(.|\n)*why"):
         copper_feed._run_script("boom.py", data_dir=str(tmp_path))
-
-
-def test_the_build_scripts_take_a_data_dir(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(__file__), "..", "..", "scripts"))
-    import build_baci_reexport as R
-    import build_trade_shares as T
-    for mod, names in ((R, ("_INPUT_ROOT", "OUT_DIR")),
-                       (T, ("_INPUT_ROOT", "OUT_DIR", "ACC_DIR", "FEED_REG"))):
-        for n in names:                       # restore the module's paths afterwards
-            monkeypatch.setattr(mod, n, getattr(mod, n))
-        mod.set_data_dir(str(tmp_path))
-        assert mod._INPUT_ROOT == str(tmp_path / "input")
-        assert mod.OUT_DIR.startswith(str(tmp_path / "input"))
-    assert T.FEED_REG == str(tmp_path / "proc" / "feed" / "registry")
-    assert T.ACC_DIR == str(tmp_path / "proc" / "acc")
 
 
 def test_the_hook_nets_the_baci_version_the_icsg_input_was_parsed_against(tmp_path):

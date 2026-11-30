@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -18,8 +19,9 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
                                 "scripts", "parse", "icsg_parse"))
-from icsg_clean import clean_icsg_flows, read_eff  # noqa: E402
+from icsg_clean import clean_dir_of, clean_icsg_flows, read_eff  # noqa: E402
 from icsg_comb import clean_prices, main as comb_main, rename_regions  # noqa: E402
+from feedprep.run_context import BuilderRun  # noqa: E402
 from pysuto.input_registry import InputRegistries  # noqa: E402
 
 PARAM_COLS = ["param_id", "param_type", "description", "a_sector_from", "a_entity_from",
@@ -83,11 +85,10 @@ def _raw(rows):
 def test_the_eff_divisors_are_the_registered_params_not_an_edited_current(tmp_path):
     """The model's efficiencies are the registered ``eff`` version in force, the file the
     registry hashes; an edit of ``current/`` waits for its registration (#93)."""
-    _registry(tmp_path)
-    (tmp_path / "params" / "eff" / "current" / "params.csv").write_text(
-        (tmp_path / "params" / "eff" / "current" / "params.csv").read_text().replace(
-            "0.965", "0.5"))
-    eff = read_eff(tmp_path).set_index("Process")["Value_nominal"]
+    _registry(tmp_path / "input")
+    eff_csv = tmp_path / "input" / "params" / "eff" / "current" / "params.csv"
+    eff_csv.write_text(eff_csv.read_text().replace("0.965", "0.5"))
+    eff = read_eff(str(tmp_path / 'input')).set_index("Process")["Value_nominal"]
     assert eff.to_dict() == {"Smelting": 0.965, "CFR": 0.9875, "ER": 0.997}
 
 
@@ -96,13 +97,14 @@ def test_a_territory_labelled_twice_is_merged_before_the_nesting_and_the_parents
     """Belgium's refined-secondary series carries the joint label, its smelter series
     the root one: the subtraction finds the smelter route only if the labels are merged
     first (ADR 0032). The parents file names every registered input the step read."""
-    _registry(tmp_path)
+    _registry(tmp_path / "input")
     raw = _raw([("Belgium-Luxembourg", "Secondary", 2010, 158.0, "Refining", "Supply", "kt", 2014),
                 ("Belgium", "Secondary", 2010, 150.6, "Smelting", "Supply", "kt", 2014),
                 ("Austria", "Primary", 2010, 40.0, "Semi", "Supply", "kt", 2014),
                 _CONGO_2005])
-    clean_dir = tmp_path / "clean"
-    out = clean_icsg_flows(raw, 1, root=str(tmp_path), clean_dir=str(clean_dir))
+    run = BuilderRun(str(tmp_path))
+    out = clean_icsg_flows(raw, 1, run)
+    clean_dir = Path(clean_dir_of(run))
 
     df = pd.read_csv(out)
     assert set(df["Region"]) == {"Belgium", "Congo, D.R."}   # alias merged, Semi supply gone
@@ -118,13 +120,14 @@ def test_a_territory_labelled_twice_is_merged_before_the_nesting_and_the_parents
 
 
 def test_a_netted_baci_version_never_reaches_the_clean_output(tmp_path):
-    _registry(tmp_path)
-    (tmp_path / "feed" / "baci" / "current" / "reexport_ledger.csv").write_text("sector\n")
-    InputRegistries.initialize(root=tmp_path)                 # baci v2 carries the ledger
+    _registry(tmp_path / "input")
+    (tmp_path / "input" / "feed" / "baci" / "current" / "reexport_ledger.csv").write_text(
+        "sector\n")
+    InputRegistries.initialize(root=tmp_path / "input")                # baci v2 carries the ledger
     raw = _raw([("Austria", "Secondary", 2010, 5.0, "Refining", "Supply", "kt", 2014),
                 _CONGO_2005])
     with pytest.raises(ValueError, match="netted"):
-        clean_icsg_flows(raw, 2, root=str(tmp_path), clean_dir=str(tmp_path / "clean"))
+        clean_icsg_flows(raw, 2, BuilderRun(str(tmp_path)))
 
 
 # ---------------------------------------------------------------------------

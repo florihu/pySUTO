@@ -8,7 +8,7 @@ The pipeline, the run ids and the knobs are in [docs/workflow.md](../docs/workfl
 
 | File | What it is |
 |---|---|
-| [copper.py](copper.py) | The copper case: `CASE`, the Stage 2 and Stage 3 model as one `CaseSpec`. Pass it as `--case scripts/copper.py`. The Stage 2 and 3 knobs are fields of its sections. |
+| [copper.py](copper.py) | The copper case: `CASE`, the Stage 2 and Stage 3 model as one `CaseSpec`. Pass it as `--case scripts/copper.py`. The Stage 2 and 3 knobs are fields of its sections, and the sidecars record every one of them; the class attribute `RECORDS` renames a key and `imp_extra_config` and `const_extra_config` add the values that are no knob. |
 | [copper_feed.py](copper_feed.py) | Stage 1 of the case: the three `FeedSpec`s and `run_stage1`, which runs the feed builds in their load-bearing order. |
 | [acc.py](acc.py) | Builds and saves the accounting structure of an id (`--id copper`). |
 
@@ -25,7 +25,7 @@ Run order matters (ADR 0024, 0027, 0030). `run_stage1` in `copper_feed.py` runs 
 
 ## Feed preparation
 
-[feedprep/](feedprep/) holds the library functions behind the three builders: `reexport.py`, `trade_shares.py` and `ore_grade.py`. The case supplies the labels as parameters. The wheel does not ship this folder.
+[feedprep/](feedprep/) holds the library functions behind the three builders: `reexport.py`, `trade_shares.py` and `ore_grade.py`. The case supplies the labels as parameters. `run_context.py` holds `BuilderRun`, the run context of the three builders and `icsg_clean.py`: it owns the paths of one `--data-dir`, the read-only and the registering registry view, the stage lock, the newest feed run, the #53 guard and the `parents.json` write. The wheel does not ship this folder.
 
 ## Parse layer
 

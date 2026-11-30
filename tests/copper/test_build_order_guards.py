@@ -16,6 +16,7 @@ import pytest
 
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
 import copper_feed
+from feedprep.run_context import BuilderRun
 import build_baci_reexport as R
 from pysuto.input_registry import InputRegistries
 
@@ -83,7 +84,7 @@ def _region_map_xlsx(path, root_of_490):
                      ).to_excel(w, sheet_name="region_map", index=False)
 
 
-def _netting_registry(tmp_path, monkeypatch, icsg_baci_version):
+def _netting_registry(tmp_path, icsg_baci_version):
     root = tmp_path / "input"
     _write(root, "feed", "baci", "values.csv", "x\n1\n")
     _write(root, "feed", "icsg", "values.csv", "x\n1\n")
@@ -91,29 +92,27 @@ def _netting_registry(tmp_path, monkeypatch, icsg_baci_version):
            json.dumps({"inputs": {"feed": {"baci": icsg_baci_version}}}))
     _region_map_xlsx(root / "feed" / "baci" / "current" / "conc.xlsx", "Taiwan")
     InputRegistries.initialize(root=root)
-    monkeypatch.setattr(R, "_INPUT_ROOT", str(root))
-    monkeypatch.setattr(R, "OUT_DIR", str(root / "feed" / "baci" / "current"))
     return root
 
 
 def test_the_netting_refuses_an_icsg_input_parsed_against_another_baci_version(
-        tmp_path, monkeypatch):
-    _netting_registry(tmp_path, monkeypatch, icsg_baci_version=2)
+        tmp_path):
+    _netting_registry(tmp_path, icsg_baci_version=2)
     with pytest.raises(ValueError, match="parsed against baci v2.*nets baci v1"):
-        R.main(1)
+        R.main(BuilderRun(str(tmp_path)), 1)
 
 
 def test_the_netting_refuses_an_icsg_input_that_records_no_baci_version(
-        tmp_path, monkeypatch):
-    root = _netting_registry(tmp_path, monkeypatch, icsg_baci_version=1)
+        tmp_path):
+    root = _netting_registry(tmp_path, icsg_baci_version=1)
     (root / "feed" / "icsg" / "v1" / "parents.json").unlink()
     with pytest.raises(ValueError, match="records no baci version"):
-        R.main(1)
+        R.main(BuilderRun(str(tmp_path)), 1)
 
 
 def test_the_netting_refuses_a_source_whose_region_map_differs_from_current(
-        tmp_path, monkeypatch):
-    root = _netting_registry(tmp_path, monkeypatch, icsg_baci_version=1)
+        tmp_path):
+    root = _netting_registry(tmp_path, icsg_baci_version=1)
     _region_map_xlsx(root / "feed" / "baci" / "current" / "conc.xlsx", "China")
     with pytest.raises(ValueError, match="map differently"):
-        R.main(1)
+        R.main(BuilderRun(str(tmp_path)), 1)
