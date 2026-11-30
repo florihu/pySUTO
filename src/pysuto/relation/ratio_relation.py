@@ -83,11 +83,19 @@ def agg_buckets(row, acc_struct, scope):
 def ratio_relation(b_edges, a_edges, r: float, *, variant: str, specs: tuple,
                    time: str, valuation: str, hard: bool = False, sigma: float = 0.0,
                    scale_mode: str = "symmetric", meta: dict | None = None,
-                   agg: bool = False, source: str = "") -> Relation:
+                   agg: bool = False, source: str = "",
+                   sigma_param: float | None = None, epsilon: float = 0.0,
+                   description: str = "") -> Relation:
     """``Σ b − r · Σ a = 0``: the ``b`` edges (numerator) at ``+1`` first, the ``a`` edges
     (denominator) at ``−r``; ``n_num = len(b_edges)``. The one place the coefficient
     layout of a ratio row is written (``sigma`` is the relative σ_r, see
-    :class:`~pysuto.relation.relation.Relation`)."""
+    :class:`~pysuto.relation.relation.Relation`).
+
+    ``sigma_param`` is the row's σ in absolute ratio units; given, it fixes the relative
+    ``sigma = sigma_param / |r|`` (0 for ``r = 0``) and ``sigma`` is not read.
+    """
+    if sigma_param is not None:
+        sigma = sigma_param / abs(r) if r else 0.0
     n_b, n_a = len(b_edges), len(a_edges)
     return Relation(
         edges        = np.array(list(b_edges) + list(a_edges), dtype=np.int64),
@@ -104,6 +112,9 @@ def ratio_relation(b_edges, a_edges, r: float, *, variant: str, specs: tuple,
         meta         = {} if meta is None else meta,
         agg          = agg,
         source       = source,
+        sigma_param  = sigma_param,
+        epsilon      = epsilon,
+        description  = description,
     )
 
 
@@ -118,7 +129,7 @@ def conc_twin_relation(cc_edge: int, mass_edge: int, conc: float, conc_sigma: fl
     return ratio_relation(
         [cc_edge], [mass_edge], conc,
         variant = "conc", specs = (), time = str(time), valuation = valuation,
-        sigma   = conc_sigma / abs(conc) if conc else 0.0,
+        sigma_param = conc_sigma,
     )
 
 
@@ -137,7 +148,7 @@ def pooled_input_sets(row, acc_struct, valuation: str) -> dict:
 
 
 def recipe_relation(rec: ProcessRecipe, eff: float, *, valuation: str,
-                    variant: str = "ratioeq", sigma: float = 0.0, hard: bool = False,
+                    variant: str = "ratioeq", sigma_param: float = 0.0, hard: bool = False,
                     pooled: dict | None = None, row_id: str = "") -> Relation:
     """A process recipe's pooled-efficiency relation ``Σ products − eff · Σ inputs = 0``.
 
@@ -164,7 +175,7 @@ def recipe_relation(rec: ProcessRecipe, eff: float, *, valuation: str,
         time      = rec.time,
         valuation = valuation,
         hard      = hard,
-        sigma     = sigma,
+        sigma_param = sigma_param,
         meta      = {"region": rec.region},
         agg       = pooled is not None,
         source    = row_id,

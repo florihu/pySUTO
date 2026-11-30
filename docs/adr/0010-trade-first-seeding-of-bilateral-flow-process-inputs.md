@@ -81,7 +81,7 @@ shrinks and gains a negative `Cathode→USC`, but its posterior z² **improves**
 
 The NetworkImputer's process-recipe forward fill (`product = eff·Σinputs`,
 [network.py:365](../../src/pysuto/impute/network.py)) fires only when **every** primary input is
-known (`_RRecipe.primary` "block forward if missing", network.py:120-121). A Process is fed by
+known (`_RRecipe.legs.primary` "block forward if missing", network.py:120-121). A Process is fed by
 **bilateral** Flow→Process imports from up to 47 source regions, but observed trade coverage is
 sparse (e.g. Anode→ER at 4.3 %; feeds icsg/crude_ore/baci, 7.8 % overall). So ≥1 primary input is
 NaN for essentially every region-year, the gate never opens, and the `agg=true` process products
