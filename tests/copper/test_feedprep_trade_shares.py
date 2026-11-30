@@ -12,18 +12,18 @@ import pandas as pd
 import pytest
 
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
-import copper_feed
-from copper_feed import (check_trade_share_parents, eff_smelting,
-                                      icsg_raw_production, trade_share_parents)
+import copper_inputs
+from copper_inputs import (check_trade_share_parents, eff_smelting,
+                           icsg_raw_production, trade_share_parents)
+from copper_labels import LABELS
 from feedprep import trade_shares as T
 from feedprep.trade_shares import imports_exhausted_groups
 
 # copper's labels, bound as the case binds them
 compute_trade_share_weights = partial(T.compute_trade_share_weights,
-                                      signed_sectors_to=("MESC", "USC"))
+                                      labels=LABELS)
 stock_legs_take_the_cathode_trade = partial(T.stock_legs_take_the_cathode_trade,
-                                            signed_sectors_to=("MESC", "USC"),
-                                            carrier_sector_to="FU")
+                                            labels=LABELS)
 
 # (sector, region) keyed; "*" is the region wildcard (ADR 0029 plumbing)
 CONC = {("Cathode", "*"): 0.9975}
@@ -351,7 +351,7 @@ def test_raw_production_emits_an_explicit_zero_for_a_non_producer(monkeypatch):
     when this frame carried only the rows ICSG reports)."""
     # ICSG reports Chile's mine and nothing for Germany, as in the real feed.
     monkeypatch.setattr(
-        copper_feed, "icsg_intake_production",
+        copper_inputs, "icsg_intake_production",
         lambda inputs, sectors=None: ({}, {("Concentrate", "Chile", "2015"): 500.0}, set()))
     edges = pd.DataFrame([
         _edge("Chile",   "Germany", 100.0, 50.0, sf="Concentrate", st="Smelting", t=2015),
@@ -693,7 +693,7 @@ FROOT = np.array([0.0, 0.0, 0.0, 0.0, 70.0, 0.0, 0.0, 0.0])   # Chile→China FU
 
 
 def test_the_edge_frame_pairs_each_cc_edge_with_its_mass_twin_by_the_roles():
-    out = T.build_edges_frame(_acc(), FROOT, ["Cathode"], ("MESC", "USC"), "FU")
+    out = T.build_edges_frame(_acc(), FROOT, ["Cathode"], LABELS)
     fu = out[out["root_sector_to"] == "FU"].set_index("root_region_from")["baci_mass"]
     assert fu.to_dict() == {"Chile": 70.0, "China": 0.0}
     # the stock leg reads its import pattern on the carrier (FU) leg

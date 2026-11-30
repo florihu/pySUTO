@@ -75,12 +75,10 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from pysuto import acc_store
-from copper_feed import (
-    BACI_ID, BOUND_DOMESTIC_SECTORS, CATHODE_CARRIER_SECTOR_TO, SIGNED_SECTORS_TO,
-    TRADED_SECTORS,
-    WITHHOLD_CHAIN_INCONSISTENT,
+from copper_inputs import (
     chain_inconsistent_refining, icsg_raw_production, icsg_raw_usage,
     trade_share_parents)
+from copper_labels import BACI_ID, LABELS, WITHHOLD_CHAIN_INCONSISTENT
 from pysuto.config import load_config
 from feedprep.trade_shares import (
     baci_observed_regions, build_edges_frame, compute_trade_share_weights,
@@ -91,9 +89,9 @@ from feedprep.run_context import BuilderRun
 # USER CONFIGURATION
 # ---------------------------------------------------------------------------
 # The labels (traded sectors, signed stock legs, the bound's sectors, ADR 0020's gate) are
-# the copper case's, ``copper_feed``; the algorithm is ``feedprep.trade_shares``. Sectors
+# the copper case's, ``copper_labels``; the algorithm is ``feedprep.trade_shares``. Sectors
 # actually emitted this run:
-SECTORS = list(TRADED_SECTORS)
+SECTORS = list(LABELS.traded_sectors)
 
 
 def main(run: BuilderRun) -> None:
@@ -107,14 +105,13 @@ def main(run: BuilderRun) -> None:
     acc_id = load_config().pipeline.acc_id
     acc = acc_store.load(id=acc_id, storage_dir=run.acc_dir)
     conc_lookup = traded_conc_lookup(inputs.params.resolve("conc") / "params.csv",
-                                     acc.valuation_roles.gross, TRADED_SECTORS)
+                                     acc.valuation_roles.gross, LABELS)
     _wild = {s_: v for (s_, r_), v in conc_lookup.items() if r_ == "*"}
     _reg = len(conc_lookup) - len(_wild)
     print(f"   conc: {_wild}" + (f"  (+{_reg} region-resolved rows)" if _reg else ""))
     _, baci = run.feed_froot("baci")
 
-    edges = build_edges_frame(acc, baci, SECTORS, SIGNED_SECTORS_TO,
-                              CATHODE_CARRIER_SECTOR_TO)
+    edges = build_edges_frame(acc, baci, SECTORS, LABELS)
     observed = baci_observed_regions(acc, baci)
     usage_raw = icsg_raw_usage(inputs, SECTORS)
     # ADR 0020's withhold, disabled by ADR 0021 — see WITHHOLD_CHAIN_INCONSISTENT.
@@ -134,10 +131,11 @@ def main(run: BuilderRun) -> None:
     blind = sorted(all_regions - observed)
     print(f"   BACI-observed regions: {len(observed)}/{len(all_regions)}"
           f"   trade-blind (fans stay undistributed): {blind or 'none'}")
-    production = icsg_raw_production(inputs, BOUND_DOMESTIC_SECTORS, edges)
+    bound_sectors = list(LABELS.bound_domestic_sectors)
+    production = icsg_raw_production(inputs, bound_sectors, edges)
     print(f"   production rows (raw ICSG, ADR 0027 definitions): {len(production):,} "
-          f"for {BOUND_DOMESTIC_SECTORS}")
-    kw = dict(signed_sectors_to=SIGNED_SECTORS_TO)
+          f"for {bound_sectors}")
+    kw = dict(labels=LABELS)
     shares = compute_trade_share_weights(edges, usage_raw, conc_lookup, observed,
                                          withhold, production, **kw)
 
@@ -149,7 +147,7 @@ def main(run: BuilderRun) -> None:
     both = (unbounded.merge(shares, on=dcols, suffixes=("_free", "_bound")))
     dom_both = both[both["root_region_from"] == both["root_region_to"]]
     moved = (dom_both["weight_free"] - dom_both["weight_bound"])
-    print(f"   ADR 0024 production bound ({BOUND_DOMESTIC_SECTORS}): "
+    print(f"   ADR 0024 production bound ({bound_sectors}): "
           f"{int((moved > 1e-9).sum()):,} domestic legs bounded, "
           f"{moved.sum():,.0f} kt CC moved from domestic residual onto import legs")
 

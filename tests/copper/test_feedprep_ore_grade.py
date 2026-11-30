@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
-from copper_feed import ORE_GRADE_LABELS
+from copper_labels import ORE_GRADE_LABELS
 from feedprep import ore_grade as OG
 from feedprep.ore_grade import (
     MARGIN_REL_CARRY,

@@ -39,7 +39,8 @@ import pandas as pd
 sys.path.insert(0, "src")
 sys.path.insert(0, "scripts")
 sys.path.insert(0, "scripts/explo")
-import copper_feed as CF                  # noqa: E402
+import copper_inputs as CF                 # noqa: E402
+from copper_labels import LABELS            # noqa: E402
 from feedprep import trade_shares as T               # noqa: E402
 from pysuto.input_registry import InputRegistries           # noqa: E402
 
@@ -111,7 +112,7 @@ def first_build(acc, feed: str) -> None:
     r = np.load(ROOT / "feed" / "registry" / feed / "result.npz")
     ei = T.decoded_edges(acc)
     legs = ei[r["observed_zero"][ei.edge_id.to_numpy()]]
-    prod = CF.icsg_raw_production(INPUTS, CF.BOUND_DOMESTIC_SECTORS, legs)
+    prod = CF.icsg_raw_production(INPUTS, list(LABELS.bound_domestic_sectors), legs)
     p = prod.set_index(["root_sector_from", "root_region_to", "root_time"]).production_cc
     own = p.reindex(pd.MultiIndex.from_frame(
         legs[["root_sector_from", "root_region_to", "root_time"]].astype(str))).fillna(0.0)
