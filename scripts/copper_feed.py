@@ -176,7 +176,7 @@ def load_plain_tables(path: str) -> dict:
                              ["raw_var", "src_var"])
 
 
-def baci_user_weights(build):
+def baci_user_weights(ctx):
     """Load optional user weight table; returns ``(None, {})`` if the file is absent.
 
     The committed baci weights.csv is the legacy sector-pair format
@@ -187,7 +187,7 @@ def baci_user_weights(build):
     old semantics applied to every route and year — is expanded across all region
     pairs × years here, preserving those semantics.
     """
-    weights_file = os.path.join(build.feed_dir, "weights.csv")
+    weights_file = os.path.join(ctx.feed_dir, "weights.csv")
     if not os.path.isfile(weights_file):
         _log.info("   weights file not found — using equal allocation")
         return None, {}
@@ -195,7 +195,7 @@ def baci_user_weights(build):
     _log.info("   weights file : %s  (%d entries)", weights_file, len(wdf))
     route_cols = {"root_region_from", "root_region_to", "root_time"}
     if route_cols.isdisjoint(wdf.columns):
-        acc = build.acc
+        acc = ctx.acc
         regions = sorted(acc.node_index["region"].unique())
         times = [str(t) for t in acc.time_range]
         key = pd.MultiIndex.from_product(
@@ -860,23 +860,24 @@ def load_trade_shares(inputs: InputRegistries, registry_dir: str):
     return df, entry
 
 
-def _trade_share_weights(build):
+def _trade_share_weights(ctx):
     """``FeedSpec.user_weights``: the BACI-trade-share weights and, when registered, the
     input entry they are recorded under in the run's parents."""
-    df, entry = load_trade_shares(build.inputs, build.registry_dir)
+    df, entry = load_trade_shares(ctx.inputs, ctx.registry_dir)
     return df, ({} if entry is None else {TRADE_SHARES_ID: entry})
 
 
-def _stamp_feed_observed_zeros(build) -> None:
-    """``FeedSpec.post_propagate``: the observed zeros (#76–#97), after propagation."""
-    acc, raw_df, tables = build.acc, build.raw_df, build.tables
-    ct, F_src, result, input_ref = build.ct, build.F_src, build.result, build.input_ref
+def _stamp_feed_observed_zeros(ctx):
+    """``FeedSpec.post_propagate``: the observed zeros (#76–#97), after propagation.
+    Returns the stamped result and the inputs the zeros were read from."""
+    acc, raw_df, tables = ctx.acc, ctx.raw_df, ctx.tables
+    ct, F_src, result = ctx.ct, ctx.F_src, ctx.result
     edges      = decoded_edges(acc)
-    reader     = InputRegistries.load(root=build.input_root)
+    reader     = InputRegistries.load(root=ctx.input_root)
     ore_dir    = reader.feed.resolve(CRUDE_ORE_ID)
-    input_ref[AGGREGATES_ID] = reader.params.entry(AGGREGATES_ID)
-    input_ref[CRUDE_ORE_ID]  = reader.feed.entry(CRUDE_ORE_ID)
-    input_ref[ORE_GRADE_ID]  = reader.params.entry(ORE_GRADE_ID)
+    input_ref  = {AGGREGATES_ID: reader.params.entry(AGGREGATES_ID),
+                  CRUDE_ORE_ID:  reader.feed.entry(CRUDE_ORE_ID),
+                  ORE_GRADE_ID:  reader.params.entry(ORE_GRADE_ID)}
     covered    = icsg_coverage(
         raw_df, tables["region_map"], sorted(edges["root_time"].unique()),
         icsg_aggregate_members(reader.params.resolve(AGGREGATES_ID) / "params.csv",
@@ -896,6 +897,7 @@ def _stamp_feed_observed_zeros(build) -> None:
               "the product: %s domestic legs at trade-share weight 0 (#76, #78, #96), "
               "%s mine and SX-EW output edges (#97, #31)",
               f"{n_zero:,}", f"{n_zero - n_out:,}", f"{n_out:,}")
+    return result, input_ref
 
 
 # The complete copper ICSG feed: ICSG_FEED with the BACI-trade-share weights
