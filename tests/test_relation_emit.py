@@ -10,9 +10,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from pysuto.constraints.emit import emit, ratio_scale_index, ratio_sigma_c
+from pysuto.constraints.activation import (
+    BOUND_C_INACTIVE, SIGMA_C_INACTIVE, RatioSigma, rows_at,
+)
+from pysuto.constraints.base import concat_blocks
+from pysuto.constraints.emit import emit
 from pysuto.constraints.naming import ROW_META_COLS
-from pysuto.constraints.sum import SIGMA_C_INACTIVE
 from pysuto.relation.relation import Relation
 
 
@@ -98,14 +101,100 @@ class TestEmit:
             emit([rel], n_edges=10)
 
 
+def _band(time: str = "2020", bound: float = 2.0) -> Relation:
+    rel = _balance()
+    rel.sense, rel.time, rel.rhs = "le", time, 0.0
+    rel.coefficients = np.array([1.0, -bound, 1.0])
+    return rel
+
+
 class TestRatioSigma:
 
     def test_symmetric_scale_and_year_deactivation(self):
         rels = [_ratio(0.5, 0.1), _ratio(0.5, 0.1, "2021")]
-        static = emit(rels, n_edges=10)
+        block = emit(rels, n_edges=10, gated=True,
+                     rules=(RatioSigma.from_relations(rels, 0.02, 1.0),))
         f = np.zeros(10)
         f[5], f[2] = 3.0, 10.0            # numerator 3, r·denominator 5 -> scale 5
-        sig = ratio_sigma_c(ratio_scale_index(rels), static, f, "2020",
-                            sigma_rel_floor=0.02, scale_abs_floor=1.0)
+        _, sig = rows_at(block, "2020", f, f)
         assert sig[0] == pytest.approx(0.1 * 5.0, rel=1e-12)
         assert sig[1] == SIGMA_C_INACTIVE
+
+    def test_floors_and_denominator_mode(self):
+        flat = _ratio(0.0, 0.1)
+        flat.scale_mode = "denominator"
+        rels = [_ratio(0.5, 0.0), flat]
+        rule = RatioSigma.from_relations(rels, sigma_rel_floor=0.02, scale_abs_floor=1.0)
+        block = emit(rels, n_edges=10, rules=(rule,))
+        f = np.zeros(10)
+        f[2] = 40.0                       # the denominator edge of both rows
+        _, sig = rows_at(block, "2020", f, f)
+        assert sig[0] == pytest.approx(0.02 * max(0.5 * 40.0, 1.0), rel=1e-12)
+        assert sig[1] == pytest.approx(0.1 * 40.0, rel=1e-12)   # throughput alone
+
+
+class TestGating:
+
+    def test_a_soft_row_of_another_year_is_switched_off(self):
+        soft = _balance(hard=False, sigma=2.0)
+        soft.rhs = 4.0
+        other = _balance(hard=False, sigma=2.0)
+        other.rhs, other.time = 4.0, "2021"
+        block = emit([soft, other], n_edges=10, gated=True)
+        c, sig = rows_at(block, "2020", np.zeros(10), np.zeros(10))
+        assert c.tolist() == [4.0, 0.0]
+        assert sig.tolist() == [2.0, SIGMA_C_INACTIVE]
+        c, sig = rows_at(block, "2021", np.zeros(10), np.zeros(10))
+        assert c.tolist() == [0.0, 4.0]
+        assert sig.tolist() == [SIGMA_C_INACTIVE, 2.0]
+
+    def test_a_hard_le_row_of_another_year_gets_the_inactive_rhs(self):
+        block = emit([_band("2020"), _band("2021")], n_edges=10, gated=True)
+        c, sig = rows_at(block, "2020", np.zeros(10), np.zeros(10))
+        assert c.tolist() == [0.0, BOUND_C_INACTIVE]
+        assert sig.tolist() == [0.0, 0.0]
+
+    def test_a_row_without_a_time_stays_active(self):
+        rel = _balance(hard=False, sigma=2.0)
+        rel.time = None
+        c, sig = rows_at(emit([rel], n_edges=10, gated=True), "2020",
+                         np.zeros(10), np.zeros(10))
+        assert c.tolist() == [0.0] and sig.tolist() == [2.0]
+
+    def test_an_ungated_block_is_the_same_in_every_year(self):
+        block = emit([_balance(), _balance()], n_edges=10)
+        assert block.gated is None
+        for t in ("2020", "2021"):
+            c, sig = rows_at(block, t, np.zeros(10), np.zeros(10))
+            assert c.tolist() == [0.0, 0.0] and sig.tolist() == [0.0, 0.0]
+
+    def test_a_hard_equality_cannot_be_gated(self):
+        with pytest.raises(ValueError, match="cannot be switched off"):
+            emit([_balance()], n_edges=10, gated=True)
+
+    def test_a_soft_inequality_cannot_be_gated(self):
+        rel = _balance(hard=False, sigma=1.0)
+        rel.sense = "le"
+        with pytest.raises(ValueError, match="cannot be switched off"):
+            emit([rel], n_edges=10, gated=True)
+
+
+class TestConcat:
+
+    def test_gates_and_rules_follow_their_rows(self):
+        ratios = [_ratio(0.5, 0.1, "2020"), _ratio(0.5, 0.1, "2021")]
+        a = emit([_balance(), _balance()], n_edges=10)                  # ungated
+        b = emit(ratios, n_edges=10, gated=True,
+                 rules=(RatioSigma.from_relations(ratios, 0.02, 1.0),))
+        block = concat_blocks([a, emit([], n_edges=10), b], n_edges=10)
+        assert block.gated.tolist() == [False, False, True, True]
+        assert block.rules[0].rows.tolist() == [2, 3]
+        f = np.zeros(10)
+        f[5], f[2] = 3.0, 10.0
+        c, sig = rows_at(block, "2020", f, f)
+        assert sig[:2].tolist() == [0.0, 0.0]
+        assert sig[2] == pytest.approx(0.1 * 5.0, rel=1e-12)
+        assert sig[3] == SIGMA_C_INACTIVE
+
+    def test_no_rows_is_an_empty_block(self):
+        assert concat_blocks([emit([], n_edges=10)], n_edges=10).G_rows.shape == (0, 10)
