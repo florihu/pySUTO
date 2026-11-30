@@ -392,6 +392,28 @@ def propagate_with_row_penalty(wm, F_src, metadata, acc_struct,
     return result, row_summary
 
 
+def log_concordance_start(feed_id: str, raw_df: pd.DataFrame,
+                          user_weights_df: Optional[pd.DataFrame] = None) -> None:
+    """Log step B's inputs: the feed, its raw rows and its user weights."""
+    _log.info("B  building concordance  feed='%s'  raw_rows=%d", feed_id, len(raw_df))
+    if user_weights_df is not None and not user_weights_df.empty:
+        _log.info("   user_weights: %d entries", len(user_weights_df))
+
+
+def log_concordance_summary(ct: ConcordanceTable) -> None:
+    """Log step B's result: the edge counts, and a warning for the raw rows the
+    concordance leaves unmatched or undistributed (ADR 0008)."""
+    unmatched     = getattr(ct, "unmatched_raw_rows", [])
+    undistributed = getattr(ct, "undistributed_raw_rows", [])
+    _log.info("   src_edges=%d  root_edges=%d  conc_rows=%d  unmatched=%d  undistributed=%d",
+              ct.n_src_edges, ct.n_root_edges, len(ct.tab), len(unmatched), len(undistributed))
+    if unmatched:
+        _log.warning("   %d raw rows could not be matched to a root edge", len(unmatched))
+    if undistributed:
+        _log.warning("   %d raw rows matched but were not distributed "
+                     "(unweighted fans, ADR 0008)", len(undistributed))
+
+
 # ===========================================================================
 # ONE FEED BUILD — FeedSpec + run_feed (#143)
 # ===========================================================================
@@ -454,7 +476,8 @@ class FeedSpec:
     post_propagate : callable or None
         ``post_propagate(ctx: PropagatedContext) -> (result, {parents.inputs key: registry
         entry})``: returns the result after its edit (σ hooks such as ICSG's observed
-        zeros) and the inputs the edit read; :func:`run_feed` records them.
+        zeros) and the inputs the edit read. The hook may mutate ``ctx.result`` in place;
+        :func:`run_feed` stores the result the hook returns and records the inputs.
     knobs : dict or None
         The module constants the hooks read, ``{name: value}`` (JSON-serialisable): the
         feed run's sidecar records them in ``stage_config["knobs"]`` (#210).
@@ -576,6 +599,16 @@ def _feed_stage_config(spec: FeedSpec) -> dict:
             "knobs":                 spec.knobs or {}}
 
 
+def _hook_pair(spec: FeedSpec, name: str, value) -> tuple:
+    """``value``, the return of ``spec``'s hook ``name``, as a checked 2-tuple whose
+    second item is the dict of the inputs the hook read."""
+    if not (isinstance(value, tuple) and len(value) == 2 and isinstance(value[1], dict)):
+        raise ValueError(f"feed {spec.feed_id!r}: hook {name} must return a 2-tuple "
+                         f"(value, {{parents.inputs key: registry entry}}), got "
+                         f"{type(value).__name__}")
+    return value
+
+
 def _run_feed(spec, acc_id, data_dir, run_log, diag):
     input_root   = os.path.join(data_dir, "input")
     acc_dir      = os.path.join(data_dir, "proc", "acc")
@@ -622,8 +655,10 @@ def _run_feed(spec, acc_id, data_dir, run_log, diag):
         meta = DataFeedMetadata(feed_name=spec.feed_id)
     user_weights_df = None
     if spec.user_weights is not None:
-        user_weights_df, extra_inputs = spec.user_weights(WeightsContext(
-            acc=acc, feed_dir=str(feed_dir), inputs=inputs, registry_dir=registry_dir))
+        user_weights_df, extra_inputs = _hook_pair(spec, "user_weights",
+            spec.user_weights(WeightsContext(
+                acc=acc, feed_dir=str(feed_dir), inputs=inputs,
+                registry_dir=registry_dir)))
         input_ref.update(extra_inputs)
     _log.info("   rows loaded  : %d", len(raw_df))
     _log.info("   sector map   : %d entries", len(tables["sector_map"]))
@@ -632,7 +667,7 @@ def _run_feed(spec, acc_id, data_dir, run_log, diag):
 
     # C — concordance + weight matrix
     _log.info("=" * 60)
-    _log.info("C  Building ConcordanceTable")
+    log_concordance_start(spec.feed_id, raw_df, user_weights_df)
     leg_filter = spec.leg_filter(tables) if spec.leg_filter is not None else None
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -654,15 +689,7 @@ def _run_feed(spec, acc_id, data_dir, run_log, diag):
         )
     for w in caught:
         _log.warning("   ⚠  %s", w.message)
-    unmatched     = getattr(ct, "unmatched_raw_rows", [])
-    undistributed = getattr(ct, "undistributed_raw_rows", [])
-    _log.info("   src_edges=%d  root_edges=%d  conc_rows=%d  unmatched=%d  undistributed=%d",
-              ct.n_src_edges, ct.n_root_edges, len(ct.tab), len(unmatched), len(undistributed))
-    if unmatched:
-        _log.warning("   %d raw rows could not be matched to a root edge", len(unmatched))
-    if undistributed:
-        _log.warning("   %d raw rows matched but were not distributed "
-                     "(unweighted fans, ADR 0008)", len(undistributed))
+    log_concordance_summary(ct)
     if spec.edge_scope:
         # Edge scope (meta.xlsx Edge_scope_mask), e.g. BACI's cross_region (ADR 0014):
         # this driver builds the ct directly, so it applies the scope itself.
@@ -688,9 +715,10 @@ def _run_feed(spec, acc_id, data_dir, run_log, diag):
         wm, F_src, meta, acc, p=FEED_P, cv_root_scale_extra=cv_extra,
         row_region=spec.row_region, unit=ct.unit)
     if spec.post_propagate is not None:
-        result, extra_inputs = spec.post_propagate(PropagatedContext(
-            acc=acc, raw_df=raw_df, tables=tables, ct=ct, F_src=F_src, result=result,
-            input_root=input_root))
+        result, extra_inputs = _hook_pair(spec, "post_propagate",
+            spec.post_propagate(PropagatedContext(
+                acc=acc, raw_df=raw_df, tables=tables, ct=ct, F_src=F_src,
+                result=result, input_root=input_root)))
         input_ref.update(extra_inputs)
 
     # E — register + persist

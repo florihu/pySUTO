@@ -222,3 +222,20 @@ def test_a_post_propagate_hook_returns_the_result_the_run_stores(toy_data_dir):
     f0 = np.load(os.path.join(base.run_dir, "result.npz"))["F_root"]
     f1 = np.load(os.path.join(new.run_dir, "result.npz"))["F_root"]
     np.testing.assert_array_equal(f1, f0 * 2.0)
+
+
+@pytest.mark.parametrize("hook", ["user_weights", "post_propagate"])
+def test_a_hook_that_returns_no_pair_is_refused_by_name(toy_data_dir, hook):
+    data_dir, _, feed = toy_data_dir
+    spec = dataclasses.replace(_survey_spec(feed), **{hook: lambda ctx: None})
+    with pytest.raises(ValueError, match=rf"feed 'survey': hook {hook} must return"):
+        run_feed(spec, acc_id=toy.ACC_ID, data_dir=str(data_dir), diag=False)
+
+
+def test_the_concordance_step_logs_its_inputs_and_summary(toy_data_dir, caplog):
+    data_dir, _, feed = toy_data_dir
+    with caplog.at_level(logging.INFO):
+        run_feed(_survey_spec(feed), acc_id=toy.ACC_ID, data_dir=str(data_dir),
+                 diag=False)
+    assert "B  building concordance  feed='survey'" in caplog.text
+    assert "src_edges=" in caplog.text
