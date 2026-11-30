@@ -997,13 +997,15 @@ def _fan_tab(rows):
 
 class TestApplyFanPolicyAlone:
     def test_no_option_keeps_every_row(self):
-        tab = _fan_tab([("S", "a", "uniform", np.nan, 1), ("S", "b", "uniform", np.nan, 1)])
+        tab = _fan_tab([("S", "a", "uniform", np.nan, 1),
+                        ("S", "b", "uniform", np.nan, 1)])
         out, undistributed = apply_fan_policy(tab)
         assert out.equals(tab)
         assert undistributed == []
 
     def test_unweighted_fan_leaves_and_its_raw_ids_are_listed(self):
-        tab = _fan_tab([("S", "a", "uniform", np.nan, 7), ("S", "b", "uniform", np.nan, 7)])
+        tab = _fan_tab([("S", "a", "uniform", np.nan, 7),
+                        ("S", "b", "uniform", np.nan, 7)])
         with pytest.warns(UserWarning, match="unweighted fan"):
             out, undistributed = apply_fan_policy(tab, drop_unweighted_fans=True)
         assert out.empty
@@ -1016,8 +1018,17 @@ class TestApplyFanPolicyAlone:
         assert out["root_sector_from"].tolist() == ["a"]
         assert undistributed == []
 
+    def test_a_fan_whose_weights_sum_to_zero_is_not_distributed(self):
+        tab = _fan_tab([("S", "a", "user", 0.0, 3),
+                        ("S", "b", "uniform", np.nan, 3)])
+        with pytest.warns(UserWarning, match="1 unweighted fan"):
+            out, undistributed = apply_fan_policy(tab, drop_unweighted_fans=True)
+        assert out.empty
+        assert undistributed == [3]
+
     def test_leg_filter_keeps_the_required_supplier(self):
-        tab = _fan_tab([("S", "a", "uniform", np.nan, 1), ("S", "b", "uniform", np.nan, 1)])
+        tab = _fan_tab([("S", "a", "uniform", np.nan, 1),
+                        ("S", "b", "uniform", np.nan, 1)])
         with pytest.warns(UserWarning, match="dropped 1 cross-sector"):
             out, _ = apply_fan_policy(tab, leg_filter={"S": "b"})
         assert out["root_sector_from"].tolist() == ["b"]

@@ -415,7 +415,7 @@ def _match_edges(raw_df, acc_struct, sector_map_df, region_map_df, time_map_df,
 
         return merged, df_work_filtered
 
-    # aux_sides is the case's vocabulary of aux_col (#119): each value maps to the
+    # aux_sides is the case's vocabulary of aux_col: each value maps to the
     # endpoint its rows classify, "from" (a supply row) or "to" (a use row).
     if aux_col:
         if aux_sides is None:
@@ -622,9 +622,7 @@ def apply_fan_policy(tab, leg_filter=None, drop_unweighted_fans=False):
         If a fan keeps no leg under ``leg_filter``.
     """
     src_cols = ConcordanceTable.SRC_COLS
-    # --------------------------------------------------
-    # 9c) Fan policy (optional; ADR 0008)
-    # --------------------------------------------------
+    # leg_filter and drop_unweighted_fans are the fan policy of ADR 0008.
     # leg_filter: {src_sector_to → required root_sector_from}. A src
     # variable that names its input product (e.g. Smelting_Scrap) must
     # only land on legs of that supplier sector — the '<any>' open side
