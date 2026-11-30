@@ -103,7 +103,7 @@ from pysuto import acc_store
 from pysuto.acc import AccountingStructure
 from pysuto.acc_store import write_build_record
 from pysuto.case import CascadeStep, CaseSpec, ConstSection, FillEntry, ImpSection
-from pysuto.conc import WeightMatrix
+from pysuto.conc import ConcordanceTable, WeightMatrix
 from pysuto.constraints import (
     MassBalanceBuilder,
     RatioConstraintBuilder,
@@ -111,9 +111,10 @@ from pysuto.constraints import (
 from pysuto.diag.truth import TruthDiag, prior_z
 from pysuto.feedpipe import (
     build_F_src,
+    log_concordance_start,
+    log_concordance_summary,
     propagate_with_row_penalty,
     register_feed,
-    step_B_build_concordance,
     step_C_build_weight_matrix,
 )
 from pysuto.impute import (
@@ -1011,9 +1012,11 @@ def _feed_steps(feed: SyntheticFeed, acc: AccountingStructure) -> tuple:
     ``conc.xlsx`` and Excel metadata sidecar from a data dir. The toy's feeds carry their
     raw rows, maps and metadata in memory, so the steps run here directly.
     """
-    ct = step_B_build_concordance(
-        feed.raw, acc, **feed.maps, feed_id=feed.feed_id, aux_col=feed.aux_col,
+    log_concordance_start(feed.feed_id, feed.raw)
+    ct = ConcordanceTable.from_raw(
+        feed.raw, acc, **feed.maps, id=feed.feed_id, aux_col=feed.aux_col,
         aux_sides=AUX_SIDES if feed.aux_col else None, allow_unmatched_edges=False)
+    log_concordance_summary(ct)
     wm    = step_C_build_weight_matrix(ct)
     F_src = build_F_src(feed.raw, ct, label=feed.feed_id)
     result, row_summary = propagate_with_row_penalty(wm, F_src, feed.metadata, acc,

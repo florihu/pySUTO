@@ -26,6 +26,7 @@ from copper_feed import (ICSG_SPEC, OBSERVED_ZERO_FLOOR_KT,   # noqa: E402
                                       reported_elsewhere, stamp_observed_zeros)
 from pysuto.collector import FeedCollector                        # noqa: E402
 from pysuto.conc import ConcordanceTable, WeightMatrix            # noqa: E402
+from pysuto.feedpipe import WeightsContext                        # noqa: E402
 from pysuto.unc import PropagationResult                          # noqa: E402
 from test_collector import _MockAccStruct, _MockRegistry          # noqa: E402
 from test_conc import maps, mock_acc_struct, raw_use_only         # noqa: E402,F401
@@ -462,7 +463,7 @@ def _build(feed_dir, regions=("A", "B"), times=(2018, 2019)):
     from types import SimpleNamespace
     acc = SimpleNamespace(node_index=pd.DataFrame({"region": list(regions) + ["A"]}),
                           time_range=list(times))
-    return SimpleNamespace(feed_dir=str(feed_dir), acc=acc)
+    return WeightsContext(acc=acc, feed_dir=str(feed_dir), inputs=None, registry_dir="")
 
 
 def test_baci_user_weights_is_absent_without_a_weights_file(tmp_path):
