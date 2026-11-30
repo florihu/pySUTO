@@ -1076,7 +1076,8 @@ Under `prior_mode="cold"` no period reads another period's optimum, so with `n_w
 
 #### Classes
 
-- **`Solver`** ([solver.py](../src/pysuto/solver.py)) — `Solver(backend, …)`: `.load_run(run_id)`, `.feasibility_check(run, t_label)`, `.solve_all(run_id, timesteps=…, feasibility_check=…)`, `.persist(run_id, results, output_dir, …)`. It imports no numerical solver.
+- **`Solver`** ([solver.py](../src/pysuto/solver.py)) — `Solver(backend, …)`: `.load_run(run_id)`, `.feasibility_check(period)`, `.solve_all(run_id, timesteps=…, feasibility_check=…)`, `.persist(run_id, results, output_dir, …)`. It imports no numerical solver.
+- **`PeriodQP`** ([period.py](../src/pysuto/period.py)) — one period's rows and edges of the `ConstraintRun`, selected once, with σ_a and the soft rows' σ_c conditioned once through `Conditioning`: `.formulate(a_prior=None)` gives a `PeriodProblem` (the neutral QP `.qp`, and `.read_back(x, objective)` → `PeriodSolution` with `F`, `eps`, `c_star`, `residuals` and the flows-form `objective`), `.probe()` the feasibility-only QP, `.explain_infeasible(x)` the worst hard rows, `.score(F, a_prior=None)` the objective split behind `Solver.objective_at`. `row_layout` (the QP row order: soft equalities, hard equalities, `≤` rows) and `free_rows` (the soft rows, which the solver diag reads as well) live beside it. The module imports no solver and no backend.
 - **`QPProblem` / `QPResult` / `QPBackend`** ([qp.py](../src/pysuto/qp.py)) — the neutral period QP, a backend's answer (`x`, neutral `status`, `raw_status`, `iterations`, `solve_time_s`, `objective`, optional `info` and `iter_history`) and the protocol `solve(problem, reuse, verbose)`, `name`, `settings`.
 - **`ClarabelBackend`** ([clarabel_backend.py](../src/pysuto/clarabel_backend.py)) — Clarabel behind that protocol: tolerances, reduced tolerances, `max_iter`, `direct_solve_method`, `max_threads`, factorisation reuse, cold retry, iteration history (`ITER_DTYPE`).
 - **`OptimResult`** ([solver.py](../src/pysuto/solver.py)) — per-timestep dataclass: `F_opt`, `eps_opt`, `c_star`, `residuals`, `objective`, `iterations`, `solve_time_s`, `solver_status`, `convergence`, optional `iter_history`, `backend` / `backend_status`, plus `cols_t` / `rows_t` (the global indices the year-local `F_opt` / `residuals` slices live on; `None` on runs written by the removed legacy path).
@@ -1508,7 +1509,8 @@ Copper's application is the repository's `scripts/` ([ADR
 | [agg.py](../src/pysuto/agg.py) | `AggregationMath`, `AggregationResult` | Build `Ω`, compute `f_agg`, `σ_agg`, coverage. |
 | [impute/](../src/pysuto/impute/) | `ImputationEngine`, `BaseImputer`, `PriorLedger`, `FillImputer`, `NetworkImputer`, `TimeImputer`, `ShareImputer`, `StockLeg`, `FlatPriorImputer`, `ImputationLog`, `ImputationMetadata`, `time_interp_scope`, `damp_leg_sigma`, `screen_outlier_trade_legs`, `screen_contradicted_nodes` | Ordered imputation pipeline; per-edge provenance logging. **Subpackage layout:** `engine.py`, `base.py`, `ledger.py`, `fill.py`, `network.py`, `time.py`, `share.py`, `flat_prior.py`. |
 | [constraints/](../src/pysuto/constraints/) | `ConstraintEngine`, `BaseConstraintBuilder`, `MassBalanceBuilder`, `SumConstraintBuilder`, `RatioConstraintBuilder`, `RatioBoundBuilder`, `FlowBoundsBuilder`, `ConstraintBlock`, `ConstraintRun`, `anchors`, `naming.ROW_META_COLS`, `naming.build_constraint_id` | Plugin constraint pipeline; persists to `data/proc/const/` via `ConstraintRunRegistry` (lives in [registry/](../src/pysuto/registry/)). **Subpackage layout:** `engine.py`, `base.py`, `mass_balance.py`, `sum.py`, `ratio.py`, `flow_bound.py`, `run.py`, `bounds.py`, `partition.py`, `validate.py`. |
-| [solver.py](../src/pysuto/solver.py) | `Solver`, `OptimResult` | Stage-4 orchestrator: builds the σ-weighted period QP (warm or cold prior) and hands it to an injected QP backend; imports no numerical solver. `Solver.objective_at` scores any year-local posterior under a const run's QP, split by family (#102). |
+| [period.py](../src/pysuto/period.py) | `PeriodQP`, `PeriodProblem`, `PeriodSolution`, `row_layout`, `free_rows` | One period's rows, conditioned σ, QP, feasibility probe, objective score and read-back, built once per period (#254); imports no solver. |
+| [solver.py](../src/pysuto/solver.py) | `Solver`, `OptimResult` | Stage-4 orchestrator: builds one `PeriodQP` per period (warm or cold prior) and hands its QP to an injected QP backend; imports no numerical solver. `Solver.objective_at` scores any year-local posterior under a const run's QP, split by family (#102). |
 | [qp.py](../src/pysuto/qp.py) | `QPProblem`, `QPResult`, `QPBackend` | The neutral standard-form period QP and the backend protocol (ADR 0042). |
 | [clarabel_backend.py](../src/pysuto/clarabel_backend.py) | `ClarabelBackend`, `ITER_DTYPE` | The production QP backend; the only module that imports `clarabel`. |
 | [uncprop.py](../src/pysuto/uncprop.py) | `BaseUncProp`, `KalmanUncProp`, `UncPropResult`, `UncPropTimestep` | Stage-5 posterior uncertainty: active set and a QR of the whitened system per year; persists to `data/proc/uncprop/` via `UncPropRunRegistry`. |
@@ -1558,7 +1560,7 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 | `conc` | `feed` |  |
 | `config` |  |  |
 | `constraints` | `_sigma_lift`, `acc`, `flow_node_balance`, `logging`, `lp`, `registry`, `relation` |  |
-| `diag` | `_conditioning`, `acc`, `acc_store`, `clarabel_backend`, `constraints`, `logging`, `registry`, `relation`, `solver`, `uncprop` | `tidyview` |
+| `diag` | `_conditioning`, `acc`, `acc_store`, `clarabel_backend`, `constraints`, `logging`, `period`, `registry`, `relation`, `solver`, `uncprop` | `tidyview` |
 | `feed` | `unc` |  |
 | `feedpipe` | `acc`, `acc_store`, `conc`, `input_registry`, `logging`, `lp`, `meta`, `registry`, `unc` |  |
 | `flow_node_balance` | `relation` |  |
@@ -1569,13 +1571,14 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 | `lp` |  |  |
 | `masks` | `logging` |  |
 | `meta` | `unc` |  |
+| `period` | `_conditioning`, `constraints`, `qp` |  |
 | `piot` | `psut`, `tidyview` |  |
 | `pipeline` | `_provenance`, `case`, `logging`, `registry`, `steps` |  |
 | `psut` | `acc`, `acc_store`, `input_registry`, `logging`, `registry`, `tidyview` |  |
 | `qp` |  |  |
 | `registry` | `_provenance`, `logging`, `meta` | `constraints`, `psut`, `solver`, `uncprop` |
 | `relation` | `acc`, `logging`, `unc` |  |
-| `solver` | `_conditioning`, `acc`, `acc_store`, `constraints`, `input_registry`, `logging`, `qp`, `registry` |  |
+| `solver` | `_conditioning`, `acc`, `acc_store`, `constraints`, `input_registry`, `logging`, `period`, `qp`, `registry` |  |
 | `stages` | `acc`, `acc_store`, `case`, `clarabel_backend`, `collector`, `constraints`, `diag`, `impute`, `input_registry`, `knobs`, `logging`, `psut`, `registry`, `solver`, `steps`, `uncprop` |  |
 | `steps` | `case`, `config`, `knobs`, `logging`, `registry` |  |
 | `commands` | `acc`, `acc_store`, `diag`, `input_registry`, `logging`, `registry`, `steps` |  |

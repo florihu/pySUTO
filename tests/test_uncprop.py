@@ -167,7 +167,8 @@ def _solve_and_persist(const_run, tmp_path, stage_config=None):
     persist the opt run. Returns (opt_run_id, dirs)."""
     import clarabel
     from pysuto._conditioning import condition_prior, condition_sigma_c
-    from pysuto.solver import OptimResult, row_layout
+    from pysuto.period import row_layout
+    from pysuto.solver import OptimResult
     from pysuto.registry import ConstraintRunRegistry, OptimRunRegistry
 
     const_dir   = str(tmp_path / "const")

@@ -199,7 +199,7 @@ orthogonal to `is_hard`; the (`le`, soft) cell is unrealised (`NotImplementedErr
 
 **Cone** (`zero` / `nonneg` / `free`):
 The Clarabel cone a constraint row lands in, derived inside `pysuto.clarabel_backend` from the QP's row
-groups (`pysuto.solver.row_layout` orders them from `sense` and `is_hard`; ADR 0042) and not stored in
+groups (`pysuto.period.row_layout` orders them from `sense` and `is_hard`; ADR 0042) and not stored in
 `row_meta` — `zero` (hard `eq`, and a soft `eq` too: its slack `ε` is a free variable of the QP),
 `nonneg` (hard `le`). The legacy name `free` is the soft `eq`.
 

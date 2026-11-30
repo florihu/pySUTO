@@ -65,6 +65,7 @@ from pysuto.constraints.naming import (
     SENSE_EQ, SENSE_LE, TYPE_MASSBAL, TYPE_RATIO, TYPE_SUM,
 )
 from pysuto.logging import get_logger
+from pysuto.period import free_rows
 from pysuto.registry import (
     ConstraintRunRegistry, DataFeedRegistry, ImputationRunRegistry, OptimRunRegistry,
 )
@@ -219,8 +220,7 @@ class SolverDiag:
         rm   = self._const_run.row_meta
         rows = np.flatnonzero(rm["time"].astype(str).to_numpy() == str(t))
         rm_t = rm.iloc[rows]
-        soft = ((rm_t["sense"].to_numpy() == SENSE_EQ)
-                & ~rm_t["is_hard"].to_numpy().astype(bool))
+        soft = free_rows(rm_t["sense"].to_numpy(), rm_t["is_hard"].to_numpy())
         sc = np.asarray(self._const_run.timestep_data[t]["sigma_c"], dtype=float)[rows][soft]
         cond = self._conditioning or Conditioning()
         eps = np.asarray(self._results[t].eps_opt, dtype=float)
@@ -403,7 +403,7 @@ class SolverDiag:
         sense   = rm["sense"].to_numpy() if "sense" in rm.columns else np.array([], dtype=str)
         is_hard = (rm["is_hard"].to_numpy().astype(bool) if "is_hard" in rm.columns
                    else np.zeros(len(rm), dtype=bool))
-        soft_eq = (sense == SENSE_EQ) & ~is_hard
+        soft_eq = free_rows(sense, is_hard)
 
         if "type" in rm.columns:
             fam = rm["type"].astype(str).to_numpy()
