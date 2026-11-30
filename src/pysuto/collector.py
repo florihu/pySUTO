@@ -1,10 +1,10 @@
 """
 collector.py
 ============
-FeedCollector  –  selects feeds from a DataFeedRegistry and aligns their
-                  F_root / sigma_root vectors onto the common root-edge index,
-                  then delegates to AggregationMath for inverse-variance
-                  weighted aggregation.
+FeedCollector  –  selects feeds from a FeedRegistry (``DataFeedRegistry`` in
+                  production) and aligns their F_root / sigma_root vectors
+                  onto the common root-edge index, then delegates to
+                  AggregationMath for inverse-variance weighted aggregation.
 
 Usage
 -----
@@ -37,16 +37,37 @@ it is read in the edge's own unit (kt for Mass, kt CC for Cu content).
 
 from __future__ import annotations
 
-from typing import List, Union
+from typing import Any, Dict, List, Protocol, Union
 
 import numpy as np
 
-from pysuto.registry import DataFeedRegistry
 from pysuto.agg import AggregationMath, AggregationResult
 from pysuto.logging import get_logger
 from pysuto.lp import P_DEFAULT
 
 logger = get_logger("collector")
+
+
+# =============================================================================
+# FeedRegistry
+# =============================================================================
+
+class FeedRegistry(Protocol):
+    """What ``FeedCollector`` needs of a feed registry; ``DataFeedRegistry`` satisfies it.
+
+    ``key`` is a feed run id or an input feed id (the latest run wins)."""
+
+    def resolve(self, key: str) -> Any:
+        """The run's entry (``.run_id``, ``.run_dir``); ``KeyError`` when none matches."""
+        ...
+
+    def load_result(self, key: str) -> Dict[str, np.ndarray]:
+        """The run's ``result.npz`` arrays (``F_root``, ``sigma_root``, ...)."""
+        ...
+
+    def load_sidecar(self, key: str) -> dict:
+        """The run's ``metadata.json``; ``FileNotFoundError`` when it is missing."""
+        ...
 
 
 # =============================================================================
@@ -60,11 +81,11 @@ class FeedCollector:
 
     Parameters
     ----------
-    registry   : DataFeedRegistry with pre-loaded index
+    registry   : a FeedRegistry (``DataFeedRegistry`` with its index loaded)
     acc_struct : AccountingStructure whose edge_index defines the N_r axis
     """
 
-    def __init__(self, registry: DataFeedRegistry, acc_struct, min_flow_kt: float = 0.0) -> None:
+    def __init__(self, registry: FeedRegistry, acc_struct, min_flow_kt: float = 0.0) -> None:
         self._registry    = registry
         self._acc_struct  = acc_struct
         # Resolution keys passed to registry.load_result(); each is either
@@ -102,7 +123,8 @@ class FeedCollector:
 
         Raises
         ------
-        KeyError  if no matching entry exists in the registry.
+        KeyError           if the registry resolves no run for an entry.
+        FileNotFoundError  if a resolved run has no sidecar.
         """
         lookup_keys: List[str] = []
         feed_ids_resolved: List[str] = []
@@ -116,26 +138,16 @@ class FeedCollector:
                 fid    = item
                 pinned = None
                 key    = item
-            if key not in self._registry:
-                raise KeyError(
-                    f"Feed key '{key}' not found in registry. "
-                    f"Known input feed_ids: {self._registry.input_feed_ids()}"
-                )
             entry         = self._registry.resolve(key)
             registry_path = entry.run_dir
             run_id        = entry.run_id
-            # Resolve the input-feed-id via the sidecar (since run-id
-            # no longer embeds it).
-            try:
-                sidecar    = self._registry.load_sidecar(key)
-                feed_id_lab = (sidecar.get("parents", {})
-                                      .get("inputs", {})
-                                      .get("feed", {})
-                                      .get("id")) or fid
-            except (FileNotFoundError, KeyError):
-                logger.warning("feed '%s': no readable sidecar; labelled with the "
-                               "requested key '%s'", key, fid)
-                feed_id_lab = fid
+            # The input-feed-id comes from the sidecar (the run-id does not embed
+            # it); a run without a readable sidecar raises.
+            sidecar     = self._registry.load_sidecar(key)
+            feed_id_lab = (sidecar.get("parents", {})
+                                  .get("inputs", {})
+                                  .get("feed", {})
+                                  .get("id")) or fid
             lookup_keys.append(key)
             feed_ids_resolved.append(feed_id_lab)
             triples.append({

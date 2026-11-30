@@ -9,10 +9,17 @@ keys), thresholds (``gamma``, ``cv_cap``, ``k``, ``cv``) and parameter files are
 arguments the case passes. The valuations are read as roles
 (``acc.valuation_roles.gross`` / ``.content``, ADR 0034); the ``"Flow"`` and
 ``"Process"`` node entities are the accounting structure's own vocabulary, as in the
-rest of ``pysuto.impute``. Each mutates ``agg_result.sigma_agg`` in place.
+rest of ``pysuto.impute``.
+
+The screens share one :class:`ScreenContext`, built from ``(acc, agg_result)`` once
+per hook, and write ``agg_result.sigma_agg`` only through ``ScreenContext.set_sigma``.
+A context reads ``f_agg`` and ``coverage`` at build time: the hook that runs after
+imputation builds its own.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -22,7 +29,45 @@ from pysuto.relation.param_relation import (conc_for, conc_nominal_lookup, conc_
                                             expand_edge_index)
 
 
-def damp_leg_sigma(acc, agg_result, gamma, cv_cap, logger, a_ref_override=None):
+@dataclass
+class ScreenContext:
+    """What the σ screens read of an aggregation result, computed once.
+
+    ``ei`` is the expanded edge index (one row per edge, 850k on copper), ``eid`` its
+    ``edge_id`` column, ``cov`` the coverage mask and ``f`` the prior ``f_agg`` with NaN
+    read as 0. ``set_sigma`` is the only write to ``agg_result.sigma_agg``.
+    """
+
+    acc: object
+    agg_result: object
+    ei: pd.DataFrame
+    eid: np.ndarray
+    cov: np.ndarray
+    f: np.ndarray
+
+    @classmethod
+    def build(cls, acc, agg_result) -> "ScreenContext":
+        ei = expand_edge_index(acc.edge_index, acc.node_index)
+        return cls(acc=acc, agg_result=agg_result, ei=ei,
+                   eid=ei["edge_id"].to_numpy(),
+                   cov=np.asarray(agg_result.coverage, dtype=bool),
+                   f=np.nan_to_num(np.asarray(agg_result.f_agg, dtype=float)))
+
+    def bilateral_gross(self) -> np.ndarray:
+        """Per ``ei`` row: a covered Flow-origin cross-region leg of the gross
+        valuation (a final-demand product's bilateral legs are Flow→SB)."""
+        ei = self.ei
+        return (self.cov[self.eid]
+                & ei["entity_from"].eq("Flow").to_numpy()
+                & (ei["region_from"] != ei["region_to"]).to_numpy()
+                & ei["valuation"].eq(self.acc.valuation_roles.gross).to_numpy())
+
+    def set_sigma(self, ids: np.ndarray, sigma) -> None:
+        """Set ``agg_result.sigma_agg[ids]``: the screens' only σ write."""
+        self.agg_result.sigma_agg[ids] = sigma
+
+
+def damp_leg_sigma(sc, gamma, cv_cap, logger, a_ref_override=None):
     """Size-damp σ on covered bilateral Flow-origin Mass legs (ADR 0017).
 
     σ_e = cv_e · a_ref(sector)^(1−γ) · a_e^γ with a_ref = the sector's median
@@ -32,18 +77,12 @@ def damp_leg_sigma(acc, agg_result, gamma, cv_cap, logger, a_ref_override=None):
     if gamma is None or gamma >= 1.0:
         logger.info("B  leg-σ damping disabled (gamma=%s)", gamma)
         return
-    ei = expand_edge_index(acc.edge_index, acc.node_index)
-    cov = np.asarray(agg_result.coverage, dtype=bool)
-    eid = ei["edge_id"].to_numpy()
-    f = np.asarray(agg_result.f_agg, dtype=float)
+    sigma_agg = sc.agg_result.sigma_agg
+    f = sc.f
     # entity_from Flow, any destination — a final-demand product's bilateral
     # legs are Flow→SB, matching the outlier screen's population.
-    bilat = (cov[eid]
-             & ei["entity_from"].eq("Flow").to_numpy()
-             & (ei["region_from"] != ei["region_to"]).to_numpy()
-             & ei["valuation"].eq(acc.valuation_roles.gross).to_numpy()
-             & (np.abs(np.nan_to_num(f[eid])) > 0))
-    legs = ei[bilat]
+    bilat = sc.bilateral_gross() & (np.abs(f[sc.eid]) > 0)
+    legs = sc.ei[bilat]
     n_damped = 0
     for sector, grp in legs.groupby("sector_from"):
         ids = grp["edge_id"].to_numpy()
@@ -58,10 +97,10 @@ def damp_leg_sigma(acc, agg_result, gamma, cv_cap, logger, a_ref_override=None):
                         "(this run would use %.4g)", sector, a_ref, a_ref_run)
         if a_ref <= 0:
             continue
-        cv0 = agg_result.sigma_agg[ids] / a
+        cv0 = sigma_agg[ids] / a
         sigma = cv0 * a_ref ** (1.0 - gamma) * a ** gamma
         sigma = np.minimum(sigma, cv_cap * a)          # σ-cap on tiny legs
-        agg_result.sigma_agg[ids] = sigma
+        sc.set_sigma(ids, sigma)
         n_damped += len(ids)
         logger.info(
             "B  leg-σ damping %-12s a_ref=%.1f kt  n=%d  cv %0.3f–%0.3f "
@@ -72,7 +111,7 @@ def damp_leg_sigma(acc, agg_result, gamma, cv_cap, logger, a_ref_override=None):
                 gamma, cv_cap, n_damped)
 
 
-def screen_outlier_trade_legs(acc, agg_result, conc_csv: str, logger,
+def screen_outlier_trade_legs(sc, conc_csv: str, logger,
                                grade_csv: str | None = None, *, k: float, cv: float):
     """σ-inflate implausible bilateral Mass legs (``k`` and ``cv`` are
     the case's outlier-leg knobs).
@@ -88,21 +127,14 @@ def screen_outlier_trade_legs(acc, agg_result, conc_csv: str, logger,
     of that group gets sigma_agg = cv·|f_agg|. Returns the report
     DataFrame (flagged groups only; empty frame if none).
     """
-    ei = expand_edge_index(acc.edge_index, acc.node_index)
-    cov = np.asarray(agg_result.coverage, dtype=bool)
-    f = np.nan_to_num(np.asarray(agg_result.f_agg, dtype=float))
+    acc, ei, eid, f = sc.acc, sc.ei, sc.eid, sc.f
 
     conc_lookup = conc_nominal_lookup(*[c for c in (conc_csv, grade_csv) if c],
                                       gross=acc.valuation_roles.gross)
     sectors = conc_sectors(conc_lookup)
 
-    eid = ei["edge_id"].to_numpy()
-    bilat = (cov[eid]
-             & ei["entity_from"].eq("Flow").to_numpy()
-             & (ei["region_from"] != ei["region_to"]).to_numpy()
-             & ei["valuation"].eq(acc.valuation_roles.gross).to_numpy()
-             & ei["sector_from"].isin(sectors).to_numpy())
-    prodm = (cov[eid]
+    bilat = sc.bilateral_gross() & ei["sector_from"].isin(sectors).to_numpy()
+    prodm = (sc.cov[eid]
              & ei["entity_from"].eq("Process").to_numpy()
              & ei["entity_to"].eq("Flow").to_numpy()
              & ei["valuation"].eq(acc.valuation_roles.content).to_numpy())
@@ -133,9 +165,9 @@ def screen_outlier_trade_legs(acc, agg_result, conc_csv: str, logger,
             & ei["sector_from"].eq(g["sector_from"]).to_numpy() \
             & ei["region_from"].eq(g["region_from"]).to_numpy() \
             & ei["time"].eq(g["time"]).to_numpy()
-        ids = ei["edge_id"].to_numpy()[m]
+        ids = eid[m]
         ids = ids[np.abs(f[ids]) > 0]      # a genuine 0 keeps its σ (no 0-pin)
-        agg_result.sigma_agg[ids] = cv * np.abs(agg_result.f_agg[ids])
+        sc.set_sigma(ids, cv * np.abs(f[ids]))
         n_edges += len(ids)
 
     if len(flagged):
@@ -152,7 +184,7 @@ def screen_outlier_trade_legs(acc, agg_result, conc_csv: str, logger,
     return flagged
 
 
-def screen_contradicted_nodes(acc, agg_result, logger, *, sectors: tuple, cv):
+def screen_contradicted_nodes(sc, logger, *, sectors: tuple, cv):
     """σ-inflate the outflow edges of contradicted Flow nodes (ADR 0019) of
     ``sectors`` to ``cv``·|f| (``cv=None`` detects only). The closure threshold is
     ``flow_node_balance.K_CLOSE``, shared with Stage 3's anchors so both apply one rule.
@@ -166,25 +198,22 @@ def screen_contradicted_nodes(acc, agg_result, logger, *, sectors: tuple, cv):
     contradicted.
     """
     keys, report = contradicted_flow_nodes(
-        acc, agg_result, sectors=sectors)
+        sc.acc, sc.agg_result, sectors=sectors)
     if not keys:
         logger.info("B  contradicted-node screen: every %s node's outflow "
                     "prior honours its inflow — nothing inflated",
                     "/".join(sectors))
         return report
 
-    ei = expand_edge_index(acc.edge_index, acc.node_index)
-    cov = np.asarray(agg_result.coverage, dtype=bool)
-    f = np.nan_to_num(np.asarray(agg_result.f_agg, dtype=float))
-    eid = ei["edge_id"].to_numpy()
-    outflow = cov[eid] & ei["entity_from"].eq("Flow").to_numpy()
+    ei, eid, f = sc.ei, sc.eid, sc.f
+    outflow = sc.cov[eid] & ei["entity_from"].eq("Flow").to_numpy()
     node_key = list(zip(ei["sector_from"], ei["region_from"], ei["time"]))
     hit = outflow & np.array([k in keys for k in node_key])
 
     ids = eid[hit]
     ids = ids[np.abs(f[ids]) > 0]          # a genuine 0 keeps its σ (no 0-pin)
     if cv is not None:
-        agg_result.sigma_agg[ids] = cv * np.abs(agg_result.f_agg[ids])
+        sc.set_sigma(ids, cv * np.abs(f[ids]))
     logger.warning(
         "B  contradicted-node screen: %d %s node-years whose outflow prior is "
         "< %.2f× their inflow prior (%d outflow edges) — σ action: %s\n%s",

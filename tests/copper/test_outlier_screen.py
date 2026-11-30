@@ -8,8 +8,9 @@ from pysuto.acc import ValuationRoles
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
 from copper import CASE
 from pysuto.impute import (
-    damp_leg_sigma as _damp_leg_sigma,
-    screen_contradicted_nodes,
+    ScreenContext,
+    damp_leg_sigma,
+    screen_contradicted_nodes as _contradicted,
     screen_outlier_trade_legs as _screen,
 )
 
@@ -18,8 +19,16 @@ OUTLIER_LEG_K  = CASE.imp.OUTLIER_LEG_K
 OUTLIER_LEG_CV = CASE.imp.OUTLIER_LEG_CV
 
 
+def _damp_leg_sigma(acc, agg, **kw):
+    return damp_leg_sigma(ScreenContext.build(acc, agg), **kw)
+
+
+def screen_contradicted_nodes(acc, agg, logger, **kw):
+    return _contradicted(ScreenContext.build(acc, agg), logger, **kw)
+
+
 def _screen_outlier_trade_legs(acc, agg, conc_csv, logger, grade_csv=None):
-    return _screen(acc, agg, conc_csv, logger, grade_csv, k=OUTLIER_LEG_K,
+    return _screen(ScreenContext.build(acc, agg), conc_csv, logger, grade_csv, k=OUTLIER_LEG_K,
                    cv=OUTLIER_LEG_CV)
 
 # nodes: (sector, entity, region)

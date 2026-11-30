@@ -28,7 +28,7 @@ from pysuto.collector import FeedCollector                        # noqa: E402
 from pysuto.conc import ConcordanceTable, WeightMatrix            # noqa: E402
 from pysuto.feedpipe import WeightsContext                        # noqa: E402
 from pysuto.unc import PropagationResult                          # noqa: E402
-from test_collector import _MockAccStruct, _MockRegistry          # noqa: E402
+from test_collector import _MockAccStruct, _DirRegistry          # noqa: E402
 from test_conc import maps, mock_acc_struct, raw_use_only         # noqa: E402,F401
 
 # The Supply_Use vocabulary of the raw rows: each value mapped to the endpoint it
@@ -101,7 +101,7 @@ def _collected(raw_use_only, mock_acc_struct, maps, usage, w_domestic, w_import,
     production_zero[list(output_zero)] = True
     n = stamp_observed_zeros(ct, F_src, result, np.full(len(F_root), not producer),
                              production_zero)
-    registry = _MockRegistry({"icsg": {"F_root": result.F_root, "sigma_root": result.sigma_root,
+    registry = _DirRegistry({"icsg": {"F_root": result.F_root, "sigma_root": result.sigma_root,
                                        "observed_zero": result.observed_zero}})
     coll = FeedCollector(registry, _MockAccStruct(len(F_root)), min_flow_kt=0.01)
     F, Sigma = coll.select(["icsg"])._load_arrays()
