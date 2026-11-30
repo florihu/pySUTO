@@ -1,9 +1,10 @@
 """test_pipeline.py — pysuto.pipeline: Pipeline and Chain (#103), Axis and Sweep (#105).
 
 The child process of a step is replaced by one fake, monkeypatched over
-``Pipeline._launch``, that takes the same step spec (case reference, upstream run id(s),
-label, directories, ``KNOB=repr`` knobs) and writes a sidecar into a fake ``data/proc``;
-the case is a stub, so no real stage runs. Setting ``FAKE_FAIL=<stage>`` makes that stage
+``Pipeline._launch``, that parses the step's command line with the real parser of
+``python -m pysuto`` (case reference, upstream run id(s), label, directories,
+``KNOB=repr`` knobs) and writes a sidecar into a fake ``data/proc``; the case is a stub,
+so no real stage runs. Setting ``FAKE_FAIL=<stage>`` makes that stage
 raise ``StepFailed``; ``FAKE_FAIL_SET=<pair>`` does the same for any stage given that
 knob (``KNOB=repr(value)``). Like a real child, the fake one writes its run under
 ``imp_dir`` / ``const_dir`` when given, and fails when its upstream run is not in the
@@ -39,7 +40,34 @@ def resolve(reference):
     return StubCase()
 
 
-def _fake_launch(self, step, spec):
+@dataclasses.dataclass
+class FakeSpec:
+    """What the fake child reads from its command line."""
+    step: str
+    case: str
+    label: str
+    upstream: object
+    data_dir: str
+    config: object
+    dirs: dict
+    knobs: list
+    log_path: str
+
+
+def _fake_spec(argv, log_path) -> FakeSpec:
+    from pysuto.__main__ import _parser
+    args = _parser().parse_args(argv)
+    dirs = {f"{s}_dir": getattr(args, f"{s}_dir") for s in ("imp", "const")
+            if getattr(args, f"{s}_dir", None) is not None}
+    return FakeSpec(step=args.command, case=args.case, label=args.label,
+                    upstream=getattr(args, "upstream", None), data_dir=args.data_dir,
+                    config=getattr(args, "config", None), dirs=dirs,
+                    knobs=list(getattr(args, "knob_overrides", [])), log_path=log_path)
+
+
+def _fake_launch(self, argv, log_path):
+    spec = _fake_spec(argv, log_path)
+    step = spec.step
     stage = step
     sets = spec.knobs
     print(f"{stage} starting", flush=True)
@@ -213,8 +241,7 @@ class TestLaunch:
         monkeypatch.setattr(pl, "resolve_case", resolve)
 
         def run(cmd, **kw):
-            with open(cmd[-1]) as f:
-                write(json.load(f)["run_id_file"])
+            write(cmd[-1].split("=", 1)[1])        # --run-id-file=<path>
             return sp.CompletedProcess(cmd, 0)
 
         monkeypatch.setattr(pl.subprocess, "run", run)
@@ -710,8 +737,7 @@ class TestPipelineHoldsTheStageLock:
 
         def run(cmd, **kw):
             seen["env"] = kw["env"]
-            with open(cmd[-1]) as f:
-                open(json.load(f)["run_id_file"], "w").write("opt_x\n")
+            open(cmd[-1].split("=", 1)[1], "w").write("opt_x\n")
             return subprocess.CompletedProcess(cmd, 0)
 
         monkeypatch.setattr(pl.subprocess, "run", run)

@@ -280,7 +280,8 @@ def embodied_ratio_fn(opt: str, edges: pd.DataFrame, cols_t: np.ndarray, period:
     def f(delta: np.ndarray) -> float:
         t = tbl.copy()
         t["val"] = base + delta[pos]
-        p = PSUT(t, psut.nodes, valuations=["CC"], primary="CC", acc_id=psut.acc_id)
+        p = PSUT(t, psut.nodes, valuations=["CC"], primary="CC",
+                 provenance=psut.provenance)
         M, _ = RF.embodied(p, period)
         china = float(M.loc[["Chile", "Peru"], "China"].sum())
         return china / float((a_t + delta)[dpos].sum())

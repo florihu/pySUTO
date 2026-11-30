@@ -44,7 +44,7 @@ from ._plot import _C
 _log = get_logger("pysuto.diag.psut")
 
 if TYPE_CHECKING:                                  # no data-layer import at runtime
-    from pysuto.psut import _TidyView
+    from pysuto.tidyview import TidyView
 
 
 @dataclass(frozen=True)
@@ -87,7 +87,7 @@ def _rgba(hex_color: str, alpha: float) -> str:
     return "rgba({},{},{},{})".format(*_rgb(hex_color), alpha)
 
 
-def _unit(view: "_TidyView", spec: SankeySpec, valuation: str) -> str:
+def _unit(view: "TidyView", spec: SankeySpec, valuation: str) -> str:
     return spec.unit if spec.unit is not None else view.unit_of(valuation)
 
 
@@ -127,7 +127,7 @@ def _node_kind(entity: str, block: str) -> str:
     return _SB_KIND[block]
 
 
-def sankey_tables(view: "_TidyView", spec: Optional[SankeySpec] = None, *,
+def sankey_tables(view: "TidyView", spec: Optional[SankeySpec] = None, *,
                   with_dropped: bool = False) -> tuple:
     """The nodes and links behind :func:`sankey_figure`, as two DataFrames,
     for a PSUT or a PIOT.
@@ -254,20 +254,20 @@ def _positions(nodes: pd.DataFrame, links: pd.DataFrame):
     return x, np.clip(y, 0.02, 0.98)
 
 
-def _default_title(view: "_TidyView", period: str, valuation: str, unit: str,
+def _default_title(view: "TidyView", period: str, valuation: str, unit: str,
                    classes=None) -> str:
-    where = ", ".join(str(step["region"]) for step in getattr(view, "aggregation", [])
+    where = ", ".join(str(step["region"]) for step in view.aggregation
                       if isinstance(step.get("region"), str))
-    head = " · ".join(x for x in (getattr(view, "acc_id", "") or type(view).__name__,
+    head = " · ".join(x for x in (view.acc_id or type(view).__name__,
                                   where, period, f"{valuation} [{unit}]") if x)
-    run  = getattr(view, "opt_run_id", None) or "in-memory"
+    run  = view.opt_run_id or "in-memory"
     key  = " · ".join(
         '<span style="color:rgb({},{},{})">{}</span>'.format(*_rgb(_LINK_RGB[c]), c)
         for c in LINK_COLOR if classes is None or c in classes)
-    return f"{head} — {getattr(view, '_figure_name', 'Sankey')}<br><sup>{run} · links: {key}</sup>"
+    return f"{head} — {view.figure_name}<br><sup>{run} · links: {key}</sup>"
 
 
-def sankey_figure(view: "_TidyView", spec: Optional[SankeySpec] = None):
+def sankey_figure(view: "TidyView", spec: Optional[SankeySpec] = None):
     """Plotly figure of the Sankey described by ``spec`` — the supply-use
     Sankey of a PSUT or the process-network Sankey of a PIOT.
 

@@ -33,7 +33,7 @@ import logging
 import os
 import sys
 from dataclasses import dataclass, field, fields, replace
-from typing import TYPE_CHECKING, Callable, Iterable, Mapping, Optional
+from typing import TYPE_CHECKING, Callable, ClassVar, Iterable, Mapping, Optional
 
 from pysuto._provenance import sha256_file
 from pysuto.impute import FillImputer
@@ -48,11 +48,55 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Section:
-    """One stage's part of a case: knobs are its UPPER_CASE fields."""
+    """One stage's part of a case: knobs are its UPPER_CASE fields.
+
+    The stage's sidecar records the knobs through :meth:`recorded`: every knob under its
+    lower-case name, except those ``RECORDS`` renames (``{KNOB: key}``; a dotted key
+    nests, ``"time.window"``). A new knob is therefore recorded without a line of its
+    own, and none can stay unrecorded."""
+
+    RECORDS: ClassVar[Mapping[str, str]] = {}
 
     def knobs(self) -> dict:
         """``{KNOB: value}`` for every UPPER_CASE field, in declaration order."""
         return {f.name: getattr(self, f.name) for f in fields(self) if f.name.isupper()}
+
+    def recorded(self) -> dict:
+        """The knobs the stage's sidecar records in ``stage_config``: ``{key: value}``
+        with a tuple as a list and a dotted key as a nested dict. ``RECORDS`` merges over
+        the class and its bases; a name in it that is no knob field raises ``ValueError``."""
+        records: dict = {}
+        for cls in reversed(type(self).__mro__):
+            records.update(cls.__dict__.get("RECORDS", {}))
+        knobs = self.knobs()
+        bad = [k for k in records if k not in knobs]
+        if bad:
+            raise ValueError(f"{type(self).__name__}.RECORDS names {bad}, which are not "
+                             f"knobs; its knobs are {', '.join(knobs)}")
+        out: dict = {}
+        taken: dict = {}
+        for name, value in knobs.items():
+            key = records.get(name, name.lower())
+            if key in taken:
+                raise ValueError(f"{type(self).__name__}: the knobs {taken[key]} and "
+                                 f"{name} both record as {key!r}")
+            taken[key] = name
+            node = out
+            *path, leaf = key.split(".")
+            for part in path:
+                node = node.setdefault(part, {})
+            node[leaf] = list(value) if isinstance(value, tuple) else value
+        return out
+
+    def stage_config(self, ctx) -> dict:
+        """What the stage's sidecar records of this section: :meth:`recorded` overlaid
+        by the section's ``extra_config(ctx)`` hook (``None`` is no hook), which wins on a
+        shared key."""
+        out = self.recorded()
+        hook = getattr(self, "extra_config", None)
+        if hook is not None:
+            out.update(hook(ctx))
+        return out
 
     def with_knobs(self, overrides: Mapping[str, object]) -> "Section":
         """This section with ``overrides`` replacing its knob fields. A name that is
@@ -136,7 +180,7 @@ class CascadeStep:
 
 @dataclass(frozen=True)
 class ImpSection(Section):
-    """The Stage 2 section (``collect_aggregate_impute.py``).
+    """The Stage 2 section (``python -m pysuto imp``).
 
     ``cascade`` declares the fixpoint group as data: its entries (:class:`FillEntry`,
     :class:`CascadeStep`) in declaration order; the knob ``CASCADE_ORDER`` (empty:
@@ -145,13 +189,15 @@ class ImpSection(Section):
     returns the terminal imputers, run once after the cascade in the order listed (time,
     share, flat prior; ADR 0011). ``pre_impute(ctx)`` runs after aggregation and before
     the cascade is built, ``post_impute(ctx)`` after the imputation; each may change
-    ``ctx.agg_result`` in place. ``None`` is no hook. ``stage_config(ctx)`` returns the
-    dict of the case's knob values that the imp sidecar records beside the generic keys.
+    ``ctx.agg_result`` in place. ``None`` is no hook. The imp sidecar records the knobs
+    (:meth:`Section.recorded`) beside the generic keys; ``extra_config(ctx)`` returns what
+    they do not hold (a value that is no knob, a knob recorded conditionally) and wins
+    on a shared key.
     ``diag_year`` is the year the Stage 2 diagnostics focus on (``None``: the first year
     of the acc's time range). The knob ``P_PROP`` (the Lp exponent of the aggregation) is
-    read by the stage body, and ``Q_REG`` and ``ALPHA_MIN_REG`` by a parametric fill, so
-    every case's section declares them. ``MIN_FLOW_KT`` is the coverage threshold of the
-    feed collector (kt): a feed leg below it is not aggregated (the case documents
+    read by the stage body, and ``Q_REG`` and ``ALPHA_MIN_REG`` by a parametric fill; the
+    section declares them, recorded as ``p``, ``q`` and ``alpha_min``. ``MIN_FLOW_KT``
+    is the coverage threshold of the feed collector (kt): a feed leg below it is not aggregated (the case documents
     its coupling to the feed weights); the imp sidecar records it with the case's other
     knobs (#279).
     """
@@ -159,11 +205,16 @@ class ImpSection(Section):
     terminal:     Callable
     pre_impute:   Optional[Callable] = None
     post_impute:  Optional[Callable] = None
-    stage_config: Optional[Callable] = None
+    extra_config: Optional[Callable] = None
     diag_year:    Optional[str] = None
     CASCADE_ORDER:    tuple = ()
     CASCADE_MAX_ITER: int   = 10
     MIN_FLOW_KT:      float = 0.01
+    P_PROP:           float = 1.3
+    Q_REG:            float = 3.0
+    ALPHA_MIN_REG:    float = 0.05
+    RECORDS: ClassVar[Mapping[str, str]] = {"P_PROP": "p", "Q_REG": "q",
+                                            "ALPHA_MIN_REG": "alpha_min"}
 
     def ordered(self) -> list:
         """The cascade entries in ``CASCADE_ORDER``, which must be a permutation of
@@ -199,15 +250,16 @@ class ImpSection(Section):
 
 @dataclass(frozen=True)
 class ConstSection(Section):
-    """The Stage 3 section (``constraints.py``).
+    """The Stage 3 section (``python -m pysuto const``).
 
     ``builders(ctx)`` returns the constraint builders in registration order.
     ``nodata_anchor_exempt(ctx)`` returns ``(mask, n)``: the per-edge exemption
     from the no-data σ anchor that ``ConstraintEngine`` takes (``None`` keeps its
     sector rule) and the number of region-years it spares, recorded in the
-    sidecar; ``None`` is ``(None, 0)``. ``stage_config(ctx)`` returns the dict of the
-    case's knob values that the const sidecar records beside the generic keys
-    (``ctx.n_anchor_exempt`` is that count). ``diag_year`` is the year of the Stage 3
+    sidecar; ``None`` is ``(None, 0)``. The const sidecar records the knobs
+    (:meth:`Section.recorded`) beside the generic keys; ``extra_config(ctx)`` returns
+    what they do not hold (``ctx.n_anchor_exempt`` is the exempt count) and wins on a
+    shared key. ``diag_year`` is the year of the Stage 3
     diagnostics (``None``: the first timestep). The knobs the stage body hands to
     ``ConstraintEngine`` are ``P_PROP``, ``SIGMA_A_CV_MIN``, ``SIGMA_A_ABS_FLOOR``,
     ``SIGMA_C_CV_MIN``, ``SIGMA_C_ABS_FLOOR``, ``PRIOR_BOX_K``, ``NODATA_ANCHOR_CV``,
@@ -216,8 +268,10 @@ class ConstSection(Section):
     """
     builders:             Callable
     nodata_anchor_exempt: Optional[Callable] = None
-    stage_config:         Optional[Callable] = None
+    extra_config:         Optional[Callable] = None
     diag_year:            Optional[str] = None
+    P_PROP:               float = 1.3
+    RECORDS: ClassVar[Mapping[str, str]] = {"P_PROP": "p"}
 
 
 @dataclass(frozen=True)

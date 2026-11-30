@@ -39,12 +39,14 @@ def world(psut):
 def _hand_psut(rows, nodes):
     """A PSUT straight from rows — no accounting structure needed."""
     from pysuto.psut import PSUT
+    from pysuto.tidyview import Provenance
     table = pd.DataFrame(rows, columns=["period", "valuation", "block", "edge_id",
                                         "from_region", "from_sector", "from_entity",
                                         "to_region", "to_sector", "to_entity", "val"])
     nodes = pd.DataFrame(nodes, columns=["sector", "entity", "region", "entity_sub"])
     nodes["role"] = nodes["entity_sub"].map(ROLE_OF_SUB)
-    return PSUT(table, nodes, valuations=["CC"], primary="CC", acc_id="hand")
+    return PSUT(table, nodes, valuations=["CC"], primary="CC",
+                provenance=Provenance(acc_id="hand"))
 
 
 # ---------------------------------------------------------------------------
@@ -78,6 +80,8 @@ def test_single_producer_gives_identity_edges(world):
     assert (t.loc[t["block"] == "Y", "to_entity"] == "SB").all()
     assert (piot.construct, piot.level, piot.primary) == ("market_share", "Z", "CC")
     assert piot.aggregation == world.aggregation and piot.acc_id == "toy"
+    assert piot.provenance is world.provenance          # one value, shared by reference
+    assert piot.acc_ref == world.acc_ref
     assert "PIOT(construct='market_share', level='Z'" in repr(piot)
 
 

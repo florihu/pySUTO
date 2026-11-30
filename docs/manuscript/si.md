@@ -343,7 +343,7 @@ On the reference chain the stage runs on every year (`uncprop_20261124_144415_13
 
 ## S7 Stage 6 — Supply–use and input–output views
 
-Implemented in `pysuto/psut.py` and `pysuto/piot.py`; driver `scripts/psut.py`.
+Implemented in `pysuto/psut.py` and `pysuto/piot.py`; driver `python -m pysuto psut`.
 
 The reconciled flows $a^*$ of every period and valuation are placed on the global edge index and written as one tidy table, one row per directed edge, classified into a block by the entity classes of its two nodes (Table [S7](#tab-si-blocks)); an edge outside the taxonomy raises. The block matrices are pivot views labelled from the node index and identical in shape across periods. Aggregation over regions or sectors is a pushforward of the table: one concordance map per dimension applied to both facets, then a sum over every key column; period, valuation and block never merge, and a border crossing is stamped before relabelling so the traded share survives a collapse to one world region.
 

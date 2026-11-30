@@ -1,18 +1,15 @@
-"""test_driver_data_dir.py — the Stage 2–5 drivers run on a data tree outside the
-checkout (#58), and check the built acc they load against their acc ref (#53).
+"""test_step_data_dir.py — the Stage 2–5 steps run on a data tree outside the checkout
+(#58), and check the built acc they load against their acc ref (#53).
 
 A *case* here is a toy data tree in ``tmp_path/case/data`` (an acc input registry, the
 structure built from it, a constraint run on it) and a config naming its acc. Every
-driver runs from an empty working directory, which must hold no ``data/`` afterwards:
+step runs from an empty working directory, which must hold no ``data/`` afterwards:
 the registries create their directory when opened, so a path left relative to the
 working directory would show up there.
 """
 from __future__ import annotations
 
-import importlib.util
 import os
-import subprocess
-import sys
 from pathlib import Path
 
 import matplotlib
@@ -22,27 +19,21 @@ matplotlib.use("Agg")  # headless backend before any pyplot import
 import numpy as np
 import pytest
 
-from pysuto.registry import stage_lock
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
+from copper_case import copper
+from pysuto.steps import find_step
 
-REPO = Path(__file__).resolve().parents[2]
-STAGE_DRIVERS = ["collect_aggregate_impute.py", "constraints.py", "run_solver.py",
-                 "uncertainty_propagation.py"]
+CASE = copper.CASE
 
 
 @pytest.fixture
-def driver(monkeypatch):
-    """Load a driver script by path as a module, ``scripts/`` on the path for the test."""
-    monkeypatch.syspath_prepend(str(REPO / "scripts"))
-
-    def load(script: str):
-        spec = importlib.util.spec_from_file_location(f"_data_dir_{script[:-3]}",
-                                                      REPO / "scripts" / script)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod
-
-    return load
+def run(monkeypatch):
+    """``python -m pysuto <step> ...`` in this process, without its run-log file; the
+    copper case it runs is the file ``scripts/copper.py``."""
+    from pysuto import steps
+    from pysuto.__main__ import main
+    monkeypatch.setattr(steps, "start_run_log", lambda *a: None)
+    return lambda *argv: main(list(argv))
 
 
 def _edit_acc_input(case: dict, regions: list) -> dict:
@@ -120,88 +111,56 @@ def case(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Import, lock, paths
+# Paths
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("script", STAGE_DRIVERS)
-def test_importing_a_driver_reads_no_config_and_touches_no_data(script, tmp_path,
-                                                                monkeypatch, driver):
-    """The working directory has no config/config.yaml: an import-time load_config
-    would raise FileNotFoundError."""
-    monkeypatch.chdir(tmp_path)
-    driver(script)
-    assert not (tmp_path / "data").exists()
-
-
-@pytest.mark.parametrize("script,args", [
-    ("collect_aggregate_impute.py", ["--feed-id", "feed_x"]),
-    ("constraints.py",              ["--imp-run-id", "imp_x", "lbl"]),
-    ("run_solver.py",               ["--const-run-id", "const_x"]),
-    ("uncertainty_propagation.py",  ["opt_x"]),
-])
-def test_a_driver_takes_the_stage_lock_of_its_data_dir(script, args, tmp_path):
-    data, cwd = tmp_path / "case" / "data", tmp_path / "cwd"
-    cwd.mkdir()
-    env = dict(os.environ, PYTHONPATH=str(REPO / "src"))
-    with stage_lock("held_by_test", root=str(data / "proc")):
-        r = subprocess.run([sys.executable, str(REPO / "scripts" / script), *args,
-                            "--data-dir", str(data)],
-                           cwd=cwd, env=env, capture_output=True, text=True, timeout=120)
-    assert r.returncode != 0
-    assert "LockHeld" in r.stderr and "held_by_test" in r.stderr, r.stderr[-800:]
-    assert not (cwd / "data").exists()
-
-
-def test_stages_4_and_5_read_and_write_only_the_given_data_dir(case, driver):
+def test_stages_4_and_5_read_and_write_only_the_given_data_dir(case):
     """The cold chain of the case: an opt run, then its uncprop run, both under the
     case's proc/; the opt sidecar of a cold run records no inputs (unchanged)."""
     from pysuto.registry import OptimRunRegistry, UncPropRunRegistry
     proc = case["data"] / "proc"
-    opt_id = driver("run_solver.py").main(case["const_run_id"], "case", "cold",
-                                          data_dir=str(case["data"]))
+    opt_id = find_step("opt").run(CASE, case["const_run_id"], "case", None,
+                             data_dir=str(case["data"]), prior_mode="cold")
     sidecar = OptimRunRegistry(str(proc / "opt")).load_sidecar(opt_id)
     assert sidecar["parents"] == {"inputs": {},
                                   "upstream": {"const_run_id": case["const_run_id"]}}
     assert (proc / "opt" / opt_id / "diag").is_dir()
 
-    driver("uncertainty_propagation.py").main(opt_id, "case", data_dir=str(case["data"]))
+    find_step("uncprop").run(CASE, opt_id, "case", data_dir=str(case["data"]))
     unc = UncPropRunRegistry(str(proc / "uncprop"))
     assert len(unc.run_ids()) == 1
     assert (proc / "uncprop" / unc.run_ids()[0] / "diag").is_dir()
 
 
-def test_a_warm_stage_4_records_the_acc_it_loaded_from_the_data_dir(case, monkeypatch,
-                                                                    driver):
+def test_a_warm_stage_4_records_the_acc_it_loaded_from_the_data_dir(case, monkeypatch):
     """#53 item 5: the warm prior's acc comes from <data-dir>/proc/acc, is checked
     against the const run's acc ref, and that ref lands in the opt sidecar."""
     from pysuto.registry import OptimRunRegistry
-    rs = driver("run_solver.py")
     monkeypatch.setattr("pysuto.stages.N_WORKERS", 1)                 # warm is a chain
-    opt_id = rs.main(case["const_run_id"], "case", "warm", data_dir=str(case["data"]))
+    opt_id = find_step("opt").run(CASE, case["const_run_id"], "case", None,
+                             data_dir=str(case["data"]), prior_mode="warm")
     sidecar = OptimRunRegistry(str(case["data"] / "proc" / "opt")).load_sidecar(opt_id)
     assert sidecar["parents"]["inputs"] == {"acc": case["entry"]}
     assert sidecar["stage_config"]["prior_mode"] == "warm"
 
 
-def test_a_warm_stage_4_refuses_an_acc_built_from_another_version(case, monkeypatch,
-                                                                   driver):
+def test_a_warm_stage_4_refuses_an_acc_built_from_another_version(case, monkeypatch):
     from pysuto.acc_store import write_build_record
     write_build_record(case["acc_dir"], {**case["entry"], "version": 1})
-    rs = driver("run_solver.py")
     monkeypatch.setattr("pysuto.stages.N_WORKERS", 1)
     with pytest.raises(ValueError, match=r"toy v1.*toy v2"):
-        rs.main(case["const_run_id"], "case", "warm", data_dir=str(case["data"]))
+        find_step("opt").run(CASE, case["const_run_id"], "case", None,
+                        data_dir=str(case["data"]), prior_mode="warm")
 
 
-def test_a_cold_stage_4_checks_the_acc_its_diagnostics_load_before_solving(case,
-                                                                           driver):
+def test_a_cold_stage_4_checks_the_acc_its_diagnostics_load_before_solving(case):
     """#53: the cold solve reads no acc, but the diagnostics do; the build record is
     checked before the solve, so a refused run persists nothing."""
     from pysuto.acc_store import write_build_record
     write_build_record(case["acc_dir"], {**case["entry"], "version": 1})
     with pytest.raises(ValueError, match=r"toy v1.*toy v2"):
-        driver("run_solver.py").main(case["const_run_id"], "case", "cold",
-                                     data_dir=str(case["data"]))
+        find_step("opt").run(CASE, case["const_run_id"], "case", None,
+                        data_dir=str(case["data"]), prior_mode="cold")
     assert not (case["data"] / "proc" / "opt").exists()
 
 
@@ -209,7 +168,7 @@ def test_a_cold_stage_4_checks_the_acc_its_diagnostics_load_before_solving(case,
 # Stages 2 and 3 check the built acc against their own acc input entry (#53)
 # ---------------------------------------------------------------------------
 
-def test_stage_3_refuses_an_acc_built_from_an_older_input_version(case, driver,
+def test_stage_3_refuses_an_acc_built_from_an_older_input_version(case, run,
                                                                   monkeypatch):
     """The input moved on to v3; the structure is still the one built from v2. The
     record is checked before the structure is loaded."""
@@ -217,25 +176,25 @@ def test_stage_3_refuses_an_acc_built_from_an_older_input_version(case, driver,
     _edit_acc_input(case, ["A", "B", "C"])
     monkeypatch.setattr(acc_store, "load", _no_load)
     with pytest.raises(ValueError, match=r"toy v2.*toy v3"):
-        driver("constraints.py").main("imp_x", "case", data_dir=str(case["data"]),
-                                       config=case["config"])
+        run("const", "--case", copper.__file__, "--data-dir", str(case["data"]),
+            "--imp-run-id", "imp_x", "--config", case["config"])
 
 
-def test_stage_3_reads_the_acc_id_from_the_given_config(case, driver):
+def test_stage_3_reads_the_acc_id_from_the_given_config(case, run):
     """The built acc matches its entry, so Stage 3 gets as far as the imp run."""
     with pytest.raises(KeyError, match="imp_x"):
-        driver("constraints.py").main("imp_x", "case", data_dir=str(case["data"]),
-                                       config=case["config"])
+        run("const", "--case", copper.__file__, "--data-dir", str(case["data"]),
+            "--imp-run-id", "imp_x", "--config", case["config"])
 
 
-def test_stage_2_refuses_an_acc_built_from_an_older_input_version(case, driver,
+def test_stage_2_refuses_an_acc_built_from_an_older_input_version(case, run,
                                                                   monkeypatch):
     from pysuto import acc_store
     _edit_acc_input(case, ["A", "B", "C"])
     monkeypatch.setattr(acc_store, "load", _no_load)
     with pytest.raises(ValueError, match=r"toy v2.*toy v3"):
-        driver("collect_aggregate_impute.py").main(
-            ["feed_x"], "case", data_dir=str(case["data"]), config=case["config"])
+        run("imp", "--case", copper.__file__, "--data-dir", str(case["data"]),
+            "--feed-run-id", "feed_x", "--config", case["config"])
 
 
 def _register_imp_ref(case) -> str:
@@ -251,35 +210,35 @@ def _register_imp_ref(case) -> str:
     return "imp_ref"
 
 
-def test_stage_2_pins_the_acc_version_an_earlier_imp_run_recorded(case, driver):
+def test_stage_2_pins_the_acc_version_an_earlier_imp_run_recorded(case, run):
     """Replaying an imp run built on toy v2 pins v2 although v3 is the latest, so the
     v2 structure passes and Stage 2 gets as far as the feed lookup."""
     _edit_acc_input(case, ["A", "B", "C"])
     imp_ref = _register_imp_ref(case)
     with pytest.raises(KeyError, match="feed_x"):
-        driver("collect_aggregate_impute.py").main(
-            ["feed_x"], "case", data_dir=str(case["data"]), config=case["config"],
-            pin_inputs_from=imp_ref)
+        run("imp", "--case", copper.__file__, "--data-dir", str(case["data"]),
+            "--feed-run-id", "feed_x", "--config", case["config"],
+            "--pin-inputs-from", imp_ref)
 
 
-def test_a_pinned_stage_2_refuses_a_structure_without_a_build_record(case, driver):
+def test_a_pinned_stage_2_refuses_a_structure_without_a_build_record(case, run):
     """Unpinned, a structure built before #53 only warns; a pinned acc version cannot
     be verified against it."""
     from pysuto.acc_store import BUILD_RECORD
     os.remove(os.path.join(case["acc_dir"], "toy", BUILD_RECORD))
     imp_ref = _register_imp_ref(case)
     with pytest.raises(ValueError, match="no build record"):
-        driver("collect_aggregate_impute.py").main(
-            ["feed_x"], "case", data_dir=str(case["data"]), config=case["config"],
-            pin_inputs_from=imp_ref)
+        run("imp", "--case", copper.__file__, "--data-dir", str(case["data"]),
+            "--feed-run-id", "feed_x", "--config", case["config"],
+            "--pin-inputs-from", imp_ref)
 
 
 # ---------------------------------------------------------------------------
 # Stages 2 and 3 build from the case spec and record it in the sidecar (#120)
 # ---------------------------------------------------------------------------
 
-# Every stage_config key the Stage 2 and 3 sidecars recorded before #120 (Stage 3's
-# registry adds "p"); the serialised case spec is recorded beside them under "case".
+# Every stage_config key the Stage 2 and 3 sidecars record: every knob of the two
+# sections; the serialised case spec is recorded beside them under "case".
 IMP_KEYS = {
     "p", "q", "alpha_min", "cascade_max_iter", "cascade_order", "flat_mode",
     "outlier_leg_k", "outlier_leg_cv", "outlier_ref", "unclosed_sectors", "unclosed_cv",
@@ -287,6 +246,8 @@ IMP_KEYS = {
     "flat_sigma_high", "flat_default_cv", "time", "stock_sectors", "stock_seed_cv",
     "stock_seed_abs_floor", "effless_stock_sigma", "stock_share_scale_abs_floor",
     "input_pins", "overrides",
+    "min_flow_kt", "network_cv_cap", "flat_cv_lo_supply", "flat_cv_hi_supply",
+    "flat_cv_lo_use", "flat_cv_hi_use",
 }
 CONST_KEYS = {
     "p", "sigma_a_cv_min", "sigma_a_abs_floor", "sigma_c_cv_min", "sigma_c_abs_floor",
@@ -297,6 +258,8 @@ CONST_KEYS = {
     "feed_share_observed", "stock_bounds_mode", "stock_bounds_skip_reported",
     "scrap_share_mode", "scrap_level_anchor", "massbal_mask", "enforce_lower_bounds",
     "stripping_ratio_hard", "overrides",
+    "anchor_cv", "unclosed_sectors", "unclosed_anchor_cv", "scale_total_abs_floor",
+    "pin_exclude_sectors", "diag_plot",
 }
 
 
@@ -401,7 +364,7 @@ class _NoDiag:
         return []
 
 
-def test_stage_2_builds_from_the_case_and_records_it(case, driver, monkeypatch):
+def test_stage_2_builds_from_the_case_and_records_it(case, monkeypatch):
     """The toy case's cascade is what runs; the sidecar carries the serialised Stage 2
     section beside every key it recorded before, and the override lands on both."""
     from pysuto.input_registry import InputRegistry
@@ -412,7 +375,6 @@ def test_stage_2_builds_from_the_case_and_records_it(case, driver, monkeypatch):
                                      "value_nominal\nconcore,concentration,Ore,Mass,0.01\n")
     InputRegistry("params", root=case["data"] / "input").initialize()
     feed = _register_feed_run(case)
-    mod = driver("collect_aggregate_impute.py")
     from pysuto import stages
     for name in ("AggDiagnostic", "ImpDiagnostic", "CoverageDiagnostic",
                  "StatsDiagnostic"):
@@ -420,8 +382,8 @@ def test_stage_2_builds_from_the_case_and_records_it(case, driver, monkeypatch):
     toy = _toy_case().with_knobs("imp", {"TIME_WINDOW": 5})
     _HOOK_CALLS.clear()
 
-    imp_id = mod.main([feed], "case", {"TIME_WINDOW": 5}, case=toy,
-                      data_dir=str(case["data"]), config=case["config"])
+    imp_id = find_step("imp").run(toy, [feed], "case", {"TIME_WINDOW": 5},
+                             data_dir=str(case["data"]))
 
     assert _HOOK_CALLS == [("pre", True), ("post", True)]    # before and after imputing
 
@@ -438,7 +400,7 @@ def test_stage_2_builds_from_the_case_and_records_it(case, driver, monkeypatch):
     assert {s["imputer_id"] for s in sidecar["imputers"]} == {"flat_prior"}
 
 
-def test_stage_3_builds_from_the_case_and_records_it(case, driver):
+def test_stage_3_builds_from_the_case_and_records_it(case):
     """The toy case's builders are what run; the sidecar carries the serialised Stage 3
     section beside every key it recorded before, and the override lands on both."""
     from pysuto.registry import ConstraintRunRegistry
@@ -446,9 +408,7 @@ def test_stage_3_builds_from_the_case_and_records_it(case, driver):
     knobs = {"ANCHOR_CV": 0.02, "DIAG_PLOT": False}
     toy = _toy_case().with_knobs("const", knobs)
 
-    const_id = driver("constraints.py").main(imp_id, "case", knobs, case=toy,
-                                             data_dir=str(case["data"]),
-                                             config=case["config"])
+    const_id = find_step("const").run(toy, imp_id, "case", knobs, data_dir=str(case["data"]))
 
     reg = ConstraintRunRegistry(str(case["data"] / "proc" / "const"))
     cfg = reg.load_sidecar(const_id)["stage_config"]
