@@ -648,10 +648,10 @@ def scale_total_resolver(ctx):
     spec = ctx.case.const
     return anchors.scale_total_resolver(
         ctx.acc, ctx.agg_result,
-        anchor_cv           = spec.ANCHOR_CV,
-        fabricated_cv       = spec.FABRICATED_ANCHOR_CV,
-        feed_share_observed = spec.FEED_SHARE_OBSERVED,
-        abs_floor           = spec.SCALE_TOTAL_ABS_FLOOR,
+        anchors.ScaleTotalRule(anchor_cv           = spec.ANCHOR_CV,
+                               fabricated_cv       = spec.FABRICATED_ANCHOR_CV,
+                               feed_share_observed = spec.FEED_SHARE_OBSERVED,
+                               abs_floor           = spec.SCALE_TOTAL_ABS_FLOOR),
         unclosed_sectors    = spec.UNCLOSED_SECTORS,
         unclosed_anchor_cv  = spec.UNCLOSED_ANCHOR_CV,
         logger              = ctx.logger)

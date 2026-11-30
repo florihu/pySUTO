@@ -71,7 +71,7 @@ is retired.
   values on chain + SEM edges (A2: "non-zero seed for FlatPrior edges").
 - **A1 caveat (not fixed here).** The network's genuinely tight σ on high-recovery steps (ER
   `eff = 0.997`) is floored by the Stage-3 `σ_a` relative-CV floor (`SIGMA_A_CV_MIN = 0.001`,
-  [`constraints/engine.py:_lp_regularize`](../../src/pysuto/constraints/engine.py)) until A1
+  [`_sigma_lift.py:SigmaLift`](../../src/pysuto/_sigma_lift.py)) until A1
   lands. Not a blocker; the constraint stage is intentionally untouched by this work.
 - **`eff` ratio scope (follow-up — RESOLVED by [ADR 0005](0005-pool-scrap-into-eff-constraint-and-stripping-ratio.md)).**
   As first shipped, the `eff` *ratio constraint* related the product to the single `eff`-named
