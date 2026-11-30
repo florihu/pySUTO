@@ -3,7 +3,8 @@ bounds.py
 =========
 The two Stage 3 edits of the flow bounds ``[l, u]`` that the QP reads next to the
 builders' rows: the prior box ``a₀ ± k·σ_a`` and the pin of no-data edges to ``[0, 0]``
-(ADR 0013 amendment 1). Both return new arrays; neither widens an existing bound.
+(ADR 0013 amendment 1). Neither widens an existing bound: the box returns new
+arrays, the pin writes into the arrays it is given.
 """
 
 from __future__ import annotations

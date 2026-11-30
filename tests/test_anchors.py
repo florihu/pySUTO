@@ -174,13 +174,16 @@ def test_nodata_anchor_exempt_spares_data_aware_sectors_in_listed_region_years(
 # the library keeps no case's sector list
 # =============================================================================
 
-def test_engine_spares_no_sector_from_the_pin_unless_the_case_names_them(toy_acc,
-                                                                         tmp_path):
-    assert ConstraintEngine(toy_acc, storage_dir=str(tmp_path), sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)._pin_exclude_sectors == ()
-    named = ConstraintEngine(toy_acc, storage_dir=str(tmp_path),
-                             pin_exclude_sectors=("Ore",),
-                             sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
-    assert named._pin_exclude_sectors == ("Ore",)
+def test_engine_spares_no_sector_from_the_pin_unless_the_case_names_them(toy_acc):
+    import inspect
+    assert inspect.signature(ConstraintEngine).parameters[
+        "pin_exclude_sectors"].default == ()
+    flat = np.ones(toy_acc.n_edges, dtype=bool)
+    assert anchors.pin_mask(flat, toy_acc, ()).all()
+    named = anchors.pin_mask(flat, toy_acc, ("Ore",))
+    em = toy_acc.edge_meta
+    touches = em["from_sector"].eq("Ore") | em["to_sector"].eq("Ore")
+    np.testing.assert_array_equal(named, ~touches.to_numpy())
 
 
 def test_the_toy_case_spares_no_sector_from_the_pin():
