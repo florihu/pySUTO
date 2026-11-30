@@ -10,6 +10,7 @@ The assertions are the qualitative facts the notebooks teach, not the numbers of
 from __future__ import annotations
 
 import ast
+import dataclasses
 import inspect
 import textwrap
 
@@ -45,18 +46,26 @@ def contradiction(tree):
     return toy_ext.break_contradiction(tree["root"], row_cvs=(0.01, 1.0))
 
 
-def test_the_variant_refuses_the_core_label():
+def test_the_variant_refuses_the_core_label(tmp_path):
     with pytest.raises(ValueError, match="core label"):
-        with toy_ext._variant(toy.LABEL):
-            pass
+        toy.ToyRun(tmp_path).variant(toy.LABEL)
 
 
-def test_the_variant_restores_the_core_label_after_an_error():
-    with pytest.raises(RuntimeError):
-        with toy_ext._variant("x"):
-            assert toy.LABEL == "x"
-            raise RuntimeError
-    assert toy.LABEL == "toy"
+def test_a_variant_is_a_value_and_touches_no_module_global(tmp_path):
+    core    = toy.ToyRun(tmp_path)
+    other   = dataclasses.replace(toy.CASE, id="other")
+    variant = core.variant("x", other)
+    assert (variant.root, variant.label, variant.case) == (core.root, "x", other)
+    assert (core.label, core.case) == (toy.LABEL, toy.CASE)
+    assert core.variant("y").case is toy.CASE                # the case defaults to the run's
+    assert (toy.LABEL, toy.CASE.id) == ("toy", "toy")
+
+
+def test_latest_selects_by_the_runs_own_label(tree):
+    core = toy.ToyRun(tree["root"])
+    assert {s: core.latest(s) for s in tree["base"]} == tree["base"]
+    with pytest.raises(KeyError, match="no 'nothing' run"):
+        core.variant("nothing").latest("opt")
 
 
 # =============================================================================
@@ -107,7 +116,7 @@ def test_an_experiment_never_becomes_the_latest_core_run(tree, contradiction):
     feeds = DataFeedRegistry(odir=str(toy.run_tree(tree["root"])["feed"]))
     feeds.load_index()
     assert feeds.latest_by_label("customs").run_id \
-        == toy_ext._feed_run_ids(tree["root"], tree["base"]["imp"])["customs"]
+        == toy.ToyRun(tree["root"]).feed_run_ids(tree["base"]["imp"])["customs"]
 
 
 # =============================================================================
@@ -191,14 +200,14 @@ def test_the_three_seams_run_through_stages_2_to_4(tree):
     out = toy_ext.run_seams(tree["root"])
     runs, root = out["runs"], tree["root"]
     tree_ = toy.run_tree(root)
-    assert out["n_seeded"] == len(toy._BUREAU_GAPS)    # the scrap legs the Bureau skipped
+    assert out["n_seeded"] == len(toy.BUREAU_GAPS)    # the scrap legs the Bureau skipped
     feeds = DataFeedRegistry(odir=str(tree_["feed"]))
     feeds.load_index()
     hit = np.flatnonzero(feeds.load_result(runs["feed"]["ministry"])["F_root"])
     em = toy.load_acc(tree_).edge_meta.loc[hit]
     # the Ministry covers exactly the two region-years the Bureau did not publish
-    assert set(zip(em["from_region"], em["time"])) == set(toy._BUREAU_GAPS)
-    assert len(hit) == len(toy._BUREAU_GAPS)
+    assert set(zip(em["from_region"], em["time"])) == set(toy.BUREAU_GAPS)
+    assert len(hit) == len(toy.BUREAU_GAPS)
     meta = ConstraintRunRegistry(str(tree_["const"])).load(runs["const"]).row_meta
     assert int((meta["variant"] == "netstock").sum()) \
         == len(toy.REGIONS) * len(toy.YEARS)

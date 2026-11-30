@@ -79,6 +79,9 @@ with ``--case toy --data-dir <run_root>``.
 :func:`run_stage1` … :func:`run_stage6` — the six stages into the data dir ``run_root``
 (``input/{acc, params}``, ``proc/{acc, feed/registry, imp, const, opt, uncprop, psut}``),
 each returning its run id(s); Stages 2 and 3 are the generic ``pysuto.stages`` bodies.
+:class:`ToyRun` — a chain in a run tree under a registry label and a case: its
+``stage1`` … ``stage6`` are the stages, ``variant`` makes an experiment's run of the same
+tree (#259); ``run_stage2`` … ``run_stage6`` are its core-chain shorthands.
 :func:`soft_residuals`, :func:`scoreboard` — the solver's soft residuals, and the
 estimates of every stage scored against the truth (:class:`pysuto.diag.truth.TruthDiag`).
 ``check_<chapter>_<n>`` and :func:`solution` — the tutorial's exercise hooks (#60).
@@ -91,7 +94,7 @@ import hashlib
 import inspect
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Union
 
@@ -275,7 +278,7 @@ _WIGGLE    = 0.01      # relative year-to-year noise on ore and scrap (the truth
 
 _TRUTH_COLUMNS = ["time", "valuation", "from_region", "from_sector", "from_entity",
                   "to_region", "to_sector", "to_entity", "value"]
-_EDGE_KEY      = ["time", "valuation", "from_sector", "from_region", "to_sector",
+EDGE_KEY      = ["time", "valuation", "from_sector", "from_region", "to_sector",
                   "to_region"]
 _ENTITY        = {s["name"]: s["entity"] for s in acc_spec(True)["sectors"]}
 
@@ -400,8 +403,8 @@ def truth_vector(frame: pd.DataFrame, acc: AccountingStructure) -> np.ndarray:
     ``frame`` has the edge-key columns of :func:`truth`; every edge of ``acc`` must
     appear exactly once, else ``ValueError``.
     """
-    merged = acc.edge_meta[["edge_id"] + _EDGE_KEY].merge(
-        frame[_EDGE_KEY + ["value"]], on=_EDGE_KEY, how="left")
+    merged = acc.edge_meta[["edge_id"] + EDGE_KEY].merge(
+        frame[EDGE_KEY + ["value"]], on=EDGE_KEY, how="left")
     if len(merged) != acc.n_edges or merged["value"].isna().any():
         raise ValueError(
             f"truth_vector: {int(merged['value'].isna().sum())} of {acc.n_edges} edges "
@@ -422,13 +425,13 @@ _PEDIGREE = {"survey":  (2, 3, 2, 2, 2),
              "bureau":  (2, 1, 1, 1, 1),
              "customs": (3, 2, 1, 1, 2)}
 _MINING_REGIONS = ("Montara", "Isla")
-_BUREAU_GAPS    = (("Isla", "2003"), ("Montara", "2004"))   # region-years not published
-_BUREAU_UNIT    = "kt orium"                                # the Bureau's content unit
+BUREAU_GAPS    = (("Isla", "2003"), ("Montara", "2004"))   # region-years not published
+BUREAU_UNIT    = "kt orium"                                # the Bureau's content unit
 _BUREAU_GROSS   = "kt"                                      # ... and its gross-mass unit
 # The Bureau's ore tonnage meets the Survey's here, all five years. Isla, not Montara:
 # with the Lp rule at p = 1.3 the pooled σ is below both inputs in every year.
 _OVERLAP_REGION = "Isla"
-_CUSTOMS_CODE   = {"Montara": "101", "Portua": "202", "Isla": "303"}
+CUSTOMS_CODE   = {"Montara": "101", "Portua": "202", "Isla": "303"}
 
 # ── Private: the planted defect (Q27 b: named only by reveal()) ───────────────
 _PLANTED = {
@@ -451,6 +454,11 @@ _PLANTED_EDGE = ("from_sector", "from_region", "to_sector", "to_region", "time",
 def reveal() -> dict:
     """The planted defect: which feed, which edge, by what factor, and the story."""
     return dict(_PLANTED)
+
+
+def planted_edge_id(acc: AccountingStructure) -> int:
+    """The edge id of the planted defect's leg in ``acc``."""
+    return edge_id(acc, *(_PLANTED[k] for k in _PLANTED_EDGE))
 
 
 @dataclass
@@ -480,7 +488,7 @@ class SyntheticFeed:
     aux_col:  Optional[str] = None
 
 
-def _metadata(feed_id: str) -> DataFeedMetadata:
+def feed_metadata(feed_id: str) -> DataFeedMetadata:
     rel, comp, temp, geo, oth = _PEDIGREE[feed_id]
     return DataFeedMetadata(
         feed_name                = feed_id,
@@ -496,7 +504,7 @@ def _metadata(feed_id: str) -> DataFeedMetadata:
     )
 
 
-def _maps(sectors: dict, regions: dict, units: dict, variables: list,
+def concordance_maps(sectors: dict, regions: dict, units: dict, variables: list,
           aux_col: Optional[str] = None) -> dict:
     var_columns = ["raw_var", "src_var"] + ([aux_col] if aux_col else [])
     return {
@@ -523,21 +531,24 @@ def _noisy(values: np.ndarray, cv: float, rng: np.random.Generator,
 
 
 def _finish(feed_id: str, frame: pd.DataFrame, rng: np.random.Generator,
-            planted: Optional[np.ndarray] = None) -> pd.DataFrame:
-    """Replace the ``_truth`` column by the noisy ``Value``; multiply planted rows."""
-    cv      = _metadata(feed_id).to_pedigree_scores().total_cv()
+            planted: Optional[np.ndarray] = None,
+            planted_factor: Optional[float] = None) -> pd.DataFrame:
+    """Replace the ``_truth`` column by the noisy ``Value``; multiply planted rows by
+    ``planted_factor`` (default: the planted defect's)."""
+    cv      = feed_metadata(feed_id).to_pedigree_scores().total_cv()
     planted = np.zeros(len(frame), dtype=bool) if planted is None else planted
     value   = _noisy(frame["_truth"].to_numpy(dtype=float), cv, rng, ~planted)
-    value[planted] *= _PLANTED["factor"]
+    value[planted] *= _PLANTED["factor"] if planted_factor is None else planted_factor
     return (frame.drop(columns="_truth").assign(Value=value)
                  .reset_index(drop=True))
 
 
-def make_feeds(ground_truth: pd.DataFrame,
-               seed: int = SEED) -> "dict[str, SyntheticFeed]":
+def make_feeds(ground_truth: pd.DataFrame, seed: int = SEED,
+               planted_factor: Optional[float] = None) -> "dict[str, SyntheticFeed]":
     """Derive the three synthetic feeds from ``ground_truth`` (:func:`truth`):
     reclassified into each feed's vocabulary, noisy at exactly the pedigree CV, with the
     Bureau's two unpublished region-years left out and one deliberate error planted.
+    ``planted_factor`` replaces the error's factor (``1.0`` plants none).
 
     Returns
     -------
@@ -545,7 +556,7 @@ def make_feeds(ground_truth: pd.DataFrame,
         ``{"survey": SyntheticFeed, "bureau": ..., "customs": ...}``.
     """
     rng = np.random.default_rng([seed, 1])
-    tv  = ground_truth.set_index(_EDGE_KEY)["value"]
+    tv  = ground_truth.set_index(EDGE_KEY)["value"]
 
     def val(t, v, fs, fr, ts, tr) -> float:
         return float(tv.loc[(t, v, fs, fr, ts, tr)])
@@ -559,21 +570,21 @@ def make_feeds(ground_truth: pd.DataFrame,
     feeds = {"survey": SyntheticFeed(
         feed_id  = "survey",
         raw      = _finish("survey", survey, rng),
-        maps     = _maps({"crude ore": "Deposit"}, {r: r for r in REGIONS},
+        maps     = concordance_maps({"crude ore": "Deposit"}, {r: r for r in REGIONS},
                          {"kt": GROSS},
                          [("Year",     "src_time"),
                           ("Material", "src_sector_from"),
                           ("Region",   "src_region_from"),
                           ("Region",   "src_region_to"),
                           ("Unit",     "src_valuation")]),
-        metadata = _metadata("survey"),
+        metadata = feed_metadata("survey"),
     )}
 
     # ── Bureau: the chain in content, two refined series, two gaps ───────
     rows = []
     for t in YEARS:
         for r in REGIONS:
-            if (r, t) in _BUREAU_GAPS:
+            if (r, t) in BUREAU_GAPS:
                 continue
             if r in _MINING_REGIONS:
                 rows.append((t, r, "Supply", "mine", "ore",
@@ -594,7 +605,7 @@ def make_feeds(ground_truth: pd.DataFrame,
             rows.append((t, r, "Use",    "stocks",             "refined",
                          val(t, CONTENT, "Metal", r, "Stock", r)))
     bureau = pd.DataFrame(rows, columns=["Year", "Region", "Supply_Use", "Process",
-                                         "Item", "_truth"]).assign(Unit=_BUREAU_UNIT)
+                                         "Item", "_truth"]).assign(Unit=BUREAU_UNIT)
     # The one overlap edge: the Bureau also publishes one region's mined ore tonnage in
     # gross mass, Deposit → Mining, the edge the Survey covers. It is its own table, so
     # the unpublished region-years do not apply, and its noise has its own generator
@@ -611,14 +622,14 @@ def make_feeds(ground_truth: pd.DataFrame,
                               _finish("bureau", extra,
                                       np.random.default_rng([seed, 2]))],
                              ignore_index=True),
-        maps     = _maps({"mine": "Mining", "concentrator": "Milling",
+        maps     = concordance_maps({"mine": "Mining", "concentrator": "Milling",
                           "primary refinery": "Smelting",
                           "secondary refinery": "Smelting",
                           "fabrication": "Use", "stocks": "Stock",
                           "ore": "Ore", "concentrate": "Concentrate",
                           "refined": "Metal", "scrap": "Scrap", "deposit": "Deposit"},
                          {r: r for r in REGIONS},
-                         {_BUREAU_UNIT: CONTENT, _BUREAU_GROSS: GROSS},
+                         {BUREAU_UNIT: CONTENT, _BUREAU_GROSS: GROSS},
                          [("Year",    "src_time",        None),
                           ("Unit",    "src_valuation",   None),
                           ("Region",  "src_region_from", None),
@@ -628,7 +639,7 @@ def make_feeds(ground_truth: pd.DataFrame,
                           ("Item",    "src_sector_from", "Use"),
                           ("Process", "src_sector_to",   "Use")],
                          aux_col="Supply_Use"),
-        metadata = _metadata("bureau"),
+        metadata = feed_metadata("bureau"),
         aux_col  = "Supply_Use",
     )
 
@@ -639,25 +650,25 @@ def make_feeds(ground_truth: pd.DataFrame,
             for s in REGIONS:
                 leg = val(t, GROSS, "Concentrate", r, "Smelting", s)
                 if r != s and leg > 0.0:
-                    rows.append((t, "261790", _CUSTOMS_CODE[r], _CUSTOMS_CODE[s], leg))
+                    rows.append((t, "261790", CUSTOMS_CODE[r], CUSTOMS_CODE[s], leg))
     customs = pd.DataFrame(rows, columns=["Year", "Process", "Region", "Partner",
                                           "_truth"]).assign(Unit="kt")
     planted = ((customs["Year"] == _PLANTED["time"])
-               & (customs["Region"] == _CUSTOMS_CODE[_PLANTED["from_region"]])
-               & (customs["Partner"] == _CUSTOMS_CODE[_PLANTED["to_region"]])
+               & (customs["Region"] == CUSTOMS_CODE[_PLANTED["from_region"]])
+               & (customs["Partner"] == CUSTOMS_CODE[_PLANTED["to_region"]])
                ).to_numpy()
     feeds["customs"] = SyntheticFeed(
         feed_id  = "customs",
-        raw      = _finish("customs", customs, rng, planted),
-        maps     = _maps({"261790": "Concentrate"},
-                         {code: r for r, code in _CUSTOMS_CODE.items()},
+        raw      = _finish("customs", customs, rng, planted, planted_factor),
+        maps     = concordance_maps({"261790": "Concentrate"},
+                         {code: r for r, code in CUSTOMS_CODE.items()},
                          {"kt": GROSS},
                          [("Year",    "src_time"),
                           ("Process", "src_sector_from"),
                           ("Region",  "src_region_from"),
                           ("Partner", "src_region_to"),
                           ("Unit",    "src_valuation")]),
-        metadata = _metadata("customs"),
+        metadata = feed_metadata("customs"),
     )
     return feeds
 
@@ -948,13 +959,13 @@ def run_tree(run_root: PathLike) -> "dict[str, Path]":
     return tree
 
 
-def latest_run_id(registry) -> str:
-    """The latest run of ``registry`` labelled ``LABEL``: the module's one rule for
+def latest_run_id(registry, label: str = LABEL) -> str:
+    """The latest run of ``registry`` labelled ``label``: the module's one rule for
     "the latest run", read off the registry's own ``latest_by_label``."""
     try:
-        return registry.latest_by_label(LABEL).run_id
+        return registry.latest_by_label(label).run_id
     except KeyError:
-        raise KeyError(f"no {LABEL!r} run registered in {registry.storage_dir}; "
+        raise KeyError(f"no {label!r} run registered in {registry.storage_dir}; "
                        f"run the stage first") from None
 
 
@@ -989,7 +1000,8 @@ def write_inputs(run_root: PathLike, coproduct: bool = False) -> InputRegistries
     return InputRegistries.initialize(root=str(input_root))
 
 
-def _feed_steps(feed: SyntheticFeed, acc: AccountingStructure) -> tuple:
+def _feed_steps(feed: SyntheticFeed, acc: AccountingStructure,
+                case: CaseSpec = CASE) -> tuple:
     """Stage 1's steps B–D for one synthetic feed: concordance, weight matrix, the
     source vector and the propagated root values. Returns ``(ct, wm, F_src, result,
     row_summary)``.
@@ -1006,16 +1018,17 @@ def _feed_steps(feed: SyntheticFeed, acc: AccountingStructure) -> tuple:
     wm    = step_C_build_weight_matrix(ct)
     F_src = build_F_src(feed.raw, ct, label=feed.feed_id)
     result, row_summary = propagate_with_row_penalty(wm, F_src, feed.metadata, acc,
-                                                     p=CASE.imp.P_PROP)
+                                                     p=case.imp.P_PROP)
     return ct, wm, F_src, result, row_summary
 
 
 def _register_synthetic_feed(feed: SyntheticFeed, acc: AccountingStructure, acc_entry,
-                             registry: DataFeedRegistry, label: str, seed: int) -> tuple:
+                             registry: DataFeedRegistry, label: str, seed: int,
+                             case: CaseSpec = CASE) -> tuple:
     """Stage 1 for one synthetic feed: :func:`_feed_steps`, then register the run under
     ``label`` (the registry label :func:`latest_run_id` selects by) with ``seed`` in its
     sidecar. Returns ``(registry entry, cv_src)``."""
-    _, wm, F_src, result, row_summary = _feed_steps(feed, acc)
+    _, wm, F_src, result, row_summary = _feed_steps(feed, acc, case)
     entry = register_feed(
         wm, feed.metadata, result, registry,
         parents       = {"inputs":   {"acc": dict(acc_entry),
@@ -1023,7 +1036,7 @@ def _register_synthetic_feed(feed: SyntheticFeed, acc: AccountingStructure, acc_
                          "upstream": {}},
         F_src         = F_src,
         label         = label,
-        stage_config  = {"p": CASE.imp.P_PROP, "seed": seed},
+        stage_config  = {"p": case.imp.P_PROP, "seed": seed},
         stage_summary = row_summary,
     )
     return entry, result.cv_src
@@ -1058,122 +1071,222 @@ def run_stage1(run_root: PathLike, seed: int = SEED,
     return run_ids
 
 
-def run_stage2(run_root: PathLike, feed_run_ids: Optional[dict] = None) -> str:
-    """Stage 2: collect and aggregate the feeds, then impute every edge —
-    :func:`pysuto.stages.run_imp` over ``CASE``.
+@dataclass(frozen=True)
+class ToyRun:
+    """One toy chain in a run tree: where it lives, which case it runs and under which
+    registry label its runs are stored.
 
-    Cascade (to a fixpoint) ``trade → network → conc``, then the terminal
-    ``TimeImputer`` and ``FlatPriorImputer``; see ``ToyImp.CASCADE_ORDER``.
-    ``feed_run_ids`` pins the feed runs (default: the latest run of each feed). Returns
-    the imp run id.
+    ``ToyRun(root)`` is the core chain (label :data:`LABEL`, case :data:`CASE`).
+    :meth:`variant` returns a value for an experiment: the same tree, its own label (and
+    case), so that :meth:`latest` of the core chain never selects an experiment's run
+    (``latest_by_label``). Nothing global is written; two variants may be live together.
     """
-    keys = list(feed_run_ids.values()) if feed_run_ids else list(FEED_IDS)
-    return run_imp(CASE, keys, LABEL, data_dir=str(run_root), logger=_log,
-                   strict_scope=True)
+
+    root:  PathLike
+    case:  CaseSpec = field(default_factory=lambda: CASE)   # CaseSpec is unhashable
+    label: str      = LABEL
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "root", Path(self.root))
+
+    @property
+    def tree(self) -> "dict[str, Path]":
+        """The run tree's directories (:func:`run_tree`)."""
+        return run_tree(self.root)
+
+    @property
+    def acc(self) -> AccountingStructure:
+        """The tree's accounting structure."""
+        return load_acc(self.tree)
+
+    def variant(self, label: str, case: Optional[CaseSpec] = None) -> "ToyRun":
+        """The same tree under another registry ``label`` and, optionally, another
+        :class:`~pysuto.case.CaseSpec`. The core label raises."""
+        if label == LABEL:
+            raise ValueError(f"an experiment must not use the core label {LABEL!r}")
+        return ToyRun(self.root, self.case if case is None else case, label)
+
+    def latest(self, stage: str) -> str:
+        """The latest run of ``stage`` (``imp``, ``const``, ``opt``, ``uncprop`` or
+        ``psut``) under this run's label."""
+        return latest_run_id(_REGISTRIES[stage](str(self.tree[stage])), self.label)
+
+    def feed_run_ids(self, imp_run_id: str) -> "dict[str, str]":
+        """The feed runs an imp run aggregated, by feed id (the label they were
+        registered under)."""
+        tree  = self.tree
+        feeds = DataFeedRegistry(odir=str(tree["feed"]))
+        feeds.load_index()
+        sidecar = ImputationRunRegistry(str(tree["imp"])).load_sidecar(imp_run_id)
+        return {feeds.load_sidecar(r)["label"]: r
+                for r in upstream_run_id(sidecar, "feed_run_ids")}
+
+    def register_feed(self, feed: SyntheticFeed, label: str, seed: int = SEED) -> str:
+        """Stage 1 for one synthetic feed under registry ``label`` (a feed registered
+        as ``"customs"`` would become the latest Customs feed of the core chapters), with
+        ``seed`` in its sidecar. Returns the feed run id."""
+        tree      = self.tree
+        acc_entry = InputRegistries.initialize(root=str(tree["input"])).acc.entry(ACC_ID)
+        registry  = DataFeedRegistry(odir=str(tree["feed"]))
+        registry.load_index()
+        entry, _ = _register_synthetic_feed(feed, load_acc(tree), acc_entry, registry,
+                                            label, seed, self.case)
+        return entry.run_id
+
+    def const_of(self, opt_run_id: str):
+        """The loaded const run an opt run solved (the opt sidecar's ``const_run_id``)."""
+        tree = self.tree
+        sidecar = OptimRunRegistry(str(tree["opt"])).load_sidecar(opt_run_id)
+        return ConstraintRunRegistry(str(tree["const"])).load(
+            upstream_run_id(sidecar, "const_run_id"))
+
+    def stage1(self, seed: int = SEED, coproduct: bool = False) -> "dict[str, str]":
+        """Stage 1 of the core chain: :func:`run_stage1`."""
+        return run_stage1(self.root, seed, coproduct)
+
+    def stage2(self, feed_run_ids: Optional[dict] = None) -> str:
+        """Stage 2: collect and aggregate the feeds, then impute every edge —
+        :func:`pysuto.stages.run_imp` over ``case``.
+
+        Cascade (to a fixpoint) ``trade → network → conc``, then the terminal
+        ``TimeImputer`` and ``FlatPriorImputer``; see ``ToyImp.CASCADE_ORDER``.
+        ``feed_run_ids`` pins the feed runs (default: the latest run of each feed).
+        Returns the imp run id.
+        """
+        keys = list(feed_run_ids.values()) if feed_run_ids else list(FEED_IDS)
+        return run_imp(self.case, keys, self.label, data_dir=str(self.root), logger=_log,
+                       strict_scope=True)
+
+    def stage3(self, imp_run_id: Optional[str] = None) -> str:
+        """Stage 3: the case's builders — :func:`pysuto.stages.run_const`. Returns the
+        const run id."""
+        imp_run_id = imp_run_id or self.latest("imp")
+        return run_const(self.case, imp_run_id, self.label, data_dir=str(self.root),
+                         logger=_log)
+
+    @stage_timer()
+    def stage4(self, const_run_id: Optional[str] = None) -> str:
+        """Stage 4: one QP per year from the cold prior, solved by Clarabel at the ADR
+        0039 tolerances. Returns the opt run id."""
+        tree = self.tree
+        const_run_id = const_run_id or self.latest("const")
+        backend = ClarabelBackend(
+            tol_feas            = TOL_FEAS,
+            tol_gap_rel         = TOL_GAP_REL,
+            tol_gap_abs         = TOL_GAP_ABS,
+            reduced_tol_feas    = REDUCED_TOL_FEAS,
+            reduced_tol_gap_rel = REDUCED_TOL_GAP_REL,
+            reduced_tol_gap_abs = REDUCED_TOL_GAP_ABS,
+            max_iter            = MAX_ITER,
+        )
+        solver = Solver(
+            backend,
+            const_dir           = str(tree["const"]),
+            opt_dir             = str(tree["opt"]),
+            acc_dir             = str(tree["acc"]),
+            verbose_first_solve = False,
+            prior_mode          = "cold",
+            qp_variables        = QP_VARIABLES,
+        )
+        results = solver.solve_all(const_run_id, feasibility_check="all")
+        run_id  = solver.persist(
+            const_run_id, results, const_run_id=const_run_id, label=self.label,
+            stage_config={"prior_mode": "cold", "max_iter": MAX_ITER, "tol_feas": TOL_FEAS,
+                          "tol_gap_rel": TOL_GAP_REL, "tol_gap_abs": TOL_GAP_ABS,
+                          "reduced_tol_feas": REDUCED_TOL_FEAS,
+                          "reduced_tol_gap_rel": REDUCED_TOL_GAP_REL,
+                          "reduced_tol_gap_abs": REDUCED_TOL_GAP_ABS,
+                          "feasibility_check": "all", "case": self.case.ref()})
+        _log.info("stage 4: %s (%s)", run_id,
+                  ", ".join(f"{t} {r.solver_status}" for t, r in results.items()))
+        return run_id
+
+    @stage_timer()
+    def stage5(self, opt_run_id: Optional[str] = None) -> str:
+        """Stage 5: the posterior σ and the (1 − α) interval of every edge at the QP's
+        active set (``KalmanUncProp``, α = 0.05). Returns the uncprop run id."""
+        tree = self.tree
+        opt_run_id = opt_run_id or self.latest("opt")
+        prop = KalmanUncProp(opt_dir=str(tree["opt"]), const_dir=str(tree["const"]),
+                             uncprop_dir=str(tree["uncprop"]), bind_tol=BIND_TOL,
+                             rank_tol=RANK_TOL)
+        result = prop.compute(opt_run_id, alpha=ALPHA)
+        run_id = prop.persist(result, opt_run_id, label=self.label, case=self.case.ref())
+        _log.info("stage 5: %s", run_id)
+        return run_id
+
+    @stage_timer()
+    def stage6(self, opt_run_id: Optional[str] = None, png: bool = True) -> str:
+        """Stage 6: the tidy PSUT of the opt run, persisted; its market-share PIOT up to
+        ``L`` (derived, never persisted); and the supply-use Sankey of the latest year in
+        the content valuation, written as ``sankey_supply_use_<year>_<CONTENT>.png``
+        beside the PSUT run (Plotly, kaleido). Returns the psut run id."""
+        tree = self.tree
+        opt_run_id = opt_run_id or self.latest("opt")
+        psut = PSUT.from_opt_run(opt_run_id, primary=CONTENT, opt_dir=str(tree["opt"]),
+                                 const_dir=str(tree["const"]), acc_dir=str(tree["acc"]))
+        run_id = PsutRunRegistry(str(tree["psut"])).register(
+            psut,
+            parents = {"inputs":   {"acc": psut.acc_ref},
+                       "upstream": {"opt_run_id": opt_run_id,
+                                    "const_run_id": psut.const_run_id}},
+            stage_config = {"primary": psut.primary, "case": self.case.ref()},
+            label   = self.label,
+        )
+        period = psut.latest()
+        piot   = psut.to_piot("market_share", level="L")
+        _log.info("stage 6: %s; PIOT %s — Z %s, A %s, L %s", run_id, period,
+                  piot.Z(period).shape, piot.A(period).shape, piot.L(period).shape)
+        if png:
+            path = tree["psut"] / run_id / f"sankey_supply_use_{period}_{CONTENT}.png"
+            try:
+                psut.sankey(period, unit=UNITS[CONTENT]).write_image(
+                    str(path), width=1400, height=800, scale=1.5)
+            except Exception as exc:
+                raise RuntimeError(
+                    f"stage 6: the Sankey PNG {path} was requested and could not be "
+                    f"written ({type(exc).__name__}: {exc}); kaleido needs Chrome or "
+                    f"Chromium (`plotly_get_chrome`), or pass png=False") from exc
+            _log.info("stage 6: Sankey → %s", path)
+        return run_id
+
+
+_REGISTRIES = {"imp": ImputationRunRegistry, "const": ConstraintRunRegistry,
+               "opt": OptimRunRegistry, "uncprop": UncPropRunRegistry,
+               "psut": PsutRunRegistry}
+
+
+def run_stage2(run_root: PathLike, feed_run_ids: Optional[dict] = None) -> str:
+    """Stage 2 of the core chain: :meth:`ToyRun.stage2`."""
+    return ToyRun(run_root).stage2(feed_run_ids)
 
 
 def run_stage3(run_root: PathLike, imp_run_id: Optional[str] = None) -> str:
-    """Stage 3: the toy's builders (:func:`builders`) over ``CASE`` —
-    :func:`pysuto.stages.run_const`. Returns the const run id."""
-    imp_run_id = imp_run_id or latest_run_id(ImputationRunRegistry(str(run_tree(run_root)["imp"])))
-    return run_const(CASE, imp_run_id, LABEL, data_dir=str(run_root), logger=_log)
+    """Stage 3 of the core chain: :meth:`ToyRun.stage3`."""
+    return ToyRun(run_root).stage3(imp_run_id)
 
 
-@stage_timer()
 def run_stage4(run_root: PathLike, const_run_id: Optional[str] = None) -> str:
-    """Stage 4: one QP per year from the cold prior, solved by Clarabel at the ADR 0039
-    tolerances. Returns the opt run id."""
-    tree = run_tree(run_root)
-    const_run_id = const_run_id or latest_run_id(ConstraintRunRegistry(str(tree["const"])))
-    backend = ClarabelBackend(
-        tol_feas            = TOL_FEAS,
-        tol_gap_rel         = TOL_GAP_REL,
-        tol_gap_abs         = TOL_GAP_ABS,
-        reduced_tol_feas    = REDUCED_TOL_FEAS,
-        reduced_tol_gap_rel = REDUCED_TOL_GAP_REL,
-        reduced_tol_gap_abs = REDUCED_TOL_GAP_ABS,
-        max_iter            = MAX_ITER,
-    )
-    solver = Solver(
-        backend,
-        const_dir           = str(tree["const"]),
-        opt_dir             = str(tree["opt"]),
-        acc_dir             = str(tree["acc"]),
-        verbose_first_solve = False,
-        prior_mode          = "cold",
-        qp_variables        = QP_VARIABLES,
-    )
-    results = solver.solve_all(const_run_id, feasibility_check="all")
-    run_id  = solver.persist(
-        const_run_id, results, const_run_id=const_run_id, label=LABEL,
-        stage_config={"prior_mode": "cold", "max_iter": MAX_ITER, "tol_feas": TOL_FEAS,
-                      "tol_gap_rel": TOL_GAP_REL, "tol_gap_abs": TOL_GAP_ABS,
-                      "reduced_tol_feas": REDUCED_TOL_FEAS,
-                      "reduced_tol_gap_rel": REDUCED_TOL_GAP_REL,
-                      "reduced_tol_gap_abs": REDUCED_TOL_GAP_ABS,
-                      "feasibility_check": "all", "case": CASE.ref()})
-    _log.info("stage 4: %s (%s)", run_id,
-              ", ".join(f"{t} {r.solver_status}" for t, r in results.items()))
-    return run_id
+    """Stage 4 of the core chain: :meth:`ToyRun.stage4`."""
+    return ToyRun(run_root).stage4(const_run_id)
 
 
-@stage_timer()
 def run_stage5(run_root: PathLike, opt_run_id: Optional[str] = None) -> str:
-    """Stage 5: the posterior σ and the (1 − α) interval of every edge at the QP's
-    active set (``KalmanUncProp``, α = 0.05). Returns the uncprop run id."""
-    tree = run_tree(run_root)
-    opt_run_id = opt_run_id or latest_run_id(OptimRunRegistry(str(tree["opt"])))
-    prop = KalmanUncProp(opt_dir=str(tree["opt"]), const_dir=str(tree["const"]),
-                         uncprop_dir=str(tree["uncprop"]), bind_tol=BIND_TOL,
-                         rank_tol=RANK_TOL)
-    result = prop.compute(opt_run_id, alpha=ALPHA)
-    run_id = prop.persist(result, opt_run_id, label=LABEL, case=CASE.ref())
-    _log.info("stage 5: %s", run_id)
-    return run_id
+    """Stage 5 of the core chain: :meth:`ToyRun.stage5`."""
+    return ToyRun(run_root).stage5(opt_run_id)
 
 
-@stage_timer()
 def run_stage6(run_root: PathLike, opt_run_id: Optional[str] = None,
                png: bool = True) -> str:
-    """Stage 6: the tidy PSUT of the opt run, persisted; its market-share PIOT up to
-    ``L`` (derived, never persisted); and the supply-use Sankey of the latest year in the
-    content valuation, written as ``sankey_supply_use_<year>_<CONTENT>.png`` beside the
-    PSUT run (Plotly, kaleido). Returns the psut run id."""
-    tree = run_tree(run_root)
-    opt_run_id = opt_run_id or latest_run_id(OptimRunRegistry(str(tree["opt"])))
-    psut = PSUT.from_opt_run(opt_run_id, primary=CONTENT, opt_dir=str(tree["opt"]),
-                             const_dir=str(tree["const"]), acc_dir=str(tree["acc"]))
-    run_id = PsutRunRegistry(str(tree["psut"])).register(
-        psut,
-        parents = {"inputs":   {"acc": psut.acc_ref},
-                   "upstream": {"opt_run_id": opt_run_id,
-                                "const_run_id": psut.const_run_id}},
-        stage_config = {"primary": psut.primary, "case": CASE.ref()},
-        label   = LABEL,
-    )
-    period = psut.latest()
-    piot   = psut.to_piot("market_share", level="L")
-    _log.info("stage 6: %s; PIOT %s — Z %s, A %s, L %s", run_id, period,
-              piot.Z(period).shape, piot.A(period).shape, piot.L(period).shape)
-    if png:
-        path = tree["psut"] / run_id / f"sankey_supply_use_{period}_{CONTENT}.png"
-        try:
-            psut.sankey(period, unit=UNITS[CONTENT]).write_image(
-                str(path), width=1400, height=800, scale=1.5)
-        except Exception as exc:
-            raise RuntimeError(
-                f"stage 6: the Sankey PNG {path} was requested and could not be written "
-                f"({type(exc).__name__}: {exc}); kaleido needs Chrome or Chromium "
-                f"(`plotly_get_chrome`), or pass png=False") from exc
-        _log.info("stage 6: Sankey → %s", path)
-    return run_id
+    """Stage 6 of the core chain: :meth:`ToyRun.stage6`."""
+    return ToyRun(run_root).stage6(opt_run_id, png)
 
 
 # =============================================================================
 # Scoring against the truth
 # =============================================================================
 
-def _global(per_t: dict, attr: str, n_edges: int) -> np.ndarray:
+def global_vector(per_t: dict, attr: str, n_edges: int) -> np.ndarray:
     """Scatter a year-local attribute of every period onto the global edge ids."""
     out = np.full(n_edges, np.nan)
     for res in per_t.values():
@@ -1220,7 +1333,7 @@ def soft_residuals(run_root: PathLike, opt_run_id: Optional[str] = None) -> pd.D
                     ].reset_index(drop=True)
 
 
-def _edge_id(acc: AccountingStructure, from_sector: str, from_region: str,
+def edge_id(acc: AccountingStructure, from_sector: str, from_region: str,
              to_sector: str, to_region: str, time: str, valuation: str) -> int:
     em  = acc.edge_meta
     hit = em[(em["from_sector"] == from_sector) & (em["from_region"] == from_region)
@@ -1276,15 +1389,15 @@ def scoreboard(run_root: PathLike, run_ids: dict, seed: Optional[int] = None
         "feed":       feed,
         "aggregate":  np.where(agg.coverage, agg.f_agg, np.nan),
         "prior":      a_prior,
-        "reconciled": _global(opt.load(run_ids["opt"]), "F_opt", acc.n_edges),
+        "reconciled": global_vector(opt.load(run_ids["opt"]), "F_opt", acc.n_edges),
     }
     return TruthDiag(
         estimates,
         truth_vector(truth(recorded, _coproduct(tree)), acc),
-        _global(post.per_timestep, "sigma_a_star", acc.n_edges),
+        global_vector(post.per_timestep, "sigma_a_star", acc.n_edges),
         acc.edge_meta,
         sigma_prior = sigma_prior,
-        planted     = [_edge_id(acc, *(_PLANTED[k] for k in _PLANTED_EDGE))],
+        planted     = [planted_edge_id(acc)],
         alpha       = ALPHA,
         units       = UNITS,
         label       = LABEL,
@@ -1340,7 +1453,7 @@ def _ref_1_1(run_root, region="Portua", year="2003") -> float:
     W     = feeds.load_feed("bureau", WeightMatrix, acc).weight_matrix
     F_src = np.load(Path(feeds.resolve("bureau").run_dir) / "F_src.npy")
     cv    = feeds.load_metadata("bureau").to_pedigree_scores().total_cv()
-    edge  = _edge_id(acc, "Smelting", region, "Metal", region, year, CONTENT)
+    edge  = edge_id(acc, "Smelting", region, "Metal", region, year, CONTENT)
     part  = np.abs(W[:, edge].toarray().ravel() * F_src)    # each series' contribution
     omega = part[part > 0] / part.sum()                     # its value share
     return float(cv * (omega ** 1.3).sum() ** (1 / 1.3))   # Eq. (1), p = 1.3
@@ -1352,7 +1465,7 @@ def check_1_1(run_root: PathLike, cv: float, region: str = "Portua",
     acc   = load_acc(run_tree(run_root))
     feeds = DataFeedRegistry(odir=str(run_tree(run_root)["feed"]))
     feeds.load_index()
-    edge     = _edge_id(acc, "Smelting", region, "Metal", region, year, CONTENT)
+    edge     = edge_id(acc, "Smelting", region, "Metal", region, year, CONTENT)
     expected = float(feeds.load_result("bureau")["cv_root"][edge])
     _close(cv, expected, f"CV of Smelting → Metal, {region} {year}")
     return f"✓ 1.1  the fan-in CV is {expected:.4f}, below the Bureau's own CV"

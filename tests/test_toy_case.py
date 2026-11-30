@@ -156,7 +156,7 @@ def test_each_feed_is_noisy_at_its_pedigree_cv_over_its_covered_edges(chain):
     below its pedigree CV and is held to a 10 % band."""
     root, acc = chain["root"], chain["acc"]
     truth     = toy.truth_vector(toy.truth(), acc)
-    planted   = toy._edge_id(acc, *(toy.reveal()[k] for k in PLANTED_KEY))
+    planted   = toy.edge_id(acc, *(toy.reveal()[k] for k in PLANTED_KEY))
     registry  = DataFeedRegistry(odir=str(root / "proc" / "feed" / "registry"))
     registry.load_index()
     ratio = {}
@@ -186,7 +186,7 @@ def test_every_registered_imputer_writes_and_the_time_imputer_fills_the_two_gaps
         log.groupby("imputer_id").size().to_dict()
 
     bureau   = toy.make_feeds(toy.truth())["bureau"].raw
-    bureau   = bureau[bureau["Unit"] == toy._BUREAU_UNIT]  # the overlap table has no gaps
+    bureau   = bureau[bureau["Unit"] == toy.BUREAU_UNIT]  # the overlap table has no gaps
     gaps     = ({(r, t) for r in toy.REGIONS for t in toy.YEARS}
                 - set(zip(bureau["Region"], bureau["Year"])))
     assert len(gaps) == 2
@@ -293,9 +293,9 @@ def test_the_planted_leg_is_recovered_inside_its_interval(chain):
     """The x1000 leg's posterior mean lands near its truth (seed 59, a* 23.63 kt vs truth
     22.73 kt on ``opt_20261123_134417_2ad7561c``), inside its (1 − alpha) interval."""
     root, ids, acc = chain["root"], chain["ids"], chain["acc"]
-    leg   = toy._edge_id(acc, *(toy.reveal()[k] for k in PLANTED_KEY))
+    leg   = toy.edge_id(acc, *(toy.reveal()[k] for k in PLANTED_KEY))
     truth = toy.truth_vector(toy.truth(), acc)[leg]
-    a_star = toy._global(OptimRunRegistry(str(root / "proc" / "opt")).load(ids["opt"]),
+    a_star = toy.global_vector(OptimRunRegistry(str(root / "proc" / "opt")).load(ids["opt"]),
                          "F_opt", acc.n_edges)[leg]
     post   = UncPropRunRegistry(str(root / "proc" / "uncprop")).load(ids["uncprop"])
     (ts,)  = [t for t in post.per_timestep.values() if leg in set(np.asarray(t.cols_t))]
@@ -456,7 +456,7 @@ def test_feed_diagnostics_draw_the_synthetic_feeds(chain, tmp_path):
 
 def test_the_exercise_checks_accept_the_reference_and_reject_a_wrong_answer(chain):
     root = chain["root"]
-    bureau_cv = toy._metadata("bureau").to_pedigree_scores().total_cv()
+    bureau_cv = toy.feed_metadata("bureau").to_pedigree_scores().total_cv()
 
     cv = toy._ref_1_1(root)
     assert cv < bureau_cv                         # the diversification invariant
