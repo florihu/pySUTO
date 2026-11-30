@@ -15,7 +15,6 @@ import numpy as np
 
 from pysuto.logging import get_logger
 from pysuto.lp import P_DEFAULT, lp_combine
-
 from pysuto.relation.edge_catalog import edge_catalog
 
 from .base import BaseImputer
@@ -130,7 +129,8 @@ class TimeImputer(BaseImputer):
             scope &= mask
         eid = ei["edge_id"].to_numpy(dtype=np.int64)
         if self._scope_valuations is not None:
-            ok = np.isin(ei["valuation"].to_numpy(dtype=str), list(self._scope_valuations))
+            ok = np.isin(ei["valuation"].to_numpy(dtype=str),
+                         list(self._scope_valuations))
             scope[eid[~ok]] = False
         if self._scope_times is not None:
             ok = np.isin(ei["time"].astype(str).to_numpy(), list(self._scope_times))
@@ -173,25 +173,27 @@ class TimeImputer(BaseImputer):
         if mask is not None:
             keep &= mask[cat.edge_ids]
         if self._scope_valuations is not None:
-            keep &= np.isin(ei["valuation"].to_numpy(dtype=str), list(self._scope_valuations))
+            keep &= np.isin(ei["valuation"].to_numpy(dtype=str),
+                            list(self._scope_valuations))
 
         for s in cat.series(cat.edge_ids[keep]):
-            pairs = list(zip(s.ranks.tolist(), s.edge_ids.tolist()))
+            ranks, eids = s.ranks.tolist(), s.edge_ids.tolist()
 
-            for t_target, e_id in pairs:
+            for rank_target, e_id in zip(ranks, eids):
                 if (self._scope_times is not None
-                        and str(cat.times[t_target]) not in self._scope_times):
+                        and str(cat.times[rank_target]) not in self._scope_times):
                     continue
                 if not np.isnan(f[e_id]):
                     continue
 
-                self._fill_one(ledger, pairs, t_target, e_id, step)
+                self._fill_one(ledger, ranks, eids, rank_target, e_id, step)
 
     def _fill_one(
         self,
         ledger,
-        pairs: list[tuple[int, int]],
-        t_target: int,
+        ranks: list[int],
+        eids: list[int],
+        rank_target: int,
         e_id: int,
         step: int,
     ) -> None:
@@ -200,12 +202,12 @@ class TimeImputer(BaseImputer):
 
         # Collect known observations before and after within window
         before = [
-            (t, e) for t, e in pairs
-            if t < t_target and (t_target - t) <= self.wb and not np.isnan(f[e])
+            (t, e) for t, e in zip(ranks, eids)
+            if t < rank_target and (rank_target - t) <= self.wb and not np.isnan(f[e])
         ]
         after = [
-            (t, e) for t, e in pairs
-            if t > t_target and (t - t_target) <= self.wa and not np.isnan(f[e])
+            (t, e) for t, e in zip(ranks, eids)
+            if t > rank_target and (t - rank_target) <= self.wa and not np.isnan(f[e])
         ]
 
         f_val: Optional[float] = None
@@ -218,7 +220,7 @@ class TimeImputer(BaseImputer):
             if not before:
                 return
             t_obs, s_id = before[-1]
-            gap   = t_target - t_obs
+            gap   = rank_target - t_obs
             f_val = float(f[s_id])
             s_val = float(sigma[s_id]) * self.gap_inflation ** gap
             src, wts, meth = [s_id], [1.0], "locf"
@@ -227,7 +229,7 @@ class TimeImputer(BaseImputer):
             if not after:
                 return
             t_obs, s_id = after[0]
-            gap   = t_obs - t_target
+            gap   = t_obs - rank_target
             f_val = float(f[s_id])
             s_val = float(sigma[s_id]) * self.gap_inflation ** gap
             src, wts, meth = [s_id], [1.0], "nocb"
@@ -250,7 +252,7 @@ class TimeImputer(BaseImputer):
                 t_a, a_id = before[-1]
                 t_b, b_id = after[0]
                 gap  = t_b - t_a
-                lam  = (t_target - t_a) / gap
+                lam  = (rank_target - t_a) / gap
                 f_val = float((1 - lam) * f[a_id] + lam * f[b_id])
                 # σ_linear = ( |(1-λ)·σ_a|^p + |λ·σ_b|^p )^(1/p) · γ_0^gap
                 s_val = lp_combine(
@@ -261,13 +263,13 @@ class TimeImputer(BaseImputer):
                 return
             elif before:
                 t_obs, s_id = before[-1]
-                gap   = t_target - t_obs
+                gap   = rank_target - t_obs
                 f_val = float(f[s_id])
                 s_val = float(sigma[s_id]) * self.gap_inflation ** gap
                 src, wts, meth = [s_id], [1.0], "time_linear"
             elif after:
                 t_obs, s_id = after[0]
-                gap   = t_obs - t_target
+                gap   = t_obs - rank_target
                 f_val = float(f[s_id])
                 s_val = float(sigma[s_id]) * self.gap_inflation ** gap
                 src, wts, meth = [s_id], [1.0], "time_linear"

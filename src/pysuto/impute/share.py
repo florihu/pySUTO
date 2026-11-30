@@ -205,14 +205,15 @@ class ShareImputer(BaseImputer):
         base_txt = "+".join(s[0] for s in leg.base)
 
         # base[time] = list of edge_ids (the base selectors, in selector order) per
-        # (region, val); net[time] = the edge_id (the last, when a time holds several)
+        # (region, val); net[time] = the edge_id (the last when a time holds several)
         by = ("region_to", "valuation")
         base_ids = np.concatenate(
             [self._sel(ei, b)["edge_id"].to_numpy(dtype=np.int64) for b in leg.base])
         base_by_key = {s.key: s.by_time() for s in cat.series(base_ids, by=by)}
 
-        for s in cat.series(net["edge_id"].to_numpy(dtype=np.int64), by=by, sort_keys=True):
-            region = s.key[0]
+        net_ids = net["edge_id"].to_numpy(dtype=np.int64)
+        for s in cat.series(net_ids, by=by, sort_keys=True):
+            region = s.value("region_to")
             p95 = self._p95.get((ind, region))
             if p95 is None:
                 continue

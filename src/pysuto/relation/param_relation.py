@@ -3,8 +3,8 @@ param_relation.py
 =================
 CSV-driven A→B parametric edge-relation resolver.
 
-Owns the A/B enumeration over the edge catalog (:mod:`pysuto.relation.edge_catalog`). The params-template
-column schema (A/B selector fields, wildcards, "same" directive) and the typed rows
+Owns the A/B enumeration over the edge catalog (:mod:`pysuto.relation.edge_catalog`).
+The params-template column schema (A/B selector fields, wildcards, "same" directive) and the typed rows
 live in :mod:`pysuto.relation.params`.
 
 Consumed as a shared seam by Stage 2 (`ParamSource.from_params`)
@@ -38,7 +38,9 @@ import pandas as pd
 
 from pysuto.logging import get_logger
 
-from .edge_catalog import EdgeKey, edge_catalog, expand_edge_index  # noqa: F401
+from .edge_catalog import EdgeKey, edge_catalog
+# scripts/copper.py and scripts/copper_feed.py import expand_edge_index from here.
+from .edge_catalog import expand_edge_index  # noqa: F401
 from .params import A_FIELDS, B_FIELDS, WILDCARD, ParamRow, read_params
 
 logger = get_logger(__name__)

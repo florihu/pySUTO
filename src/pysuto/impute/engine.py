@@ -220,7 +220,8 @@ class ImputationEngine:
     def _edge_label(self, e: int) -> str:
         """The edge's ``from[..]→to[..], t, valuation`` text in a clip warning."""
         k = edge_catalog(self._acc_struct).key_of(e)
-        return f"{k.sector_from}[{k.region_from}]→{k.sector_to}[{k.region_to}], t={k.time}, {k.valuation}"
+        return (f"{k.sector_from}[{k.region_from}]→{k.sector_to}[{k.region_to}], "
+                f"t={k.time}, {k.valuation}")
 
     def _run_one(
         self, imputer, pass_no, ledger, agg_result, log, meta, n_total, run_ts,
