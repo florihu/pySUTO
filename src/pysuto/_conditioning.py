@@ -10,6 +10,10 @@ consumers — currently :class:`pysuto.uncprop.KalmanUncProp` — apply the
 Keeping these rules in one module rules out silent drift between the
 QP that was solved and the posterior that is then propagated against it.
 
+:class:`Conditioning` binds the four floors to the two helpers: the solver, its
+objective and the solver diagnostics apply one value, built from the opt sidecar's
+``stage_config``.
+
 Two helpers:
 
 * :func:`condition_prior` — floor / ceiling rules for σ_a; a NaN in a_0 or
@@ -20,6 +24,7 @@ Two helpers:
 """
 from __future__ import annotations
 
+from dataclasses import asdict, dataclass
 from typing import Optional
 
 import numpy as np
@@ -153,3 +158,61 @@ def condition_sigma_c(
         s = s.copy()
         s[np.asarray(hard_mask, dtype=bool)] = 0.0
     return s
+
+
+@dataclass(frozen=True)
+class Conditioning:
+    """The four σ floors and ceiling, as the opt sidecar's ``stage_config`` records them.
+
+    The one place where the floors meet :func:`condition_prior` and
+    :func:`condition_sigma_c`: :class:`pysuto.solver.Solver` (the QP and
+    ``objective_at``) and the solver diagnostics (the frames' ``z``) call the
+    methods here, so the objective they report is the one the QP weighted.
+    """
+
+    sigma_a_floor_abs:      float = SIGMA_A_FLOOR_ABS
+    sigma_a_floor_rel:      float = SIGMA_A_FLOOR_REL
+    sigma_a_ceiling_factor: float = SIGMA_A_CEILING_FACTOR
+    sigma_c_floor:          float = SIGMA_C_FLOOR
+
+    @classmethod
+    def from_stage_config(cls, stage_config: Optional[dict], run_id: str = "") -> "Conditioning":
+        """The floors an opt run recorded; see :func:`recorded_conditioning`."""
+        return cls(**recorded_conditioning(stage_config or {}, run_id))
+
+    def as_stage_config(self) -> dict:
+        """The four floors under the keys the opt sidecar's ``stage_config`` uses."""
+        return asdict(self)
+
+    def prior(self, a_0: np.ndarray, sigma_a: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """:func:`condition_prior` with these floors."""
+        return condition_prior(
+            a_0, sigma_a,
+            floor_abs      = self.sigma_a_floor_abs,
+            floor_rel      = self.sigma_a_floor_rel,
+            ceiling_factor = self.sigma_a_ceiling_factor,
+        )
+
+    def sigma_c(self, sigma_c: np.ndarray, hard_mask: Optional[np.ndarray] = None) -> np.ndarray:
+        """:func:`condition_sigma_c` with this floor."""
+        return condition_sigma_c(sigma_c, floor=self.sigma_c_floor, hard_mask=hard_mask)
+
+    def soft_sigma_c(self, sigma_c: np.ndarray, soft: np.ndarray, period: str) -> np.ndarray:
+        """σ_c of one period's rows, conditioned on the ``soft`` rows (a hard row has
+        no σ_c in the QP; it gets 1.0, unused).
+
+        Hard ⇔ σ_c = 0, so a soft row whose σ_c is NaN or at or below the floor breaks
+        the spec and raises ``ValueError`` — the floor never turns it into a near-hard
+        row (ADR 0019, 0035: fix the input).
+        """
+        out = np.ones(sigma_c.size)
+        out[soft] = self.sigma_c(sigma_c[soft])
+        bad = np.flatnonzero(soft & (out <= self.sigma_c_floor))
+        if bad.size:
+            raise ValueError(
+                f"period {period!r}: {bad.size} soft row(s) have sigma_c <= the floor "
+                f"{self.sigma_c_floor:g} (first positions in the period's rows "
+                f"{bad[:5].tolist()}); a soft row has sigma_c > 0 — fix the input and "
+                f"rebuild the constraint run"
+            )
+        return out
