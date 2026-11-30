@@ -1,64 +1,17 @@
 """icsg_comb.py
 ============
-Combine the per-vintage ICSG flow tables into icsg_flows_comb.csv.
+Combine the per-vintage ICSG tables of ``VintageTables`` into one flows, one stocks and one
+prices table.
+
+``combine_vintages`` renames the regions and the flow types, keeps the newest vintage's
+value of every flow cell and the stock levels of every vintage. The region renames are
+``icsg_labels.COMBINED_LABELS``.
 """
+from __future__ import annotations
+
 import pandas as pd
-import os
 
-
-
-
-
-REG_REN = {
-    # United States
-    "U.S.": "United States",
-    "United": "United States",
-
-    # Korea variants
-    "Korean": "South Korea",
-    "Korean Rep.": "South Korea",
-    "Korean rep.": "South Korea",
-    "North Korea": "North Korea",
-
-    # Congo variants
-    # the 2005 yearbook's "Congo" is DR Congo: icsg_clean relabels it (#85)
-    "Congo": "Congo Rep.",
-    "Congo Rep.": "Congo Rep.",
-    "Congo DR": "Congo, D.R.",
-    "Congo, D.R.": "Congo, D.R.",
-
-    # Czech
-    "Czech Rep.": "Czech Rep.",
-    "Czech Republic": "Czech Rep.",
-
-    # Dominican Republic
-    "Dominican Rep.": "Dominican Rep.",
-    "Dominican Republic": "Dominican Rep.",
-
-    # Russia
-    "Russian Fed.": "Russia",
-
-    # Serbia / Montenegro
-    "Serbia & Montenegro": "Serbia and Montenegro",
-
-    # Macedonia naming
-    "Macedonia": "North Macedonia",
-
-    # Belgium-Luxembourg variants
-    "Belgium- Luxembourg": "Belgium-Luxembourg",
-    "Belgium-Luxembourg": "Belgium-Luxembourg",
-
-    # Case issues
-    "kyrgyzstan": "Kyrgyzstan",
-
-    # Ambiguous / incomplete
-    "South": None,       # probably incomplete entry
-    "Others": None,      # not a country
-
-    # optional normalization
-    "Scandinavia": "Scandinavia"
-}
-
+from icsg_labels import COMBINED_LABELS
 
 PRICE_RENAME = {
 # COMEX prices
@@ -147,8 +100,8 @@ def rename_types(s, f):
 def rename_regions(s, f):
     """Standardize region names."""
 
-    s['Region'] = s['Region'].replace(REG_REN)
-    f['Region'] = f['Region'].replace(REG_REN)
+    s['Region'] = s['Region'].replace(COMBINED_LABELS)
+    f['Region'] = f['Region'].replace(COMBINED_LABELS)
 
     s = s.dropna(subset=['Region'])
     f = f.dropna(subset=['Region'])
@@ -233,24 +186,34 @@ def latest_vintage(f, f_key):
     return f[f['Value'] != 0].reset_index(drop=True)
 
 
-def main(vintages=(2005, 2014, 2023, 2025),
-         out_dir=r'data/proc/feedprep/icsg_clean'):
-    """Combine the per-vintage tables under ``out_dir`` and write the combined ones there."""
+def combine_vintages(tables):
+    """The tables of every vintage -> ``(stocks, flows, prices)``, each on one table.
 
+    Parameters
+    ----------
+    tables : mapping of vintage (the year of the yearbook, an int) to its
+        ``VintageTables``.
+
+    Returns
+    -------
+    stocks : the stock levels of every vintage (``stock_levels``).
+    flows : one row per flow cell, the newest vintage's value; a revision to zero
+        removes the cell (``latest_vintage``).
+    prices : one row per price, year and value type, the newest vintage's.
+    All three carry ``Year_loaded_from_file``, the vintage of each row.
+    """
     ps, ss, fs = [], [], []
-    base = out_dir
 
-    for y in vintages:
-
-        p = pd.read_csv(os.path.join(base, f'icsg_{y}_prices.csv'))
+    for y in sorted(tables):
+        p = tables[y].prices.copy()
         p['Year_loaded_from_file'] = y
         ps.append(p)
 
-        f = pd.read_csv(os.path.join(base, f'icsg_{y}_flows.csv'))
+        f = tables[y].flows.copy()
         f['Year_loaded_from_file'] = y
         fs.append(f)
 
-        s = pd.read_csv(os.path.join(base, f'icsg_{y}_stocks.csv'))
+        s = tables[y].stocks.copy()
         s['Year_loaded_from_file'] = y
         ss.append(s)
 
@@ -302,11 +265,4 @@ def main(vintages=(2005, 2014, 2023, 2025),
     if p.duplicated(subset=p_key).any():
         raise ValueError("duplicate price rows after the vintage dedup")
 
-    # ---------------- save ----------------
-
-    s.to_csv(os.path.join(out_dir, 'icsg_stocks.csv'), index=False)
-    f.to_csv(os.path.join(out_dir, 'icsg_flows.csv'), index=False)
-    p.to_csv(os.path.join(out_dir, 'icsg_prices.csv'), index=False)
-
-if __name__ == "__main__":
-    main()
+    return s, f, p

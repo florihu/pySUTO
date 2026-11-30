@@ -1,545 +1,88 @@
 """icsg_2005.py
 ============
-ICSG 2005 yearbook: sheet-to-flow parser (one `icsg_<vintage>.py` per yearbook layout).
+ICSG 2005 yearbook (``ICSG 2005 Statisctial Yearbook.xlsx``, the file name carries the
+typo): sheet-to-table parser.
+
+``read_yearbook(path)`` reads the workbook and returns its flows, stocks and prices as a
+``VintageTables`` in memory; ``icsg_yearbooks.parse_yearbooks`` combines the vintages and
+``icsg_clean.py`` writes the registered table. Nothing is written here.
 
 Values are kt Cu: the parse stamps ``Unit = 'kt'`` and the icsg feed's ``valuation_map``
 reads it as CC (contained copper), not gross mass.
 """
-import pandas as pd
-import numpy as np
+from __future__ import annotations
+
 import re
-import os
-import sys
 
+import numpy as np
+import pandas as pd
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "src"))
-from icsg_paths import get_path
+from icsg_labels import YEARBOOK_LABELS
 from pysuto.logging import get_logger
+from yearbook_common import (VintageTables, checks_stocks, clean_copper_price_table,
+                             clean_exchange_stocks, clean_pmc_stocks, promote_year_row)
 
 logger = get_logger(__name__)
 
+# One sheet -> (data type, process, supply/use). The sheets of one process are the halves
+# of its table (the printed table runs over two or three workbook sheets).
+SHEETS = {
+    'Semi_supply_1': ('Flow', 'Semi', 'Supply'),
+    'Semi_supply_2': ('Flow', 'Semi', 'Supply'),
+    'Table 25': ('Stock', 'PMC', None),
+    'sheet80': ('Stock', 'Exchange', None),
+    'Table 26': ('Price', None, None),
+    'Mining_1': ('Flow', 'Mining', 'Supply'),
+    'Mining_2': ('Flow', 'Mining', 'Supply'),
+    'Smelting_1': ('Flow', 'Smelting', 'Supply'),
+    'Smelting_2': ('Flow', 'Smelting', 'Supply'),
+    'Refining_1': ('Flow', 'Refining', 'Supply'),
+    'Refining_2': ('Flow', 'Refining', 'Supply'),
+    'Refining_3': ('Flow', 'Refining', 'Supply'),
+    'SXEW': ('Flow', 'SXEW', 'Supply'),
+    'Semi_use_1': ('Flow', 'Semi', 'Use'),
+    'Semi_use_2': ('Flow', 'Semi', 'Use'),
+}
+
+# The header row of a sheet, counted from the top: the column header is the first row of
+# every sheet but the SX-EW one, which has one title line above it.
+HEADER_ROW = 0
+HEADER_ROW_SXEW = 1
+
+# The exchange sheet is read with HEADER_ROW: its years sit in its second row, and its
+# data start at its fourth (two title lines and the year row come first).
+EXCHANGE_YEAR_ROW = 1
+EXCHANGE_FIRST_DATA_ROW = 3
+
+# The labels the workbook gives the first columns, as the table's own names; the
+# workbook breaks a header cell in several ways, so one name has many spellings.
+COLUMN_NAMES = {
+    'COUNTRY': 'Region',
+    'Source': 'Type',
+    'Feed': 'Type',
+    'Semis': 'Type',
+    'Semis-': 'Type',
+    'Source_x000d_\n1/': 'Type',
+    'Feed Type': 'Type',
+    'Feed Source  1/': 'Type',
+    'Semis- Type': 'Type',
+    'Semis Tye': 'Type',
+}
+
+# Price column -> (exchange, unit), in the order the workbook prints the columns.
+PRICE_COLUMNS = {
+    "Price_1": ("LME Cash", "$/metric tonne"),
+    "Price_2": ("LME Cash", "Cents/pound"),
+    "Price_3": ("COMEX", "$/metric tonne"),
+    "Price_4": ("COMEX", "Cents/pound"),
+    "Price_5": ("US Producer", "Cents/pound"),
+}
+
+# A producer-stock cell can hold "Region (type)" entries one after the other: the cell is
+# cut at a line break and where a bracket closes and a new region follows on the same
+# line, as in Korea's "... (producers) Korean Rep. (merchants) ..." cell (#35).
+PMC_CELL_SPLIT = r'_x000d_\n|(?<=\))\s+(?=[A-Za-z])'
 
-out_folder = r'data/proc/feedprep/icsg_clean'
-
-
-REGION_RENAME = {
-        # typos
-        'Philippppines':    'Philippines',
-        'OthOtheersrs':     'Others',
-        'kyrgyzstan':       'Kyrgyzstan',
-        # footnote suffixes
-        'Germany 1/':       'Germany',
-        'Zambia 2/':        'Zambia',
-        'Zambia 3/':        'Zambia',
-        'Congo, D.R.  1/':  'Congo, D.R.',
-        'Chile 1/':         'Chile',
-        'China 3/ 9/':      'China',
-        'United States 1/': 'United States',
-        'Others 6/':        'Others',
-        'Benelux 3/':        'Benelu',
-        # name consolidation
-        'U.S.':             'United States',
-        'Russian Fed.':     'Russia',
-        'Czech Rep.':       'Czech Republic',
-        'Dominican Rep.':   'Dominican Republic',
-        'Korean Rep.':      'South Korea',
-        'Korean rep.':      'South Korea',
-        'Korean':           'South Korea',
-        # Belgium variants
-        'Belgium-':             'Belgium-Luxembourg',
-        'Belgium- Luxembourg':  'Belgium-Luxembourg',
-        # Taiwan
-        'Taiwan (China)':   'Taiwan',
-        'Taipei, China':    'Taiwan',
-        # Congo
-        'Congo DR':         'Congo, D.R.',
-        'Congo Rep.':       'Congo',
-        # Serbia
-        'Serbia & Montenegro': 'Serbia',
-        # Macedonia
-        'Macedonia':        'North Macedonia',
-        # ambiguous truncations -> drop
-        'South':            None,
-        'United':           None,
-    }
-
-
-
-
-def icsg_2005(id=2005):
-
-    file_name = "ICSG 2005 Statisctial Yearbook.xlsx"
-    path = get_path(file_name)
-    
-
-    # Define the list as [Data_type, Process, Supply/Use]
-    sheet_dict = {
-        'Semi_supply_1': ('Flow', 'Semi', 'Supply'),
-        'Semi_supply_2': ('Flow', 'Semi', 'Supply'),
-        'Table 25': ('Stock', 'PMC', None),
-        'sheet80': ('Stock', 'Exchange', None),
-        'Table 26': ('Price', None, None),
-        'Mining_1': ('Flow', 'Mining', 'Supply'),
-        'Mining_2': ('Flow', 'Mining', 'Supply'),
-        'Smelting_1': ('Flow', 'Smelting', 'Supply'),
-        'Smelting_2': ('Flow', 'Smelting', 'Supply'),
-        'Refining_1': ('Flow', 'Refining', 'Supply'),
-        'Refining_2': ('Flow', 'Refining', 'Supply'),
-        'Refining_3': ('Flow', 'Refining', 'Supply'),
-        'SXEW': ('Flow', 'SXEW', 'Supply'),
-        'Semi_use_1': ('Flow', 'Semi', 'Use'),
-        'Semi_use_2': ('Flow', 'Semi', 'Use'),
-        
-        }
-
-
-    rename_dict = {
-        'COUNTRY': 'Region',
-        'Source': 'Type',
-        'Feed': 'Type',
-        'Semis': 'Type',
-        'Semis-': 'Type',
-        'Source_x000d_\n1/': 'Type',
-        'Feed Type': 'Type',
-        'Feed Source  1/': 'Type',
-        'Semis- Type': 'Type',
-        'Semis Tye': 'Type',
-
-        
-    }
-
-    flow_collect = []
-    stock_collect = []
-    price_collect = []
-
-    # The SX-EW table decides which merged refinery cells hold an electrowon value
-    sxew = sxew_region_years(clean_flows(pd.read_excel(path, sheet_name='SXEW', header=1),
-                                         'SXEW', 'SXEW', 'Supply', rename_dict))
-
-    for sheet, name in sheet_dict.items():
-
-        logger.debug(f"Processing sheet: {sheet} with data type: {name[0]}, process: {name[1]}, flow type: {name[2]}")
-        
-        data_type = name[0]
-        process = name[1]
-        flow_type = name[2]
-
-
-        if sheet == 'SXEW':
-            header = 1  # skip the first row for SXEW
-        else:
-            header = 0
-
-        df_init = pd.read_excel(path, sheet_name=sheet, header=header)
-       
-        if data_type =='Flow':
-            flow = clean_flows(df_init, sheet, process, flow_type, rename_dict, sxew=sxew)
-            flow_collect.append(flow)
-
-
-        elif data_type == 'Price' :
-            df_price = clean_copper_price_table(df_init, id=id)
-            price_collect.append(df_price)
-       
-        elif data_type == 'Stock'and process == 'PMC':
-
-            stock = clean_pmc_stocks(df_init)
-            checks_stocks(stock)
-            stock_collect .append(stock)
-
-        elif data_type == 'Stock' and process == 'Exchange':
-            stock = clean_exchange_stocks(df_init, id=id)
-            checks_stocks(stock)
-            stock_collect.append(stock)
-        else:
-            raise ValueError(f"Unknown data type {data_type} in sheet {sheet}")
-    
-
-    df_flow = pd.concat(flow_collect, ignore_index=True)
-    df_stock = pd.concat(stock_collect, ignore_index=True) if stock_collect else pd.DataFrame()
-    df_price = pd.concat(price_collect, ignore_index=True) if price_collect else pd.DataFrame()
-
-    os.makedirs(out_folder, exist_ok=True)
-    flow_path = os.path.join(out_folder, 'icsg_2005_flows.csv')
-    stock_path = os.path.join(out_folder, 'icsg_2005_stocks.csv')
-    price_path = os.path.join(out_folder, 'icsg_2005_prices.csv')
-    df_flow.to_csv(flow_path, index=False)
-    df_stock.to_csv(stock_path, index=False)
-    df_price.to_csv(price_path, index=False)
-
-    return df_flow, df_stock, df_price
-
-def checks_stocks(df):
-    #1 there is per Type Region Stock_type Year a unique value
-    duplicates = df[df.duplicated(subset=['Type', 'Region', 'Stock_type', 'Year'], keep=False)]
-    if not duplicates.empty:
-        logger.warning(f"Duplicate entries found for the same Type, Region, Stock_type, Year combination:\n{duplicates}")
-
-    # there are NaN anywhere
-    if df.isnull().any().any():
-        logger.warning("NaN values found in the DataFrame")
-    # Year col is int and there are no negative values in Value column
-    if not pd.api.types.is_integer_dtype(df['Year']):
-        logger.warning("Year column is not of integer type")
-
-    if (df['Value'] < 0).any():
-        logger.warning("Negative values found in Value column")
-
-def clean_exchange_stocks(df_raw, id, start =3):
-
-    df = df_raw.copy()
-
-    col = df.iloc[1, :].to_list()
-    df.columns = col
-
-    df = df.iloc[start:, :].reset_index(drop=True)
-
-  
-
-    df = df.rename(columns={df.columns[0]: "Region"})
-
-    # --------------------------------------------------
-    # 2️⃣ Identify exchange blocks
-    # --------------------------------------------------
-
-    current_exchange = "LME"   # default (everything before COMEX)
-    exchange_list = []
-
-    for val in df["Region"]:
-
-        val_str = str(val).strip().upper()
-
-        if val_str == "COMEX":
-            current_exchange = "COMEX"
-            exchange_list.append(current_exchange)
-            continue
-
-        if val_str == "SHFE":
-            current_exchange = "SHFE"
-            exchange_list.append(current_exchange)
-            continue
-
-        exchange_list.append(current_exchange)
-
-    df["Exchange_type"] = exchange_list
-
-    # --------------------------------------------------
-    # 3️⃣ Remove header and total rows
-    # --------------------------------------------------
-    df = df[
-        ~df["Region"].str.contains(
-            r"LONDON METAL EXCHANGE|TOTAL|Total",
-            case=False,
-            na=False
-        )
-    ]
-
-    # --------------------------------------------------
-    # 4️⃣ Identify year columns
-    # --------------------------------------------------
-    year_cols = [c for c in df.columns if re.match(r"^\d{4}$", str(c))]
-
-    # --------------------------------------------------
-    # 5️⃣ Melt to long format
-    # --------------------------------------------------
-    df_long = df.melt(
-        id_vars=["Region", "Exchange_type"],
-        value_vars=year_cols,
-        var_name="Year",
-        value_name="Value"
-    )
-
-    # --------------------------------------------------
-    # 6️⃣ Clean numeric values
-    # --------------------------------------------------
-    df_long["Value"] = (
-        df_long["Value"]
-        .astype(str)
-        .str.replace(",", ".", regex=False)   # comma → decimal
-    )
-
-    df_long["Value"] = pd.to_numeric(df_long["Value"], errors="coerce")
-    df_long = df_long.dropna(subset=["Value"])
-
-    # --------------------------------------------------
-    # 7️⃣ Assign correct Region for COMEX / SHFE
-    # --------------------------------------------------
-    df_long["Region"] = df_long["Region"].str.strip()
-
-    df_long.loc[df_long["Exchange_type"] == "COMEX", "Region"] = "United States"
-    df_long.loc[df_long["Exchange_type"] == "SHFE", "Region"] = "China"
-
-    # --------------------------------------------------
-    # 8️⃣ Build final clean table
-    # --------------------------------------------------
-    df_clean = pd.DataFrame({
-        "Stock_type": "exchanges",
-        "Exchange_type": df_long["Exchange_type"],
-        "Region": df_long["Region"],
-        "Year": pd.to_numeric(df_long["Year"], errors="coerce"),
-        "Value": df_long["Value"],
-        "Unit": "kt"
-    })
-
-    df_clean = df_clean.reset_index(drop=True)
-
-    # stock_type upper letter
-    df_clean["Stock_type"] = df_clean["Stock_type"].str.title()
-    #rename exchange type col in type
-    df_clean = df_clean.rename(columns={"Exchange_type": "Type"})
-
-    # filter NaN; a reported zero is a level (#35)
-    df_clean = df_clean[df_clean['Value'].notna()].reset_index(drop=True)
-    return df_clean
-
-def clean_copper_price_table(df_raw, id):
-
-    df = df_raw.copy()
-
-    # -------------------------------------------------
-    # 1. Force proper column names
-    # -------------------------------------------------
-
-    # First column = year/period column
-    df = df.rename(columns={df.columns[0]: "Year_raw"})
-
-    # Rename remaining columns generically
-    value_cols = []
-    for i, col in enumerate(df.columns[1:], start=1):
-        new_name = f"Price_{i}"
-        df = df.rename(columns={col: new_name})
-        value_cols.append(new_name)
-
-    # Ensure Year_raw is a Series
-    if isinstance(df["Year_raw"], pd.DataFrame):
-        df["Year_raw"] = df["Year_raw"].iloc[:, 0]
-
-    df["Year_raw"] = df["Year_raw"].astype(str).str.strip()
-
-    # -------------------------------------------------
-    # 2. Identify Annual blocks
-    # -------------------------------------------------
-
-    df["Type"] = np.where(
-        df["Year_raw"].str.contains("ANNUAL", case=False, na=False),
-        df["Year_raw"],
-        np.nan
-    )
-
-    df["Type"] = df["Type"].ffill()
-
-    # -------------------------------------------------
-    # 3. Extract numeric years
-    # -------------------------------------------------
-
-    df["Year"] = pd.to_numeric(df["Year_raw"], errors="coerce")
-
-    df = df[df["Year"].notna()]
-    df["Year"] = df["Year"].astype(int)
-
-    # -------------------------------------------------
-    # 4. Melt to long
-    # -------------------------------------------------
-
-    df_long = df.melt(
-        id_vars=["Year", "Type"],
-        value_vars=value_cols,
-        var_name="Column",
-        value_name="Value"
-    )
-
-    # -------------------------------------------------
-    # 5. Clean numeric values
-    # -------------------------------------------------
-
-    df_long["Value"] = (
-        df_long["Value"]
-        .astype(str)
-        .str.replace(",", "", regex=False)
-    )
-
-    df_long["Value"] = pd.to_numeric(df_long["Value"], errors="coerce")
-
-    df_long = df_long[df_long["Value"].notna()]
-
-    # -------------------------------------------------
-    # 6. Map columns to exchanges
-    # -------------------------------------------------
-
-    exchange_map = {
-        "Price_1": ("LME Cash", "$/metric tonne"),
-        "Price_2": ("LME Cash", "Cents/pound"),
-        "Price_3": ("COMEX", "$/metric tonne"),
-        "Price_4": ("COMEX", "Cents/pound"),
-        "Price_5": ("US Producer", "Cents/pound")
-    }
-
-    df_long["Exchange_type"] = df_long["Column"].map(
-        lambda x: exchange_map.get(x, ("Unknown", None))[0]
-    )
-
-    df_long["Unit"] = df_long["Column"].map(
-        lambda x: exchange_map.get(x, ("Unknown", None))[1]
-    )
-
-    # -------------------------------------------------
-    # 7. Clean value type
-    # -------------------------------------------------
-
-    df_long["Value_type"] = (
-        df_long["Type"]
-        .str.replace("ANNUAL ", "", regex=False)
-        .str.replace("AVERAGES", "AVERAGE", regex=False)
-        .str.title()
-    )
-
-    # -------------------------------------------------
-    # 8. Final output
-    # -------------------------------------------------
-
-    df_long = df_long[
-        ["Year", "Value", "Exchange_type", "Unit", "Value_type"]
-    ]
-
-    df_long = df_long.sort_values(
-        ["Year", "Exchange_type", "Value_type"]
-    ).reset_index(drop=True)
-
-    return df_long
-
-def clean_pmc_stocks(df_raw):
-    df = df_raw.copy()
-
-    # --- 1. Promote first row as header and clean ---
-    header = (
-        df.iloc[0]
-        .astype(str)
-        .str.replace(r'_x000d_', ' ', regex=True)
-        .str.replace('\n', ' ', regex=False)
-        .str.strip()
-    )
-    df.columns = header
-
-    # identify last row with 'TOTAL COUNTRY STOCKS'
-    total_row = df[df[df.columns[0]].str.contains('TOTAL COUNTRY STOCKS', na=False)].index
-
-    # if found, keep only rows before this row
-    if not total_row.empty:
-        df = df.iloc[1:total_row[0], :].reset_index(drop=True)
-    
-    # --- 2. Keep only rows with meaningful first column ---
-    df = df[df[df.columns[0]].notna()]
-
-    # --- 3. Identify year columns ---
-    year_cols = [
-        c for c in df.columns
-        if str(c).replace('.', '', 1).isdigit()
-        and 1900 <= int(float(c)) <= 2100
-    ]
-
-    # --- 4. Melt to long format ---
-    df_long = df.melt(
-        id_vars=[df.columns[0]],
-        value_vars=year_cols,
-        var_name='Year',
-        value_name='Value'
-    )
-    df_long = df_long[df_long['Value'].notna()]
-
-    # --- 5. Explode multi-value rows ---
-    def explode_row(row):
-        # Split multiple entries in first column: at line breaks and where a new
-        # "Region (type)" follows a closing bracket on the same line, as in
-        # Korea's "... (producers) Korean Rep. (merchants) ..." cell (#35)
-        parts = re.split(r'_x000d_\n|(?<=\))\s+(?=[A-Za-z])', str(row[df.columns[0]]))
-        # Split multiple values in Value column
-        values = str(row['Value']).replace(',', '').split('_x000d_\n')
-        # If numbers don't match parts, pad with NaN
-        if len(values) < len(parts):
-            values += [np.nan] * (len(parts) - len(values))
-        elif len(values) > len(parts):
-            # Sometimes the last part is "total", ignore it
-            values = values[:len(parts)]
-        # Create exploded rows
-        exploded = []
-        for p, v in zip(parts, values):
-            exploded.append({'STOCK_TYPE_AND_COUNTRY': p.strip(), 'Year': row['Year'], 'Value': float(v)})
-        return exploded
-
-    exploded_rows = []
-    for _, r in df_long.iterrows():
-        exploded_rows.extend(explode_row(r))
-
-    df_exp = pd.DataFrame(exploded_rows)
-
-    # --- 6. Parse Region and Stock_type ---
-    def parse_stock_region(x):
-        # Skip summary and source rows
-        if re.search(r'summary|sources', x, re.IGNORECASE):
-            return pd.Series([np.nan, np.nan])
-        match = re.match(r'(.*?)[ ]*\((.*?)\)', x)
-        if match:
-            region = match.group(1).strip()
-            stype = match.group(2).strip().lower()
-            return pd.Series([region, stype])
-        # a region's printed total ("Japan Total", "Germany Total  4/") is a
-        # level: the only one China and the Philippines print (#35)
-        match = re.match(r'(.*?)\s+total\b', x, re.IGNORECASE)
-        if match:
-            return pd.Series([match.group(1).strip(), 'total'])
-        if re.search(r'total', x, re.IGNORECASE):
-            return pd.Series([np.nan, np.nan])
-        return pd.Series([x.strip(), np.nan])
-
-    df_exp[['Region','Stock_type']] = df_exp['STOCK_TYPE_AND_COUNTRY'].apply(parse_stock_region)
-
-    # --- 7. Drop rows with NaN Region or Value ---
-    df_exp = df_exp.dropna(subset=['Region','Value'])
-
-    # --- 8. Map known exchanges ---
-    exchange_map = {'COMEX':'United States','SHFE':'China','LONDON METAL EXCHANGE':'Multiple','TOTAL EXCHANGES':'Multiple'}
-    df_exp['Region'] = df_exp['Region'].replace(exchange_map)
-
-    # --- 9. Fill unknown Stock_type if possible ---
-    df_exp['Stock_type'] = df_exp['Stock_type'].fillna('unknown')
-
-    # --- 10. Add Unit ---
-    df_exp['Unit'] = 'kt'
-
-    # --- 11. Keep only final columns ---
-    df_clean = df_exp[['Stock_type','Region','Year','Value','Unit']]
-    df_clean['Year'] = pd.to_numeric(df_clean['Year'], errors='coerce')
-    df_clean = df_clean.dropna(subset=['Year']).reset_index(drop=True)
-    
-
-    # replace unknown with total and make the first letter in Stock_type large
-    df_clean['Stock_type'] = df_clean['Stock_type'].replace('unknown', 'Total')
-    df_clean['Stock_type'] = df_clean['Stock_type'].str.title()
-    df_clean['Region'] = df_clean['Region'].replace({'Others  2/': 'Others'}) 
-
-    # rename stock stype to type
-    df_clean = df_clean.rename(columns={'Stock_type': 'Type'})
-    df_clean['Stock_type'] = 'PMC'
-
-    # clean Type col
-    tr ={'P(Prorodduucceersrs':'Producers'}
-
-    rr = {'UU.SS.':'U.S.'}
-
-    df_clean['Type'] = df_clean['Type'].replace(tr)
-    df_clean['Region'] = df_clean['Region'].replace(rr)
-
-    # a reported zero is a level (#35)
-    df_clean = df_clean[df_clean['Value'].notna()].reset_index(drop=True)
-
-
-    #make year an int col
-    df_clean['Year'] = df_clean['Year'].astype(int)
-
-    # if the value for U.S. producers is 1212.99 then change it to 12.9
-    df_clean.loc[(df_clean['Region'] == 'U.S.') & (df_clean['Type'] == 'Producers') & (df_clean['Value'] == 1212.99), 'Value'] = 12.9
-
-    return df_clean
 
 def sxew_region_years(df_sxew):
     """(Region, Year) pairs the yearbook's SX-EW table reports output for."""
@@ -562,7 +105,7 @@ def _cell_types(types, n_values, region, col, sxew):
         return types
     name = str(region).strip()
     year = re.search(r'\d{4}', str(col))
-    if year is None or (REGION_RENAME.get(name, name), int(year.group())) in sxew:
+    if year is None or (YEARBOOK_LABELS.get(name, name), int(year.group())) in sxew:
         return types
     return [t for t in types if t != 'Electrowon']
 
@@ -579,9 +122,6 @@ def clean_flows(df_init, sheet, process, flow_type, rename_dict, sxew=None):
     (``sxew_region_years``); a cell with fewer values than types drops its
     Electrowon type outside them (``_cell_types``).
     """
-
-    import numpy as np
-    import pandas as pd
 
     df = df_init.copy()
 
@@ -708,7 +248,7 @@ def clean_flows(df_init, sheet, process, flow_type, rename_dict, sxew=None):
 
     # ── 16. Fix known region typos ────────────────────────────
     
-    df['Region'] = df['Region'].replace(REGION_RENAME)
+    df['Region'] = df['Region'].replace(YEARBOOK_LABELS)
 
     # ── 17. Drop redundant Total rows last ────────────────────
     total_mask = df['Type'].str.contains(r'\bTotal\b', case=False, na=False)
@@ -727,6 +267,47 @@ def clean_flows(df_init, sheet, process, flow_type, rename_dict, sxew=None):
     return df
 
 
+def read_yearbook(path):
+    """The 2005 yearbook workbook at ``path`` -> a ``VintageTables``.
 
-if __name__ == "__main__":
-    icsg_2005()
+    The SX-EW sheet is read first: it tells ``clean_flows`` which merged refinery cells
+    hold an electrowon value (``_cell_types``). The U.S. producer stock level is read
+    as printed: the workbook holds no cell that needs a repair (the 2014 workbook prints
+    that row with superimposed digits, and its parser derives the level instead).
+
+    Parameters
+    ----------
+    path : the ``ICSG 2005 Statisctial Yearbook.xlsx`` workbook.
+
+    Returns
+    -------
+    VintageTables with ``flows`` (the twelve flow sheets), ``stocks`` (the producer,
+    merchant and consumer sheet plus the exchange sheet) and ``prices``.
+    """
+    sxew = sxew_region_years(clean_flows(
+        pd.read_excel(path, sheet_name='SXEW', header=HEADER_ROW_SXEW),
+        'SXEW', 'SXEW', 'Supply', COLUMN_NAMES))
+
+    flows, stocks, prices = [], [], []
+    for sheet, (dtype, process, flow_type) in SHEETS.items():
+        logger.debug(f"Processing sheet: {sheet} with data type: {dtype}, process: {process}, flow type: {flow_type}")
+        header = HEADER_ROW_SXEW if sheet == 'SXEW' else HEADER_ROW
+        df_init = pd.read_excel(path, sheet_name=sheet, header=header)
+
+        if dtype == 'Flow':
+            flows.append(clean_flows(df_init, sheet, process, flow_type, COLUMN_NAMES,
+                                     sxew=sxew))
+        elif dtype == 'Price':
+            prices.append(clean_copper_price_table(df_init, PRICE_COLUMNS))
+        else:
+            if process == 'PMC':
+                stock = clean_pmc_stocks(df_init, split_cell=PMC_CELL_SPLIT)
+            else:
+                stock = clean_exchange_stocks(promote_year_row(
+                    df_init, EXCHANGE_YEAR_ROW, EXCHANGE_FIRST_DATA_ROW))
+            checks_stocks(stock)
+            stocks.append(stock)
+
+    return VintageTables(pd.concat(flows, ignore_index=True),
+                         pd.concat(stocks, ignore_index=True),
+                         pd.concat(prices, ignore_index=True))

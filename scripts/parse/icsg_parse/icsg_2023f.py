@@ -1,134 +1,70 @@
 """icsg_2023f.py
 =============
-ICSG 2023 and 2025 yearbooks (one layout): sheet-to-flow parser.
+ICSG 2023 and 2025 yearbooks (one layout, ``ICSG 2023 Statistical Yearbook.xlsx`` and
+``ICSG 2025 Statistical Yearbook.xlsx``): sheet-to-table parser.
+
+``read_yearbook(path)`` reads one workbook and returns its flows, stocks and prices as a
+``VintageTables`` in memory; ``icsg_yearbooks.parse_yearbooks`` combines the vintages and
+``icsg_clean.py`` writes the registered table. Nothing is written here.
 
 Values are kt Cu: the parse stamps ``Unit = 'kt'`` and the icsg feed's ``valuation_map``
 reads it as CC (contained copper), not gross mass.
 """
-import pandas as pd
-import numpy as np
+from __future__ import annotations
+
 import re
-import os
-import sys
+
+import numpy as np
+import pandas as pd
+
+from icsg_labels import EXCHANGE_REGIONS, YEARBOOK_LABELS
+from yearbook_common import VintageTables
+
+# The flow sheets: sheet -> [process, supply/use]. Sheets '8.Stock' and '9.Price' hold the
+# stocks and the prices.
+FLOW_SHEETS = {
+    '3.Mine': ['Mining', 'Supply'],
+    '4.Sml': ['Smelting', 'Supply'],
+    '5.Ref': ['Refining', 'Supply'],
+    '6.SXEW': ['SXEW', 'Supply'],
+    '7.Usage': ['Semi', 'Use'],
+    '10.Semis': ['Semi', 'Supply'],
+}
+
+# The header row of a sheet, counted from the top: two title lines sit above the column
+# header of the flow sheets and of the stock sheet; the price sheet has no header row
+# (``clean_prices_struc`` reads its exchange names from the second row).
+HEADER_ROW = 2
+
+# The labels the workbook gives the first columns, as the table's own names.
+COLUMN_NAMES = {
+    'COUNTRY': 'Region',
+    'Source': 'Type',
+    'Feed': 'Type',
+    'Semis': 'Type',
+}
 
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "src"))
-from icsg_paths import get_path
-from pysuto.logging import get_logger
+def read_yearbook(path):
+    """One 2023-layout yearbook workbook at ``path`` -> a ``VintageTables``.
+
+    Parameters
+    ----------
+    path : the ``ICSG 2023 Statistical Yearbook.xlsx`` or ``ICSG 2025 Statistical
+        Yearbook.xlsx`` workbook (the layout is the same).
+
+    Returns
+    -------
+    VintageTables with ``flows`` (the six flow sheets), ``stocks`` and ``prices``.
+    """
+    stocks = clean_stock(pd.read_excel(path, sheet_name='8.Stock', header=HEADER_ROW))
+    prices = clean_prices_struc(pd.read_excel(path, sheet_name='9.Price'))
+    flows = [load_flows_struc(pd.read_excel(path, sheet_name=sheet, header=HEADER_ROW),
+                              sheet, process, flow_type, COLUMN_NAMES, name=sheet)
+             for sheet, (process, flow_type) in FLOW_SHEETS.items()]
+    return VintageTables(pd.concat(flows, ignore_index=True), stocks, prices)
 
 
-
-logger = get_logger(__name__)
-out_folder = r'data/proc/feedprep/icsg_clean'
-
-
-REGION_RENAME = {
-        # typos
-        'Philippppines':    'Philippines',
-        'OthOtheersrs':     'Others',
-        'kyrgyzstan':       'Kyrgyzstan',
-        # footnote suffixes
-        'Germany 1/':       'Germany',
-        'Zambia 2/':        'Zambia',
-        'Zambia 3/':        'Zambia',
-        'Congo, D.R.  1/':  'Congo, D.R.',
-        'Chile 1/':         'Chile',
-        'China 3/ 9/':      'China',
-        'United States 1/': 'United States',
-        'Others 6/':        'Others',
-        'Benelux 3/':        'Benelu',
-        # name consolidation
-        'U.S.':             'United States',
-        'Russian Fed.':     'Russia',
-        'Czech Rep.':       'Czech Republic',
-        'Dominican Rep.':   'Dominican Republic',
-        'Korean Rep.':      'South Korea',
-        'Korean rep.':      'South Korea',
-        'Korean':           'South Korea',
-        # Belgium variants
-        'Belgium-':             'Belgium-Luxembourg',
-        'Belgium- Luxembourg':  'Belgium-Luxembourg',
-        # Taiwan
-        'Taiwan (China)':   'Taiwan',
-        'Taipei, China':    'Taiwan',
-        # Congo
-        'Congo DR':         'Congo, D.R.',
-        'Congo Rep.':       'Congo',
-        # Serbia
-        'Serbia & Montenegro': 'Serbia',
-        # Macedonia
-        'Macedonia':        'North Macedonia',
-        # ambiguous truncations -> drop
-        'South':            None,
-        'United':           None,
-    }
-
-
-
-def icsg_loader(file_name = r'ICSG 2023 Statistical Yearbook.xlsx', id=2023):
-
-    '''
-    This loader is valid for released Excel files starting from 2023
-    '''
-    path = get_path(file_name)
-
-    # Define the list as [Process, Supply/Use]
-    sheet_dict = {
-        '3.Mine': ['Mining', 'Supply'],
-        '4.Sml': ['Smelting', 'Supply'],
-        '5.Ref': ['Refining', 'Supply'],
-        '6.SXEW': ['SXEW', 'Supply'],
-        '7.Usage': ['Semi', 'Use'],
-        '10.Semis': ['Semi', 'Supply'],
-       # '9.Price': ('Price', None, None), 
-       # '8.Stock': ('Stock', None, None),
-    }
-
-    rename_dict = {
-        'COUNTRY': 'Region',
-        'Source': 'Type',
-        'Feed': 'Type',
-        'Semis': 'Type',
-    }
-
-    
-
-    stck = pd.read_excel(path, sheet_name='8.Stock', header=2)
-    stckcl = clean_stock(stck)
-    
-
-    p = pd.read_excel(path, sheet_name='9.Price')
-    pc = clean_prices_struc(p)
-
-
-    fcol = []
-
-    for sheet, name in sheet_dict.items():
-
-        process = name[0]
-        flow_type = name[1]
-
-        df_init = pd.read_excel(path, sheet_name=sheet, header=2)
-
-        df = load_flows_struc(df_init, sheet, process, flow_type, rename_dict, name=sheet)
-        
-        fcol.append(df)
-    
-
-    flows = pd.concat(fcol, ignore_index=True)
-
-
-    #save
-    os.makedirs(out_folder, exist_ok=True)
-    flow_path = os.path.join(out_folder, f'icsg_{id}_flows.csv')
-    stock_path = os.path.join(out_folder, f'icsg_{id}_stocks.csv')
-    price_path = os.path.join(out_folder, f'icsg_{id}_prices.csv')
-    flows.to_csv(flow_path, index=False)
-    stckcl.to_csv(stock_path, index=False)
-    pc.to_csv(price_path, index=False)
-
-
-    
 def clean_prices_struc(df_raw):
 
     df = df_raw.copy()
@@ -172,7 +108,6 @@ def clean_prices_struc(df_raw):
     return df
 
 
-
 def clean_stock(df_raw):
 
     df = df_raw.copy()
@@ -193,7 +128,7 @@ def clean_stock(df_raw):
     #rename first column in type_help
     ex = ex.rename(columns={ex.columns[0]: 'Type'})
     ex['Region'] = ex['Type'].str.strip()
-    ex['Region'] = ex['Region'].replace({'COMEX': 'United States', 'SHFE': 'China'})
+    ex['Region'] = ex['Region'].replace(EXCHANGE_REGIONS)
     ex['Stock_type'] = 'Exchanges'
     #in type col replace all country names with lme
     ex['Type'] = ex['Type'].where(ex['Type'].str.contains(r'COMEX|SHFE', na=False), other='LME')
@@ -240,6 +175,7 @@ def clean_stock(df_raw):
 
 
     return df
+
 
 def load_flows_struc(df_init, sheet, process, flow_type, rename_dict, name):
 
@@ -315,16 +251,9 @@ def load_flows_struc(df_init, sheet, process, flow_type, rename_dict, name):
     df = df[~(total_mask & has_specific_value)]
 
     # –– 17. region renaming with validation ──────────────────────────────────────
-    df['Region'] = df['Region'].replace(REGION_RENAME)
+    df['Region'] = df['Region'].replace(YEARBOOK_LABELS)
 
     # ── 17. final reset ──────────────────────────────────────────────────────
     df = df.reset_index(drop=True)
 
     return df
-
-if __name__ == "__main__":
-
-  file_name = r'ICSG 2025 Statistical Yearbook.xlsx'
-  icsg_loader(file_name, id = 2025)
-  file_name = r'ICSG 2023 Statistical Yearbook.xlsx'
-  icsg_loader(file_name, id = 2023)
