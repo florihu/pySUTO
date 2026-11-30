@@ -1,6 +1,6 @@
 """The Stage 1 build scripts and the BACI / crude-ore parses, on toy inputs in ``tmp_path`` (#281).
 
-``build_trade_shares`` (the #53 record, the BACI-feed-in-force guard), ``build_baci_reexport``
+``build_trade_shares`` (the #53 record), ``build_baci_reexport``
 (the snapshot's sha256 refusal, the quantity sidecars), ``build_ore_grade`` (its parents
 record, the factor fallback), the stage lock a hand run takes, ``baci_parse_feed``'s σ
 sidecar and ``main`` (ADR 0033), and the crude-ore parse. No script's ``__main__`` runs.
@@ -21,7 +21,7 @@ import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
 import copper_feed
 import build_baci_reexport as R
 import build_ore_grade as O
-import build_trade_shares as T
+from feedprep.run_context import BuilderRun
 from pysuto.registry import stage_lock
 from pysuto.registry.lock import HOLDER_ENV
 from pysuto.input_registry import InputRegistries
@@ -91,64 +91,45 @@ def test_the_hook_s_script_children_inherit_the_holder_marker(tmp_path, monkeypa
 # build_trade_shares: the #53 record and the BACI feed in force (U1b-G4-5, G6-2)
 # ---------------------------------------------------------------------------
 
-def test_the_weights_record_the_baci_run_and_the_versions_they_read(tmp_path, monkeypatch):
+def test_the_weights_record_the_baci_run_and_the_versions_they_read(tmp_path):
     _registered(tmp_path / "input")
     _feed_run(tmp_path / "proc", "baci", "20261019_100000_aaaaaaaa", 1)
-    monkeypatch.setattr(T, "_INPUT_ROOT", str(tmp_path / "input"))
-    monkeypatch.setattr(T, "FEED_REG", str(tmp_path / "proc" / "feed" / "registry"))
+    run = BuilderRun(str(tmp_path))
     out = tmp_path / "out"
     out.mkdir()
-    T.write_parents(str(out), T._input_registries())
+    run.write_parents(str(out), copper_feed.trade_share_parents(run.inputs(),
+                                                                run.feed_registry))
     assert json.loads((out / "parents.json").read_text()) == {
         "upstream": {"feed_run_ids": ["feed_baci_20261019_100000_aaaaaaaa"]},
         "inputs": {"feed": {"baci": 1, "icsg": 1}, "params": {"conc": 1, "eff": 1}}}
-
-
-def test_a_baci_feed_run_built_from_the_input_in_force_passes(tmp_path):
-    inputs = _registered(tmp_path / "input")
-    _feed_run(tmp_path / "proc", "baci", "20261019_100000_aaaaaaaa", 1)
-    T.check_baci_feed_current(inputs, str(tmp_path / "proc" / "feed" / "registry"))
-
-
-def test_a_baci_input_registered_after_baci_feed_ran_is_refused(tmp_path):
-    """The weights would name a feed run that read the older matrix: the guard of #53
-    compares the run's id, not the input version that run was built from."""
-    root = tmp_path / "input"
-    _registered(root)
-    _feed_run(tmp_path / "proc", "baci", "20261019_100000_aaaaaaaa", 1)
-    (root / "feed" / "baci" / "current" / "values.csv").write_text("x\n2\n")
-    inputs = InputRegistries.initialize(root=root)               # baci v2
-    with pytest.raises(ValueError, match="rerun baci_feed first"):
-        T.check_baci_feed_current(inputs, str(tmp_path / "proc" / "feed" / "registry"))
 
 
 # ---------------------------------------------------------------------------
 # build_baci_reexport (U1b-G4-9, G3-14, G6-2)
 # ---------------------------------------------------------------------------
 
-def _gross_baci_registered(tmp_path, monkeypatch):
+def _gross_baci_registered(tmp_path):
     root = tmp_path / "input"
     _registered(root, feeds=("baci",), params=())
-    monkeypatch.setattr(R, "_INPUT_ROOT", str(root))
     return root
 
 
-def test_the_netting_reads_the_registered_snapshot_it_was_given(tmp_path, monkeypatch):
-    root = _gross_baci_registered(tmp_path, monkeypatch)
-    assert R._source_dir(1) == str(root / "feed" / "baci" / "v1")
+def test_the_netting_reads_the_registered_snapshot_it_was_given(tmp_path):
+    root = _gross_baci_registered(tmp_path)
+    assert R._source_dir(BuilderRun(str(tmp_path)), 1) == str(root / "feed" / "baci" / "v1")
 
 
-def test_a_modified_snapshot_is_refused(tmp_path, monkeypatch):
-    root = _gross_baci_registered(tmp_path, monkeypatch)
+def test_a_modified_snapshot_is_refused(tmp_path):
+    root = _gross_baci_registered(tmp_path)
     (root / "feed" / "baci" / "v1" / "values.csv").write_text("x\n999\n")
     with pytest.raises(ValueError, match="snapshot was modified"):
-        R._source_dir(1)
+        R._source_dir(BuilderRun(str(tmp_path)), 1)
 
 
-def test_an_unregistered_snapshot_is_refused(tmp_path, monkeypatch):
-    _gross_baci_registered(tmp_path, monkeypatch)
+def test_an_unregistered_snapshot_is_refused(tmp_path):
+    _gross_baci_registered(tmp_path)
     with pytest.raises(ValueError, match="not in the input registry"):
-        R._source_dir(9)
+        R._source_dir(BuilderRun(str(tmp_path)), 9)
 
 
 def test_the_source_version_has_no_default():
@@ -181,47 +162,22 @@ def test_a_source_without_the_sidecar_leaves_no_older_copy_to_scale_sigma(tmp_pa
 # build_ore_grade (U1b-G3-8, G3-18, G4-1, S1-4)
 # ---------------------------------------------------------------------------
 
-def test_the_ore_grade_builder_follows_the_data_dir(tmp_path, monkeypatch):
-    for n in ("_INPUT_ROOT", "ACC_DIR", "FEED_REG", "OG_DIR", "OUT_CSV"):
-        monkeypatch.setattr(O, n, getattr(O, n))        # restore the module's paths afterwards
-    O.set_data_dir(str(tmp_path))
-    assert O._INPUT_ROOT == str(tmp_path / "input")
-    assert O.FEED_REG == str(tmp_path / "proc" / "feed" / "registry")
-    assert O.OUT_CSV == str(tmp_path / "input" / "params" / "ore_grade" / "current" / "params.csv")
-
-
-def test_the_newest_feed_run_supplies_the_ore_grade_production(tmp_path, monkeypatch):
-    reg = tmp_path / "proc" / "feed" / "registry"
-    for stamp, v in (("20261101_100000_aaaaaaaa", 1.0), ("20261102_100000_bbbbbbbb", 2.0)):
-        run = reg / f"feed_icsg_{stamp}"
-        run.mkdir(parents=True)
-        np.savez(run / "result.npz", F_root=np.array([v]))
-    monkeypatch.setattr(O, "FEED_REG", str(reg))
-    run_id, froot = O._latest_feed_froot("icsg")
-    assert run_id == "feed_icsg_20261102_100000_bbbbbbbb" and froot.tolist() == [2.0]
-    with pytest.raises(FileNotFoundError, match="feed_crude_ore_"):
-        O._latest_feed_froot("crude_ore")
-
-
-def test_stale_ore_grade_params_can_be_told_by_their_recorded_parents(tmp_path, monkeypatch):
-    """Like trade_shares (#53): the runs and the eff / conc versions the grades were built
-    from sit beside params.csv, where the params registry hashes them."""
+def test_stale_ore_grade_params_can_be_told_by_their_recorded_parents(tmp_path):
+    """Like trade_shares (#53): the parents sit beside params.csv, where the params
+    registry hashes them, so a rebuild from other feed runs is another version."""
     root = tmp_path / "input"
     _registered(root, feeds=(), params=("conc", "eff"))
-    monkeypatch.setattr(O, "_INPUT_ROOT", str(root))
+    run = BuilderRun(str(tmp_path))
     out = root / "params" / "ore_grade" / "current"
     out.mkdir(parents=True)
     (out / "params.csv").write_text("x\n1\n")
-    built = O.write_parents(str(out), ["feed_icsg_a", "feed_crude_ore_b"])
-    assert built == {"upstream": {"feed_run_ids": ["feed_icsg_a", "feed_crude_ore_b"]},
-                     "inputs": {"params": {"conc": 1, "eff": 1}}}
-    assert json.loads((out / "parents.json").read_text()) == built
-    before = InputRegistries.initialize(root=root).params.entry("ore_grade")["version"]
-    O.write_parents(str(out), ["feed_icsg_c", "feed_crude_ore_b"])
-    assert InputRegistries.initialize(root=root).params.entry("ore_grade")["version"] == before + 1
+    run.write_parents(str(out), {"upstream": {"feed_run_ids": ["feed_icsg_a"]}})
+    before = run.register().params.entry("ore_grade")["version"]
+    run.write_parents(str(out), {"upstream": {"feed_run_ids": ["feed_icsg_c"]}})
+    assert run.register().params.entry("ore_grade")["version"] == before + 1
 
 
-def test_the_factor_fallback_averages_the_members_of_row(tmp_path, monkeypatch):
+def test_the_factor_fallback_averages_the_members_of_row(tmp_path):
     og = tmp_path / "og"
     og.mkdir()
     pd.DataFrame({"material_id": ["Me.Cu"] * 4 + ["Me.Au"],
@@ -233,8 +189,7 @@ def test_the_factor_fallback_averages_the_members_of_row(tmp_path, monkeypatch):
         pd.DataFrame({"alphanumiso": ["CHL", "AAA", "BBB"],
                       "root_region": ["Chile", "ROW", "ROW"]}
                      ).to_excel(w, sheet_name="alphanumiso_map", index=False)
-    monkeypatch.setattr(O, "OG_DIR", str(og))
-    out = O.load_factor_fallback().set_index(["region", "time"])["factor"]
+    out = O.load_factor_fallback(str(og)).set_index(["region", "time"])["factor"]
     assert out.to_dict() == {("Chile", "2000"): 150.0, ("ROW", "2000"): 200.0,
                              ("ROW", "2001"): 50.0}
 

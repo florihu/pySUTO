@@ -3,7 +3,6 @@
 ICSG flows -> the input each series consumed, for the icsg feed (ADR 0021, 0030, 0032).
 """
 import argparse
-import json
 import os
 import sys
 import shutil
@@ -15,19 +14,16 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "sr
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))   # scripts/
 from copper_feed import AGGREGATES_ID, BACI_ID, GROSS_VALUATION, ROW_REGION
 from pysuto.input_registry import InputRegistries
-from pysuto.registry import stage_lock
+from feedprep.run_context import BuilderRun
 from pysuto.relation.param_relation import conc_for, conc_nominal_lookup
 from pysuto.relation.params import read_params
 
-CLEAN_DIR = 'data/proc/feedprep/icsg_clean'
-FEED_VALUES = 'data/input/feed/icsg/current/values.csv'
 FEED_CONC = 'data/input/feed/icsg/current/conc.xlsx'
 # What the parse read beyond its own yearbooks — the BACI and conc versions behind
 # the imported-anode subtraction (#63) — in a sidecar's vocabulary.  Beside the
 # feed's values.csv the input registry hashes it, so a parse against another
 # BACI version is another icsg version.
-CLEAN_PARENTS = os.path.join(CLEAN_DIR, 'icsg_flows_clean_parents.json')
-FEED_PARENTS = 'data/input/feed/icsg/current/parents.json'
+CLEAN_PARENTS = 'icsg_flows_clean_parents.json'
 INPUT_ROOT = 'data/input'
 # build_baci_reexport writes this beside every version it nets (ADR 0027)
 NETTING_LEDGER = 'reexport_ledger.csv'
@@ -515,16 +511,23 @@ def stats(df):
 
 
 
-def clean_icsg_flows(raw, baci_version, root=INPUT_ROOT, clean_dir=CLEAN_DIR):
-    """The combined ICSG flows -> ``icsg_flows_clean.csv`` and its side files in ``clean_dir``.
+def clean_dir_of(run):
+    """Where the clean step writes its file and side files under ``run``'s data dir."""
+    return os.path.join(run.proc_root, 'feedprep', 'icsg_clean')
+
+
+def clean_icsg_flows(raw, baci_version, run):
+    """The combined ICSG flows -> ``icsg_flows_clean.csv`` and its side files in
+    ``clean_dir_of(run)``.
 
     The step order is load-bearing (ADR 0032, #73, #74, #85): relabel a vintage's
     mislabelled territory, merge one territory's labels, split the aggregates, and only
     then the input divisors and the nesting, which key on ``Region``.  The registered
-    inputs read from ``root`` are recorded in ``icsg_flows_clean_parents.json`` (#63):
+    inputs read from ``run``'s input root are recorded in ``icsg_flows_clean_parents.json`` (#63):
     the BACI version the anode trade is netted against, and the conc, eff and
     ``icsg_aggregates`` versions in force.  Returns the clean file's path.
     """
+    root, clean_dir = run.input_root, clean_dir_of(run)
     conc_path = os.path.join(root, 'feed', 'icsg', 'current', 'conc.xlsx')
     aggregates_path = os.path.join(root, 'params', AGGREGATES_ID, 'current', 'params.csv')
     m = (raw['Supply_Use'] == 'Supply') & (raw['Process'] == 'Semi')
@@ -608,9 +611,8 @@ def clean_icsg_flows(raw, baci_version, root=INPUT_ROOT, clean_dir=CLEAN_DIR):
     if len(imp):
         print(imp.groupby('Region')['imported_anode_kt'].agg(['size', 'sum']).round(0)
               .sort_values('sum', ascending=False).head(8).to_string())
-    parents_path = os.path.join(clean_dir, os.path.basename(CLEAN_PARENTS))
-    with open(parents_path, 'w', encoding='utf-8') as f:
-        json.dump(parents, f, indent=2, sort_keys=True)
+    parents_path = os.path.join(clean_dir, CLEAN_PARENTS)
+    run.write_parents(clean_dir, parents, name=CLEAN_PARENTS)
     print(f"Read {parents['inputs']} → {parents_path}")
     return out
 
@@ -622,15 +624,20 @@ if __name__ == "__main__":
                          "route nets off (#63) — the version build_baci_reexport.py "
                          "--source-version nets next, never a netted one")
     ap.add_argument("--to-feed", action="store_true",
-                    help=f"copy the clean file to {FEED_VALUES} and its parents to "
-                         f"{FEED_PARENTS} (the registry versions them on the next "
+                    help="copy the clean file and its parents to the icsg feed's current/ "
+                         "(the registry versions them on the next "
                          "InputRegistries.initialize())")
+    ap.add_argument("--data-dir", default="data",
+                    help="data root holding input/ and proc/ (default: %(default)s)")
     args = ap.parse_args()
 
-    path = os.path.join(CLEAN_DIR, 'icsg_flows_comb.csv')
-    with stage_lock("icsg_clean"):   # --to-feed registers inputs; registries have no locking
-        clean = clean_icsg_flows(pd.read_csv(path), args.baci_version)
+    run = BuilderRun(args.data_dir)
+    path = os.path.join(clean_dir_of(run), 'icsg_flows_comb.csv')
+    with run.lock("icsg_clean"):   # --to-feed registers inputs; registries have no locking
+        clean = clean_icsg_flows(pd.read_csv(path), args.baci_version, run)
         if args.to_feed:
-            shutil.copyfile(clean, FEED_VALUES)
-            shutil.copyfile(CLEAN_PARENTS, FEED_PARENTS)
-            print(f"Copied to {FEED_VALUES} and {FEED_PARENTS}")
+            feed_values = os.path.join(run.current_dir("feed", "icsg"), "values.csv")
+            feed_parents = os.path.join(run.current_dir("feed", "icsg"), "parents.json")
+            shutil.copyfile(clean, feed_values)
+            shutil.copyfile(os.path.join(clean_dir_of(run), CLEAN_PARENTS), feed_parents)
+            print(f"Copied to {feed_values} and {feed_parents}")
