@@ -64,6 +64,7 @@ from .acc_store import check_built_acc
 from .input_registry import InputRegistry
 from .logging import get_logger
 from .registry import ConstraintRunRegistry, OptimRunRegistry
+from .tidyview import Provenance, TidyView
 
 logger = get_logger("pysuto.psut")
 
@@ -198,66 +199,7 @@ def _period_values(res: OptimResultsLike, positions: np.ndarray,
     return F[where]
 
 
-class _TidyView:
-    """What :class:`PSUT` and :class:`~pysuto.piot.PIOT` share: a tidy
-    ``table`` with ``period`` and ``valuation`` columns, the ``valuations``
-    present, the ``primary`` one, period selection, and a Sankey drawn by
-    :mod:`pysuto.diag.psut`.
-
-    The renderer (:func:`pysuto.diag.psut.sankey_tables`, ``sankey_figure``)
-    reads ``table``, ``nodes``, ``valuations``, ``primary`` and ``resolve`` of
-    every view, ``unit_of`` (the hover unit, from ``valuation_units``) and, by
-    ``getattr`` with a default, ``aggregation``, ``acc_id``, ``opt_run_id`` and
-    ``_figure_name`` (the title's provenance and the figure's name); a view that
-    lacks one of those draws without it."""
-
-    table:      pd.DataFrame
-    valuations: list
-    primary:    str
-    valuation_units: dict
-    _figure_name = "Sankey"
-
-    def periods(self) -> list:
-        """Sorted period labels present in the table."""
-        return sorted(self.table["period"].unique().tolist())
-
-    def latest(self) -> str:
-        return self.periods()[-1]
-
-    def resolve(self, period=None, valuation=None) -> tuple:
-        """``(period, valuation)`` with the defaults applied — the latest period,
-        the primary valuation — and both validated against the table."""
-        period = self.latest() if period is None else str(period)
-        if period not in self.periods():
-            raise KeyError(
-                f"period {period!r} not in {type(self).__name__}: {self.periods()}")
-        valuation = self.primary if valuation is None else valuation
-        if valuation not in self.valuations:
-            raise KeyError(f"valuation {valuation!r} not in {type(self).__name__}: {self.valuations}")
-        return period, valuation
-
-    def sankey(self, period=None, valuation=None, **spec):
-        """One (period, valuation) of this table as a Plotly Sankey: for a PSUT
-        the bipartite supply-use view (processes and commodities as nodes,
-        the S/U rows as links), for a PIOT the process network; boundary
-        blocks are their own nodes and every border-crossing flow
-        (``region_crossed`` after ``aggregate(..., keep_crossings=True)``, or
-        distinct regions) is a separate traded link. Further keywords fill
-        :class:`pysuto.diag.psut.SankeySpec` (``title``, ``min_val``,
-        ``split_traded``, ``unit``, ``layout``). Plotly is imported there,
-        not here; the tables behind the figure are
-        :func:`pysuto.diag.psut.sankey_tables`."""
-        from .diag.psut import SankeySpec, sankey_figure   # lazy: consumer layer
-        return sankey_figure(self, SankeySpec(period=period, valuation=valuation, **spec))
-
-    def unit_of(self, valuation: str) -> str:
-        """The unit label of ``valuation``'s values — ``kt`` for the gross valuation,
-        ``kt <label>`` for the content one (CLAUDE.md "Documentation & units");
-        ``kt`` for a view built without the accounting structure's roles."""
-        return self.valuation_units.get(valuation, "kt")
-
-
-class PSUT(_TidyView):
+class PSUT(TidyView):
     """Tidy physical supply-use table over one or more periods, every valuation.
 
     Attributes
@@ -269,51 +211,18 @@ class PSUT(_TidyView):
     nodes : DataFrame
         The node universe (``sector, entity, region, entity_sub, role``) the
         block views are labelled from.
-    valuations, primary
-        Every valuation in the table, and the one the views default to.
-    acc_id, acc_ref, opt_run_id, const_run_id
-        Provenance; ``acc_ref`` is the acc input entry the const run names
-        (``{id, version, ...}``; restored by :meth:`PsutRunRegistry.load` from the
-        sidecar's ``parents.inputs.acc``), empty and the run ids ``None`` for an
-        in-memory handoff.
-    valuation_units : dict
-        ``{valuation: unit label}`` of the valuations whose roles the accounting
-        structure bound (``kt`` for gross, ``kt <label>`` for content); the Sankey
-        hover reads it.
-    aggregation : list
-        The :meth:`aggregate` calls applied so far, oldest first; empty for
-        the structure's own resolution. After an aggregation the table has no
+    valuations, primary, valuation_units, provenance
+        The :class:`~pysuto.tidyview.TidyView` attributes; ``provenance`` is the
+        :class:`~pysuto.tidyview.Provenance` (``acc_id``, ``acc_ref``,
+        ``opt_run_id``, ``const_run_id``, ``aggregation``, which also read
+        through the view). ``acc_ref`` is the acc input entry the const run names
+        (restored by :meth:`PsutRunRegistry.load` from the sidecar's
+        ``parents.inputs.acc``); the record is empty and the run ids ``None``
+        for an in-memory handoff. After an aggregation the table has no
         ``edge_id`` and may carry ``region_crossed``.
     """
 
-    _figure_name = "supply-use Sankey"
-
-    def __init__(
-        self,
-        table: pd.DataFrame,
-        nodes: pd.DataFrame,
-        *,
-        valuations:   Sequence[str],
-        primary:      str,
-        acc_id:       str = "",
-        acc_ref:      Optional[dict] = None,
-        opt_run_id:   Optional[str] = None,
-        const_run_id: Optional[str] = None,
-        aggregation:  Optional[list] = None,
-        valuation_units: Optional[dict] = None,
-    ) -> None:
-        if primary not in valuations:
-            raise ValueError(f"primary {primary!r} is not one of {list(valuations)}")
-        self.table        = table.reset_index(drop=True)
-        self.nodes        = nodes.reset_index(drop=True)
-        self.valuations   = list(valuations)
-        self.primary      = primary
-        self.acc_id       = acc_id
-        self.acc_ref      = dict(acc_ref or {})
-        self.opt_run_id   = opt_run_id
-        self.const_run_id = const_run_id
-        self.aggregation  = list(aggregation or [])
-        self.valuation_units = dict(valuation_units or {})
+    figure_name = "supply-use Sankey"
 
     # ------------------------------------------------------------------
     # Construction
@@ -326,6 +235,7 @@ class PSUT(_TidyView):
         acc: AccountingStructure,
         *,
         primary: Optional[str] = None,
+        provenance: Optional[Provenance] = None,
     ) -> "PSUT":
         """Build from ``{timestep: result}`` (the solver's output shape).
 
@@ -397,7 +307,8 @@ class PSUT(_TidyView):
         roles = acc.valuation_roles
         units = {roles.gross: "kt", roles.content: f"kt {roles.content}"}
         return cls(table, nodes, valuations=list(acc.valuation), primary=primary,
-                   acc_id=acc.id, valuation_units=units)
+                   valuation_units=units,
+                   provenance=provenance or Provenance(acc_id=acc.id))
 
     @classmethod
     def from_opt_run(
@@ -454,11 +365,11 @@ class PSUT(_TidyView):
                 )
             results = {t: results[t] for t in wanted}
 
-        psut = cls.from_results(results, acc, primary=primary)
-        psut.acc_ref      = dict(acc_ref)
-        psut.opt_run_id   = opt_run_id
-        psut.const_run_id = const_run_id
-        return psut
+        return cls.from_results(
+            results, acc, primary=primary,
+            provenance=Provenance(acc_id=acc.id, acc_ref=acc_ref,
+                                  opt_run_id=opt_run_id, const_run_id=const_run_id),
+        )
 
     # ------------------------------------------------------------------
     # Time selection — period is carried, never aggregated
@@ -469,20 +380,7 @@ class PSUT(_TidyView):
         period = str(period)
         if period not in self.periods():
             raise KeyError(f"period {period!r} not in PSUT: {self.periods()}")
-        return self._with_table(self.table[self.table["period"] == period])
-
-    def _with_table(self, table: pd.DataFrame) -> "PSUT":
-        return PSUT(
-            table, self.nodes,
-            valuations   = self.valuations,
-            primary      = self.primary,
-            acc_id       = self.acc_id,
-            acc_ref      = self.acc_ref,
-            opt_run_id   = self.opt_run_id,
-            const_run_id = self.const_run_id,
-            aggregation  = self.aggregation,
-            valuation_units = self.valuation_units,
-        )
+        return self._derive(self.table[self.table["period"] == period])
 
     # ------------------------------------------------------------------
     # Aggregation — a pushforward on the table (issue #24)
@@ -551,17 +449,7 @@ class PSUT(_TidyView):
             "sector":         None if sector is None else dict(sector),
             "keep_crossings": bool(keep_crossings),
         }
-        return PSUT(
-            out, nodes,
-            valuations   = self.valuations,
-            primary      = self.primary,
-            acc_id       = self.acc_id,
-            acc_ref      = self.acc_ref,
-            opt_run_id   = self.opt_run_id,
-            const_run_id = self.const_run_id,
-            aggregation  = self.aggregation + [step],
-            valuation_units = self.valuation_units,
-        )
+        return self._derive(out, nodes, self.provenance.with_step(step))
 
     @staticmethod
     def _coerce_map(spec, dim: str, labels: pd.Series) -> dict:
@@ -707,13 +595,3 @@ class PSUT(_TidyView):
         until issue #20."""
         from .piot import PIOT                              # lazy: piot imports psut
         return PIOT.from_psut(self, construct=construct, level=level)
-
-    def __repr__(self) -> str:
-        p = self.periods()
-        span = f"{p[0]}..{p[-1]} ({len(p)})" if p else "none"
-        counts = (self.table[self.table["valuation"] == self.primary]["block"]
-                    .value_counts().sort_index().to_dict())
-        agg = f", aggregation={len(self.aggregation)} step(s)" if self.aggregation else ""
-        return (f"PSUT(acc={self.acc_id!r}, valuations={self.valuations}, "
-                f"primary={self.primary!r}, periods={span}, rows={len(self.table)}, "
-                f"blocks[{self.primary}]={counts}{agg})")

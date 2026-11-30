@@ -42,7 +42,8 @@ from typing import Optional, Sequence
 import numpy as np
 import pandas as pd
 
-from .psut import PSUT, _TidyView, boundary_labels
+from .psut import PSUT, boundary_labels
+from .tidyview import Provenance, TidyView
 
 CONSTRUCTS = ("market_share", "suh_product")
 LEVELS     = ("Z", "A", "L")
@@ -139,7 +140,7 @@ def market_share_network(psut: PSUT) -> tuple[pd.DataFrame, pd.DataFrame]:
     return table, shares
 
 
-class PIOT(_TidyView):
+class PIOT(TidyView):
     """A physical input-output table derived from a PSUT by one construct.
 
     Attributes
@@ -153,14 +154,13 @@ class PIOT(_TidyView):
         Process rows, ``D`` from its Process and Flow rows.
     construct, level
         How the table was built and how far (``'Z'``, ``'A'`` or ``'L'``).
-    valuations, primary, acc_id, opt_run_id, const_run_id, aggregation,
-    valuation_units
-        Carried over from the PSUT; the PIOT does not carry ``acc_ref``. Every
-        value is in the unit of its valuation (:meth:`unit_of`), ``kt`` or
-        ``kt <content label>``.
+    valuations, primary, valuation_units, provenance
+        Carried over from the PSUT, the :class:`~pysuto.tidyview.Provenance`
+        by reference. Every value is in the unit of its valuation
+        (:meth:`unit_of`), ``kt`` or ``kt <content label>``.
     """
 
-    _figure_name = "process-network Sankey"
+    figure_name = "process-network Sankey"
 
     def __init__(
         self,
@@ -168,29 +168,22 @@ class PIOT(_TidyView):
         nodes: pd.DataFrame,
         shares: pd.DataFrame,
         *,
-        construct:    str,
-        level:        str,
-        valuations:   Sequence[str],
-        primary:      str,
-        acc_id:       str = "",
-        opt_run_id:   Optional[str] = None,
-        const_run_id: Optional[str] = None,
-        aggregation:  Optional[list] = None,
+        construct:       str,
+        level:           str,
+        valuations:      Sequence[str],
+        primary:         str,
         valuation_units: Optional[dict] = None,
+        provenance:      Optional[Provenance] = None,
     ) -> None:
-        self.table        = table.reset_index(drop=True)
-        self.nodes        = nodes.reset_index(drop=True)
+        super().__init__(table, nodes, valuations=valuations, primary=primary,
+                         valuation_units=valuation_units, provenance=provenance)
         self.shares       = shares.reset_index(drop=True)
         self.construct    = construct
         self.level        = level
-        self.valuations   = list(valuations)
-        self.primary      = primary
-        self.acc_id       = acc_id
-        self.opt_run_id   = opt_run_id
-        self.const_run_id = const_run_id
-        self.aggregation  = list(aggregation or [])
-        self.valuation_units = dict(valuation_units or {})
         self._cache: dict = {}
+
+    def _repr_lead(self) -> str:
+        return f"construct={self.construct!r}, level={self.level!r}, "
 
     def _require(self, level: str, what: str) -> None:
         if LEVELS.index(self.level) < LEVELS.index(level):
@@ -221,11 +214,8 @@ class PIOT(_TidyView):
             level        = level,
             valuations   = psut.valuations,
             primary      = psut.primary,
-            acc_id       = psut.acc_id,
-            opt_run_id   = psut.opt_run_id,
-            const_run_id = psut.const_run_id,
-            aggregation  = psut.aggregation,
             valuation_units = psut.valuation_units,
+            provenance   = psut.provenance,
         )
 
     # ------------------------------------------------------------------
@@ -470,12 +460,3 @@ class PIOT(_TidyView):
                             "final_demand": dem}, index=self.L(period_a, valuation).index)
         out["dx"] = out["x_b"] - out["x_a"]
         return out
-
-    def __repr__(self) -> str:
-        p = self.periods()
-        span = f"{p[0]}..{p[-1]} ({len(p)})" if p else "none"
-        counts = (self.table[self.table["valuation"] == self.primary]["block"]
-                    .value_counts().sort_index().to_dict())
-        return (f"PIOT(construct={self.construct!r}, level={self.level!r}, "
-                f"acc={self.acc_id!r}, valuations={self.valuations}, primary={self.primary!r}, "
-                f"periods={span}, rows={len(self.table)}, blocks[{self.primary}]={counts})")

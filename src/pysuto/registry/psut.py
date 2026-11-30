@@ -148,6 +148,7 @@ class PsutRunRegistry(BaseOutputRegistry):
     def load(self, run_id: str) -> "PSUT":
         """Reconstruct a :class:`~pysuto.psut.PSUT` from the parquet files + sidecar."""
         from pysuto.psut import PSUT                 # lazy: break cycle
+        from pysuto.tidyview import Provenance
         if run_id not in self._index:
             raise KeyError(f"PSUT run '{run_id}' not in registry")
 
@@ -175,12 +176,14 @@ class PsutRunRegistry(BaseOutputRegistry):
             nodes,
             valuations   = valuations,
             primary      = primary,
-            acc_id       = str(parents.get("inputs", {}).get("acc", {}).get("id", "")),
-            acc_ref      = parents.get("inputs", {}).get("acc", {}),
-            opt_run_id   = parents.get("upstream", {}).get("opt_run_id"),
-            const_run_id = parents.get("upstream", {}).get("const_run_id"),
-            aggregation  = list(config.get("aggregation") or []),
             valuation_units = config.get("valuation_units") or {},
+            provenance   = Provenance(
+                acc_id       = str(parents.get("inputs", {}).get("acc", {}).get("id", "")),
+                acc_ref      = parents.get("inputs", {}).get("acc", {}),
+                opt_run_id   = parents.get("upstream", {}).get("opt_run_id"),
+                const_run_id = parents.get("upstream", {}).get("const_run_id"),
+                aggregation  = config.get("aggregation") or (),
+            ),
         )
 
     def load_sidecar(self, run_id: str) -> dict:
