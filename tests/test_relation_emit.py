@@ -157,7 +157,8 @@ class TestGating:
     def test_a_row_without_a_time_stays_active(self):
         rel = _balance(hard=False, sigma=2.0)
         rel.time = None
-        c, sig = rows_at(emit([rel], n_edges=10, gated=True), "2020",
+        block = emit([rel], n_edges=10, gated=True, keep_untimed=True)
+        c, sig = rows_at(block, "2020",
                          np.zeros(10), np.zeros(10))
         assert c.tolist() == [0.0] and sig.tolist() == [2.0]
 

@@ -99,7 +99,7 @@ class RatioConstraintBuilder(BaseConstraintBuilder):
     Loaded from the same params CSV schema as ParamSource.
     The CSV uncertainty modes (sd / min_max / pedigree) state σ in *ratio units*;
     :meth:`from_csv` divides it by |r| into the *relative* σ_r each pair carries
-    (#29), and :class:`~pysuto.constraints.activation.RatioSigma` rescales that to flow
+    and :class:`~pysuto.constraints.activation.RatioSigma` rescales that to flow
     space in each year symmetrically
     (Gauss–Newton linearization of the log-ratio error model at the prior, REP
     analysis_opt_20260611_075036 §8.2, where σ_log = σ/r):

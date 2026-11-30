@@ -9,6 +9,7 @@ Public API
 ----------
 SIGMA_C_INACTIVE, BOUND_C_INACTIVE         The values of a switched-off row
 rows_at(block, t, f_agg, sigma_agg)        ``(c_t, σ_c_t)`` of every row of ``block``
+PriorRule                                  What a block's rules must offer
 RatioSigma                                 σ_r → flow space of soft ratio rows (prior rule)
 SumPrior                                   ``fraction_of_flow`` / ``p_mean`` sum rows (prior rule)
 """
@@ -16,11 +17,14 @@ SumPrior                                   ``fraction_of_flow`` / ``p_mean`` sum
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from typing import Protocol
 
 import numpy as np
 
 from pysuto.lp import lp_combine_axis
 from pysuto.relation.relation import Relation
+
+from .naming import SENSE_LE
 
 # σ_c of a soft row switched off in a year other than its own. Squared in the objective
 # (1/σ_c)² = 1e-20, four orders below any realistic floor, so the row's slack ε is
@@ -32,25 +36,61 @@ SIGMA_C_INACTIVE: float = 1e10
 BOUND_C_INACTIVE: float = 1e15
 
 
-def rows_at(block, t, f_agg: np.ndarray, sigma_agg: np.ndarray):
+class PriorRule(Protocol):
+    """A rule that sets the ``c`` / ``σ_c`` of some rows of a block from the prior."""
+
+    rows: np.ndarray
+
+    def shifted(self, offset: int) -> "PriorRule": ...
+
+    def apply(self, c_t: np.ndarray, sigma_c_t: np.ndarray, f_agg: np.ndarray,
+              sigma_agg: np.ndarray) -> None: ...
+
+
+def rows_at(block, t, f_agg: np.ndarray, sigma_agg: np.ndarray) -> tuple:
     """``(c_t, σ_c_t)`` of every row of ``block`` in year ``t``.
 
     The prior rules of ``block.rules`` set the ``c`` / ``σ_c`` of their rows from the
-    prior ``f_agg`` / ``σ_agg``; the other rows keep ``block.c`` / ``block.sigma_c``.
-    Then every gated row whose ``row_meta["time"]`` is another year is switched off the
-    one way its hardness allows: a soft row gets ``c = 0`` and
-    ``σ_c = SIGMA_C_INACTIVE``, a hard ``le`` row ``c = BOUND_C_INACTIVE``. A row
-    without a ``time`` is active in every year (the per-year partition rejects it, #51).
+    prior; the other rows keep ``block.c`` / ``block.sigma_c``. Then every gated row
+    whose ``row_meta["time"]`` is another year is switched off the one way its hardness
+    allows: a soft row gets ``c = 0`` and ``σ_c = SIGMA_C_INACTIVE``, a hard ``le`` row
+    ``c = BOUND_C_INACTIVE``.
+
+    Parameters
+    ----------
+    block : ConstraintBlock
+        The stacked block of the builders.
+    t : str or int
+        The year; compared as a string with ``row_meta["time"]``.
+    f_agg, sigma_agg : ndarray
+        The prior and its σ, one value per edge.
+
+    Returns
+    -------
+    c_t, sigma_c_t : ndarray
+        New ``float64`` arrays, one value per row.
+
+    Raises
+    ------
+    ValueError
+        A gated row has no ``time``, or is neither a soft ``eq`` nor a hard ``le`` row
+        (the one rule cannot switch it off).
     """
     c_t       = block.c.copy()
     sigma_c_t = block.sigma_c.copy()
     for rule in block.rules:
         rule.apply(c_t, sigma_c_t, f_agg, sigma_agg)
     if block.gated is not None and block.gated.any():
-        times = block.row_meta["time"]
-        off   = (block.gated & times.notna().to_numpy()
-                 & (times.astype(str).to_numpy() != str(t)))
-        hard  = block.row_meta["is_hard"].to_numpy(dtype=bool)
+        meta  = block.row_meta
+        hard  = meta["is_hard"].to_numpy(dtype=bool)
+        le    = (meta["sense"].to_numpy() == SENSE_LE)
+        times = meta["time"]
+        gated = block.gated
+        if (gated & ~(hard == le)).any() or (gated & times.isna().to_numpy()).any():
+            raise ValueError(
+                "rows_at: a gated row needs a time and must be a soft eq or a hard le "
+                "row; the block has rows that are neither")
+        off = gated & (times.astype(str).to_numpy() != str(t))
         c_t[off & ~hard]       = 0.0
         sigma_c_t[off & ~hard] = SIGMA_C_INACTIVE
         c_t[off & hard]        = BOUND_C_INACTIVE
@@ -84,8 +124,22 @@ class RatioSigma:
     @classmethod
     def from_relations(cls, relations: list[Relation], sigma_rel_floor: float,
                        scale_abs_floor: float) -> "RatioSigma":
-        """The rule of ``relations`` (ratio relations, numerator edges first), which
-        become the block's rows ``0 … len(relations) − 1``."""
+        """The rule of ``relations``, which become the block's rows ``0 … n − 1``.
+
+        Parameters
+        ----------
+        relations : list of Relation
+            Ratio relations, numerator edges first (``n_num`` of them); ``sigma`` is
+            the relative σ_r.
+        sigma_rel_floor : float
+            Lower bound of σ_r.
+        scale_abs_floor : float
+            Lower bound of the flow-space scale, in the unit of the flows.
+
+        Returns
+        -------
+        RatioSigma
+        """
         rn, cn, rd, cd, rabs, den_mode = [], [], [], [], [], []
         for row_id, rel in enumerate(relations):
             num_cols = rel.edges[:rel.n_num]
@@ -109,9 +163,12 @@ class RatioSigma:
         )
 
     def shifted(self, offset: int) -> "RatioSigma":
+        """The rule for a block whose rows start ``offset`` rows later."""
         return replace(self, rows=self.rows + offset)
 
-    def apply(self, c_t, sigma_c_t, f_agg, sigma_agg) -> None:
+    def apply(self, c_t: np.ndarray, sigma_c_t: np.ndarray, f_agg: np.ndarray,
+              sigma_agg: np.ndarray) -> None:
+        """Write σ_c of the rule's rows into ``sigma_c_t`` in place (``c_t`` is kept)."""
         n         = len(self.rows)
         num_scale = np.zeros(n)
         den_scale = np.zeros(n)
@@ -139,9 +196,12 @@ class SumPrior:
     p:         float
 
     def shifted(self, offset: int) -> "SumPrior":
+        """The rule for a block whose rows start ``offset`` rows later."""
         return replace(self, rows=self.rows + offset)
 
-    def apply(self, c_t, sigma_c_t, f_agg, sigma_agg) -> None:
+    def apply(self, c_t: np.ndarray, sigma_c_t: np.ndarray, f_agg: np.ndarray,
+              sigma_agg: np.ndarray) -> None:
+        """Write ``c`` and ``σ_c`` of the rule's rows into the year's arrays in place."""
         for row, mode, fraction, ids in zip(self.rows, self.modes, self.fractions,
                                             self.edges):
             if mode == "fraction_of_flow":

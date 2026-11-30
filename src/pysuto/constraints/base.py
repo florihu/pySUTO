@@ -100,6 +100,14 @@ class BaseConstraintBuilder(ABC):
               read by :func:`pysuto.constraints.activation.rows_at`.
     """
 
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        old = [n for n in ("build_static", "build_dynamic") if n in cls.__dict__]
+        if old:
+            raise TypeError(
+                f"{cls.__name__} defines {' and '.join(old)}, which no builder reads "
+                f"any more: implement build(acc_struct) -> ConstraintBlock instead")
+
     @abstractmethod
     def build(self, acc_struct) -> ConstraintBlock:
         ...

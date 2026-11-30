@@ -23,8 +23,13 @@ from .base import ConstraintBlock, _empty_block
 from .naming import SENSE_EQ, SENSE_LE, build_constraint_id, empty_row_meta_dict
 
 
+def _switchable(r: Relation) -> bool:
+    """A soft ``eq`` and a hard ``le`` row can be switched off in a year."""
+    return r.hard == (r.sense == SENSE_LE)
+
+
 def emit(relations: list[Relation], n_edges: int, *, gated: bool = False,
-         rules: tuple = ()) -> ConstraintBlock:
+         keep_untimed: bool = False, rules: tuple = ()) -> ConstraintBlock:
     """Emit ``relations`` as rows of one block, in the given order.
 
     ``G`` carries each relation's coefficients at its edges; ``c`` its ``rhs``;
@@ -33,14 +38,40 @@ def emit(relations: list[Relation], n_edges: int, *, gated: bool = False,
     relation's own ``meta`` columns. Raises ``ValueError`` on a ``sense`` other than
     ``eq``/``le``. No relations → a zero-row block.
 
-    ``gated`` switches every row off in the years other than its ``time``
-    (:func:`~pysuto.constraints.activation.rows_at`); only a soft ``eq`` row and a hard
-    ``le`` row can be switched off, any other raises ``ValueError``. ``rules`` are the
-    prior rules of the block, their ``rows`` indexing ``relations``.
+    Parameters
+    ----------
+    relations : list of Relation
+        The rows, in row order.
+    n_edges : int
+        Width of ``G``.
+    gated : bool
+        Switch every row off in the years other than its ``time``
+        (:func:`~pysuto.constraints.activation.rows_at`). Raises ``ValueError`` on a row
+        that is not a soft ``eq`` or a hard ``le`` row, and on a row without a ``time``.
+    keep_untimed : bool
+        With ``gated``: a row without a ``time`` stays active in every year instead of
+        raising (the per-year partition rejects it later).
+    rules : tuple
+        The prior rules of the block, their ``rows`` indexing ``relations``.
+
+    Returns
+    -------
+    ConstraintBlock
     """
     if not relations:
         return _empty_block(n_edges)
     M = len(relations)
+    untimed = np.array([r.time is None for r in relations], dtype=bool)
+    if gated:
+        fixed = [r for r in relations if not _switchable(r)]
+        if fixed:
+            raise ValueError(
+                f"emit(gated=True): relation {fixed[0].type}/{fixed[0].variant} "
+                f"(sense={fixed[0].sense!r}, hard={fixed[0].hard}) cannot be switched "
+                f"off; only a soft eq and a hard le row can")
+        if untimed.any() and not keep_untimed:
+            raise ValueError("emit(gated=True): a gated row needs a time; "
+                             f"{int(untimed.sum())} relation(s) have none")
     lens = np.fromiter((len(r.edges) for r in relations), dtype=np.int64, count=M)
     rows = np.repeat(np.arange(M, dtype=np.int64), lens)
     cols = np.concatenate([np.asarray(r.edges, dtype=np.int64) for r in relations])
@@ -63,19 +94,12 @@ def emit(relations: list[Relation], n_edges: int, *, gated: bool = False,
             **r.meta,
         })
         meta_list.append(meta)
-    if gated:
-        fixed = [r for r in relations if r.hard != (r.sense == SENSE_LE)]
-        if fixed:
-            raise ValueError(
-                f"emit(gated=True): relation {fixed[0].type}/{fixed[0].variant} "
-                f"(sense={fixed[0].sense!r}, hard={fixed[0].hard}) cannot be switched "
-                f"off; only a soft eq and a hard le row can")
     return ConstraintBlock(
         G_rows   = sp.csr_matrix((vals, (rows, cols)), shape=(M, n_edges)),
         c        = np.array([r.rhs for r in relations], dtype=np.float64),
         sigma_c  = np.array([0.0 if r.hard else r.sigma for r in relations],
                             dtype=np.float64),
         row_meta = pd.DataFrame(meta_list),
-        gated    = np.full(M, True) if gated else None,
+        gated    = ~untimed if gated else None,
         rules    = tuple(rules),
     )

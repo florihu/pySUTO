@@ -7,6 +7,7 @@ edge group equals a per-timestep target.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
@@ -70,7 +71,27 @@ def _sum_row(*, variant, specs, time, valuation, edge_ids, coefficients, c_k, mo
     if static:
         return rel, None
     ids = edge_ids if prior_ids is None else prior_ids
-    return rel, (mode, np.asarray(ids, dtype=np.int64), sigma_fraction)
+    return rel, _Prior(mode, np.asarray(ids, dtype=np.int64), sigma_fraction)
+
+
+@dataclass(frozen=True, eq=False)
+class _Prior:
+    """The prior-dependent σ rule of one sum row: ``mode`` reads the prior over ``edges``
+    (``fraction_of_flow``: its supply edges; ``p_mean``: its right-hand side)."""
+    mode:     str
+    edges:    np.ndarray
+    fraction: float
+
+
+def _node_meta(n_row, ni) -> dict:
+    """The ``row_meta`` identity columns of a node-sum row from its node."""
+    return {
+        "sector":     str(n_row["sector"]),
+        "region":     str(n_row["region"]),
+        "entity":     str(n_row["entity"]),
+        "entity_sub": (str(n_row.get("entity_sub", ""))
+                       if "entity_sub" in ni.columns else None),
+    }
 
 
 def _append(rels: list, priors: dict, row) -> None:
@@ -109,13 +130,18 @@ class SumConstraintBuilder(BaseConstraintBuilder):
                  p: float = P_DEFAULT):
         """
         relations : the soft-sum rows, in row order (``hard=False``, ``sense="eq"``)
-        priors    : ``{row index: (mode, edge ids, fraction)}`` of the rows whose σ rule
+        priors    : ``{row index: _Prior}`` of the rows whose σ rule
                     reads the prior (``fraction_of_flow``, ``p_mean``)
         p         : the Lp exponent of ``p_mean``
         """
         self._relations = relations
         self._priors    = priors or {}
         self._p         = p
+        for prior in self._priors.values():
+            if prior.mode not in ("fraction_of_flow", "p_mean"):
+                raise ValueError(
+                    f"SumConstraintBuilder: prior rule with sigma_ck_mode={prior.mode!r}; "
+                    f"expected 'fraction_of_flow' or 'p_mean'.")
 
     @staticmethod
     def _resolve_scope_mask(acc_struct, mask_name: Optional[str]) -> np.ndarray:
@@ -212,11 +238,7 @@ class SumConstraintBuilder(BaseConstraintBuilder):
                         sigma_value    = 0.0,
                         sigma_fraction = sigma_fraction,
                         prior_ids      = sup_ids,
-                        sector         = sector,
-                        region         = region,
-                        entity         = str(n_row["entity"]),
-                        entity_sub     = (str(n_row.get("entity_sub", ""))
-                                          if "entity_sub" in ni.columns else None),
+                        **_node_meta(n_row, ni),
                     ))
 
         return cls(rels, priors)
@@ -331,11 +353,7 @@ class SumConstraintBuilder(BaseConstraintBuilder):
                         sigma_value    = 0.0,
                         sigma_fraction = sigma_fraction,
                         prior_ids      = rhs_ids,
-                        sector         = sector,
-                        region         = region,
-                        entity         = str(n_row["entity"]),
-                        entity_sub     = (str(n_row.get("entity_sub", ""))
-                                          if "entity_sub" in ni.columns else None),
+                        **_node_meta(n_row, ni),
                     ))
 
         _log.info(
@@ -614,12 +632,13 @@ class SumConstraintBuilder(BaseConstraintBuilder):
             rows = sorted(self._priors)
             rules = (SumPrior(
                 rows      = np.asarray(rows, dtype=np.int64),
-                modes     = tuple(self._priors[r][0] for r in rows),
-                fractions = tuple(self._priors[r][2] for r in rows),
-                edges     = tuple(self._priors[r][1] for r in rows),
+                modes     = tuple(self._priors[r].mode for r in rows),
+                fractions = tuple(self._priors[r].fraction for r in rows),
+                edges     = tuple(self._priors[r].edges for r in rows),
                 p         = self._p,
             ),)
-        block = emit(self._relations, acc_struct.n_edges, gated=True, rules=rules)
+        block = emit(self._relations, acc_struct.n_edges, gated=True, keep_untimed=True,
+                     rules=rules)
         if self._relations:
             _log.info("SumConstraintBuilder.build: %d rows", len(self._relations))
         return block
