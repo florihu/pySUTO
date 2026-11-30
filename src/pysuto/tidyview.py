@@ -108,6 +108,8 @@ class TidyView:
         ``provenance``); every other attribute is shared."""
         new = copy.copy(self)
         new.table = table.reset_index(drop=True)
+        new.valuations      = list(self.valuations)
+        new.valuation_units = dict(self.valuation_units)
         if nodes is not None:
             new.nodes = nodes.reset_index(drop=True)
         if provenance is not None:

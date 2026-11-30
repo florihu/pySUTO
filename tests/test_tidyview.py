@@ -1,7 +1,7 @@
 """test_tidyview.py
 =================
 The base of PSUT and PIOT: one provenance value, period/valuation resolution,
-the repr and the Sankey delegate (issue #257).
+the repr and the Sankey delegate.
 """
 from __future__ import annotations
 

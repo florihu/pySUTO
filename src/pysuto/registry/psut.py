@@ -158,6 +158,7 @@ class PsutRunRegistry(BaseOutputRegistry):
         summary = sidecar.get("stage_summary", {})
         config  = sidecar.get("stage_config", {})
         parents = sidecar.get("parents", {})
+        acc_ref = parents.get("inputs", {}).get("acc", {})
 
         frames = [pd.read_parquet(os.path.join(ts_dir, f"t_{t}.parquet"))
                   for t in summary.get("timesteps", [])]
@@ -178,8 +179,8 @@ class PsutRunRegistry(BaseOutputRegistry):
             primary      = primary,
             valuation_units = config.get("valuation_units") or {},
             provenance   = Provenance(
-                acc_id       = str(parents.get("inputs", {}).get("acc", {}).get("id", "")),
-                acc_ref      = parents.get("inputs", {}).get("acc", {}),
+                acc_id       = str(acc_ref.get("id", "")),
+                acc_ref      = acc_ref,
                 opt_run_id   = parents.get("upstream", {}).get("opt_run_id"),
                 const_run_id = parents.get("upstream", {}).get("const_run_id"),
                 aggregation  = config.get("aggregation") or (),

@@ -308,7 +308,8 @@ class PSUT(TidyView):
         units = {roles.gross: "kt", roles.content: f"kt {roles.content}"}
         return cls(table, nodes, valuations=list(acc.valuation), primary=primary,
                    valuation_units=units,
-                   provenance=provenance or Provenance(acc_id=acc.id))
+                   provenance=(provenance if provenance is not None
+                               else Provenance(acc_id=acc.id)))
 
     @classmethod
     def from_opt_run(
