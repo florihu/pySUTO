@@ -11,7 +11,7 @@ values, and whose lowercase fields are the case's selectors and builders — pla
 functions over a :class:`CaseContext` — and its other, non-knob values. The case
 module subclasses :class:`ImpSection` and :class:`ConstSection` to declare its knob
 fields; the library names none of them. ``--set KNOB=VALUE`` replaces a knob field
-(:meth:`Section.with_knobs`), and a run records its section in its sidecar
+(:meth:`~pysuto.knobs.KnobSet.with_knobs`), and a run records its section in its sidecar
 (:meth:`CaseSpec.describe`).
 
 The library never imports ``pysuto.tutorial`` by name: a case module sits at the top of
@@ -33,11 +33,11 @@ import logging
 import os
 import sys
 from dataclasses import dataclass, field, fields, replace
-from typing import TYPE_CHECKING, Callable, ClassVar, Iterable, Mapping, Optional
+from typing import TYPE_CHECKING, Callable, ClassVar, Mapping, Optional
 
 from pysuto._provenance import sha256_file
 from pysuto.impute import FillImputer
-from pysuto.knobs import check_type
+from pysuto.knobs import STAGE_KNOB_SETS, KnobSet
 from pysuto.relation.sources import PAIR_ACCEPTS, TWIN_ACCEPTS, Fill, ParamSource
 
 if TYPE_CHECKING:
@@ -47,46 +47,10 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class Section:
-    """One stage's part of a case: knobs are its UPPER_CASE fields.
-
-    The stage's sidecar records the knobs through :meth:`recorded`: every knob under its
-    lower-case name, except those ``RECORDS`` renames (``{KNOB: key}``; a dotted key
-    nests, ``"time.window"``). A new knob is therefore recorded without a line of its
-    own, and none can stay unrecorded."""
-
-    RECORDS: ClassVar[Mapping[str, str]] = {}
-
-    def knobs(self) -> dict:
-        """``{KNOB: value}`` for every UPPER_CASE field, in declaration order."""
-        return {f.name: getattr(self, f.name) for f in fields(self) if f.name.isupper()}
-
-    def recorded(self) -> dict:
-        """The knobs the stage's sidecar records in ``stage_config``: ``{key: value}``
-        with a tuple as a list and a dotted key as a nested dict. ``RECORDS`` merges over
-        the class and its bases; a name in it that is no knob field raises ``ValueError``."""
-        records: dict = {}
-        for cls in reversed(type(self).__mro__):
-            records.update(cls.__dict__.get("RECORDS", {}))
-        knobs = self.knobs()
-        bad = [k for k in records if k not in knobs]
-        if bad:
-            raise ValueError(f"{type(self).__name__}.RECORDS names {bad}, which are not "
-                             f"knobs; its knobs are {', '.join(knobs)}")
-        out: dict = {}
-        taken: dict = {}
-        for name, value in knobs.items():
-            key = records.get(name, name.lower())
-            if key in taken:
-                raise ValueError(f"{type(self).__name__}: the knobs {taken[key]} and "
-                                 f"{name} both record as {key!r}")
-            taken[key] = name
-            node = out
-            *path, leaf = key.split(".")
-            for part in path:
-                node = node.setdefault(part, {})
-            node[leaf] = list(value) if isinstance(value, tuple) else value
-        return out
+class Section(KnobSet):
+    """One stage's part of a case: its knobs (:class:`~pysuto.knobs.KnobSet`, the
+    UPPER_CASE fields) beside the callables and tables that are not knobs. The stage's
+    sidecar records the knobs through :meth:`~pysuto.knobs.KnobSet.recorded`."""
 
     def stage_config(self, ctx) -> dict:
         """What the stage's sidecar records of this section: :meth:`recorded` overlaid
@@ -97,19 +61,6 @@ class Section:
         if hook is not None:
             out.update(hook(ctx))
         return out
-
-    def with_knobs(self, overrides: Mapping[str, object]) -> "Section":
-        """This section with ``overrides`` replacing its knob fields. A name that is
-        not a knob raises ``KeyError``; a value is checked, never coerced, by the
-        rules of ``--set`` (:func:`pysuto.knobs.check_type`), else ``TypeError``."""
-        knobs = self.knobs()
-        bad = [k for k in overrides if k not in knobs]
-        if bad:
-            raise KeyError(f"{bad} are not knobs of {type(self).__name__}; its knobs are "
-                           f"{', '.join(knobs)}")
-        for name, value in overrides.items():
-            check_type(name, value, knobs[name])
-        return replace(self, **overrides)
 
     def describe(self) -> dict:
         """Every field for a sidecar: values by value, functions by qualified name."""
@@ -311,20 +262,23 @@ class CaseSpec:
         """This case with ``overrides`` replacing knob fields of section ``stage``."""
         return replace(self, **{stage: getattr(self, stage).with_knobs(overrides)})
 
-    def driver_knobs_for(self, stage: str, knobs: Iterable[str],
-                         namespace: Mapping[str, object]) -> dict:
-        """The case's ``driver_knobs[stage]``, checked by the knob protocol: a name
-        outside ``knobs`` raises ``KeyError``, a value of another type than the driver
-        constant's current value in ``namespace`` raises ``TypeError``."""
-        values = dict(self.driver_knobs.get(stage, {}))
-        knobs = tuple(knobs)
-        bad = [k for k in values if k not in knobs]
-        if bad:
-            raise KeyError(f"case {self.id!r} sets {bad}, which are not knobs of the "
-                           f"{stage} driver; its knobs are {', '.join(knobs)}")
-        for name, value in values.items():
-            check_type(name, value, namespace[name])
-        return values
+    def knobs_for(self, stage: str,
+                  overrides: Optional[Mapping[str, object]] = None) -> KnobSet:
+        """The knobs ``stage`` runs with on this case: the one place the precedence is
+        written. Stage ``"imp"`` or ``"const"``: the case's section with ``overrides``
+        applied. Stage ``"opt"``, ``"uncprop"`` or ``"psut"``: the defaults of its
+        :class:`~pysuto.knobs.KnobSet`, then ``driver_knobs[stage]``, then ``overrides``
+        (which win); every value is checked against the default's type. A name that is
+        no knob raises ``KeyError``, a mistyped value ``TypeError``, a stage without
+        knobs ``KeyError``."""
+        overrides = dict(overrides or {})
+        if stage in ("imp", "const"):
+            return getattr(self, stage).with_knobs(overrides)
+        if stage not in STAGE_KNOB_SETS:
+            raise KeyError(f"stage {stage!r} has no knobs; the stages with knobs are "
+                           f"imp, const, {', '.join(STAGE_KNOB_SETS)}")
+        return STAGE_KNOB_SETS[stage]().with_knobs(
+            {**self.driver_knobs.get(stage, {}), **overrides})
 
     def ref(self) -> dict:
         """The case as a Stage 4–6 run records it (``stage_config["case"]``): the id, the

@@ -216,12 +216,14 @@ def test_a_child_that_fails_raises_step_failed_with_its_returncode_and_log_tail(
     assert Path(exc.value.log_path).is_file()
 
 
-def test_uncprop_and_psut_take_no_knobs():
+def test_uncprop_and_psut_take_knobs_and_only_the_feed_step_takes_none():
     base = Chain(feed_run_ids=("feed_a",), imp="imp_1", const="const_1", opt="opt_1")
-    pipe = Pipeline(steps=ALL_STEPS[1:], base=base, case="toy",
-                    data_dir="d")
-    with pytest.raises(KeyError, match="uncprop step takes no knobs"):
-        pipe.check_overrides({"uncprop.ALPHA": 0.1})
+    pipe = Pipeline(steps=ALL_STEPS[4:], base=base, case="toy", data_dir="d")
+    assert pipe.check_overrides({"uncprop.ALPHA": 0.1, "psut.PRIMARY": "CC"}) == {
+        "uncprop": {"ALPHA": 0.1}, "psut": {"PRIMARY": "CC"}}
+    pipe = Pipeline(steps=ALL_STEPS, case="toy", data_dir="d")
+    with pytest.raises(KeyError, match="feed step takes no knobs"):
+        pipe.check_overrides({"feed.X": 1})
 
 
 # =============================================================================

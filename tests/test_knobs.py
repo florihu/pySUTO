@@ -1,9 +1,9 @@
-"""test_knobs.py — the driver knob surface (#100): ``--set KNOB=VALUE`` parsing."""
+"""test_knobs.py — the knob surface (#100): ``--set KNOB=VALUE`` parsing."""
 from __future__ import annotations
 
 import pytest
 
-from pysuto.knobs import apply_overrides, parse_overrides, write_run_id
+from pysuto.knobs import parse_overrides, write_run_id
 
 
 def _ns():
@@ -73,12 +73,7 @@ class TestParseOverrides:
         assert parse_overrides([f"P_PROP={x!r}"], KNOBS, _ns())["P_PROP"] == x
 
 
-class TestApplyAndRunIdFile:
-
-    def test_apply_overrides_sets_the_globals_and_leaves_the_rest(self):
-        ns = _ns()
-        apply_overrides(ns, {"P_PROP": 1.5})
-        assert ns["P_PROP"] == 1.5 and ns["TIME_WINDOW"] == 3
+class TestRunIdFile:
 
     def test_write_run_id_writes_the_id_and_ignores_no_path(self, tmp_path):
         f = tmp_path / "sub" / "rid.txt"

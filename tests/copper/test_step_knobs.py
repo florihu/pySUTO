@@ -1,7 +1,7 @@
 """test_step_knobs.py — each Stage 2–4 step's knob surface (#100, #244).
 
 The Stage 2 and 3 knobs are fields of the copper case's sections (#120); Stage 4's are
-the constants of ``pysuto.stages`` (:data:`~pysuto.stages.OPT_KNOBS`, #186). All three
+the fields of :class:`~pysuto.knobs.OptKnobs` (#186, #260). All three
 steps run as ``python -m pysuto <step>`` subprocesses on the copper case for the CLI
 checks.
 """
@@ -24,19 +24,11 @@ DRIVERS = {
     "const": ["--imp-run-id", "imp_x"],
     "opt":   ["--const-run-id", "const_x"],
 }
-# The stages whose knobs are the case spec's fields (#120).
-CASE_STAGES = ("imp", "const")
-
-
 def _surface(stage):
-    """``(KNOBS, defaults)`` of the stage: the copper case section's UPPER_CASE fields
-    for Stages 2 and 3, ``OPT_KNOBS`` and their values in ``pysuto.stages`` for
-    Stage 4."""
-    if stage in CASE_STAGES:
-        defaults = getattr(CASE, stage).knobs()
-        return tuple(defaults), defaults
-    from pysuto import stages
-    return tuple(stages.OPT_KNOBS), stages.opt_defaults()
+    """``(KNOBS, defaults)`` of the stage: the UPPER_CASE fields of its knob set on the
+    copper case."""
+    defaults = CASE.knobs_for(stage).knobs()
+    return tuple(defaults), defaults
 
 
 def _run(stage, *extra):
@@ -145,8 +137,7 @@ def test_the_constraint_diagnostics_are_a_knob_on_by_default():
 
 
 def test_the_feasibility_check_knob_replaces_the_bool():
-    from pysuto import stages
-    assert stages.FEASIBILITY_CHECK == "all"
-    assert "FEASIBILITY_CHECK" in stages.OPT_KNOBS
-    assert "FEASIBILITY_CHECK_FIRST_ONLY" not in stages.OPT_KNOBS
-    assert not hasattr(stages, "FEASIBILITY_CHECK_FIRST_ONLY")
+    from pysuto.knobs import OptKnobs
+    assert OptKnobs().FEASIBILITY_CHECK == "all"
+    assert "FEASIBILITY_CHECK" in OptKnobs().knobs()
+    assert "FEASIBILITY_CHECK_FIRST_ONLY" not in OptKnobs().knobs()

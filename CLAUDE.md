@@ -136,7 +136,7 @@ Supply–use-table reconciliation (copper application): a σ-weighted QP solved 
 - Lp exponent `p = 1.3` everywhere; `src/` uses no RNG (run ids and the 8-hex codes of input versions in `input_registry` are uuid4) except the seeded Latin hypercube of a random sweep (`pysuto.pipeline.Sweep`, #105), Stage 5's posterior draws, which take the caller's generator (#81), and the toy case's ground truth and synthetic feeds (`pysuto.tutorial.toy`, one fixed seed, #59); tests seed `np.random.default_rng`.
 - Persistence is `np.savez` (uncompressed) and `sp.save_npz` for `G`; no chunking.
 - Build-time validation raises (`ValueError`, `KeyError`, `ConstraintIdError`, `ConstraintUnitMixingError`); it never clips, coerces or fills.
-- Stage 2–3 knobs are UPPER_CASE fields of the case's sections (copper's: `scripts/copper.py`); solver tolerances and every other Stage 4–6 knob are UPPER_CASE constants in the `# USER CONFIGURATION` block of `src/pysuto/stages.py` (#186; `OPT_KNOBS` lists them; `config/config.yaml` holds only `pipeline.acc_id`). Changing a knob is a measured change (REP + run id), not a fix.
+- Stage 2–3 knobs are UPPER_CASE fields of the case's sections (copper's: `scripts/copper.py`); the Stage 4–6 knobs are the UPPER_CASE fields of `OptKnobs`, `UncpropKnobs` and `PsutKnobs` in the `# USER CONFIGURATION` block of `src/pysuto/knobs.py` (solver tolerances among them; #186, #260), and `CaseSpec.knobs_for(stage, overrides)` resolves every stage's knobs: defaults, the case's `driver_knobs`, then `--set` (`config/config.yaml` holds only `pipeline.acc_id`). Changing a knob is a measured change (REP + run id), not a fix.
 
 ## Code conventions
 
