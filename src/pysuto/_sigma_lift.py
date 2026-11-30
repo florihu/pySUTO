@@ -2,9 +2,10 @@
 _sigma_lift.py
 ==============
 The Stage 3 Lp lift of σ_a and σ_c:
-``σ' = (|σ|^p + |cv_min·centre|^p + |abs_floor|^p)^(1/p)`` (:func:`pysuto.lp.lp_combine_axis`).
-It sits beside :mod:`pysuto._conditioning`, which holds the solver-side floors and ceiling; the two are different rules and
-apply at different stages (this one writes the σ the run stores, that one conditions what the QP reads).
+``σ' = (|σ|^p + |cv_min·centre|^p + |abs_floor|^p)^(1/p)``
+(:func:`pysuto.lp.lp_combine_axis`). It sits beside :mod:`pysuto._conditioning`, which
+holds the solver-side floors and ceiling. The two are different rules at different
+stages: this one writes the σ the run stores, that one conditions what the QP reads.
 
 The relative term ``cv_min·|centre|`` is a modelling claim about how tightly σ_a is
 believed, so the lifted σ_a flows into the p_mean-mode σ_c (REP 2026-05-13 §7); the

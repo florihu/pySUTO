@@ -317,8 +317,8 @@ class ConstraintEngine:
             edge_cols_by_t = edge_cols_by_t,
         )
 
-        validate(cr, acc)
         report(cr, acc)
+        validate(cr, acc)
 
         if persist:
             self._registry.register(cr, parents=parents, stage_config=stage_config)

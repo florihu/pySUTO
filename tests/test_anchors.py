@@ -39,7 +39,7 @@ def _agg(f_agg, covered: bool):
 # the cv rule and its resolver
 # =============================================================================
 
-def test_scale_total_cv_floors_feed_backed_totals_only():
+def test_scale_total_rule_floors_feed_backed_totals_only():
     rule = anchors.ScaleTotalRule(anchor_cv=0.01, fabricated_cv=0.02,
                                   feed_share_observed=0.5, abs_floor=0.3)
     assert rule.cv(1.0, 1.0) * 1.0 == pytest.approx(0.3)

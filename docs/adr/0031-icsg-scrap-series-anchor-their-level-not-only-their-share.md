@@ -74,7 +74,7 @@ directrefscrap   Σ(Scrap→CFR)_{R,Y,CC}      = the level ICSG reports in Refin
    groups keep the tight cv with no ADR 0025 floor). The `concscrapsupply` ratio already ties them.
 3. **Covered edges only.** The row asserts a level ICSG *reported*. This also makes every group
    100 % feed-backed, so ADR 0025's 0.3 kt floor applies unconditionally.
-4. **σ via `_scale_total_cv`, unchanged** — cv 0.01, ADR 0025 floor, ADR 0016 split. No new constant.
+4. **σ via `scale_total_resolver`, unchanged** — cv 0.01, ADR 0025 floor, ADR 0016 split. No new constant.
 5. **A region-year ICSG does not report gets NO row** and keeps exactly the freedom it had. This
    family can only ever *assert* a scrap inflow into Smelting or CFR, **never forbid one**.
 

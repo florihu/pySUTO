@@ -776,7 +776,7 @@ def builders(ctx) -> list:
     _log = ctx.logger
     _check_mode("STOCK_BOUNDS_MODE", spec.STOCK_BOUNDS_MODE, ("soft", "hard"))
     _check_mode("SCRAP_SHARE_MODE", spec.SCRAP_SHARE_MODE, ("hard", "soft", "off"))
-    _scale_total_cv = scale_total_resolver(ctx)
+    _scale_total_resolver = scale_total_resolver(ctx)
     out: list = []
 
     # 1. Hard mass balance
@@ -802,7 +802,7 @@ def builders(ctx) -> list:
     _cov  = np.asarray(agg_result.coverage, dtype=bool)
 
     out.extend(anchors.scale_total_anchors(
-        acc, f_agg, _scale_total_cv, anchor_cv=spec.ANCHOR_CV, p=spec.P_PROP,
+        acc, f_agg, _scale_total_resolver, anchor_cv=spec.ANCHOR_CV, p=spec.P_PROP,
         supply_prefix="supplytotout", use_prefix="usetotout", logger=_log))
 
     # 2b. Soft sum — ICSG SCRAP LEVEL anchors (Round P, ADR 0031).
@@ -850,11 +850,11 @@ def builders(ctx) -> list:
     #     one. Known gap, deliberately left to P.1: where ADR 0030's nesting
     #     clipped the direct route to nil the claim is positive ("no direct
     #     route") but is recorded here as merely unstated.
-    #     σ_c: `_scale_total_cv` unchanged. Its ADR 0019 branch is inert here
+    #     σ_c: `_scale_total_resolver` unchanged. Its ADR 0019 branch is inert here
     #     (UNCLOSED_ANCHOR_CV is None, and it targets Matte usetotout rows).
     if spec.SCRAP_LEVEL_ANCHOR:
         out.extend(anchors.scrap_level_anchors(
-            acc, f_agg, _cov, _scale_total_cv, source_sector="Scrap",
+            acc, f_agg, _cov, _scale_total_resolver, source_sector="Scrap",
             consumers={"smelterscrap": "Smelting", "directrefscrap": "CFR"},
             anchor_cv=spec.ANCHOR_CV, p=spec.P_PROP, logger=_log))
     else:
