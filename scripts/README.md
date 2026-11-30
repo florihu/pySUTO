@@ -25,7 +25,7 @@ Run order matters (ADR 0024, 0027, 0030). `run_stage1` in `copper_feed.py` runs 
 
 ## Feed preparation
 
-[feedprep/](feedprep/) holds the library functions behind the three builders: `reexport.py`, `trade_shares.py` and `ore_grade.py`. The case supplies the labels as parameters. The wheel does not ship this folder.
+[feedprep/](feedprep/) holds the library functions behind the three builders: `reexport.py`, `trade_shares.py` and `ore_grade.py`. The case supplies the labels as parameters. `run_context.py` holds `BuilderRun`, the run context of the three builders and `icsg_clean.py`: it owns the paths of one `--data-dir`, the read-only and the registering registry view, the stage lock, the newest feed run, the #53 guard and the `parents.json` write. The wheel does not ship this folder.
 
 ## Parse layer
 

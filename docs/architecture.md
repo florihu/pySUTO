@@ -1513,14 +1513,15 @@ Copper's application is the repository's `scripts/` ([ADR
 | [qp.py](../src/pysuto/qp.py) | `QPProblem`, `QPResult`, `QPBackend` | The neutral standard-form period QP and the backend protocol (ADR 0042). |
 | [clarabel_backend.py](../src/pysuto/clarabel_backend.py) | `ClarabelBackend`, `ITER_DTYPE` | The production QP backend; the only module that imports `clarabel`. |
 | [uncprop.py](../src/pysuto/uncprop.py) | `BaseUncProp`, `KalmanUncProp`, `UncPropResult`, `UncPropTimestep` | Stage-5 posterior uncertainty: active set and a QR of the whitened system per year; persists to `data/proc/uncprop/` via `UncPropRunRegistry`. |
-| [psut.py](../src/pysuto/psut.py) | `PSUT`, `OptimResultsLike`, `classify_blocks`, `BLOCKS` | Stage-6 tidy-canonical PSUT: `from_opt_run` / `from_results`, block views `S`/`U`/`Y`/`E`/`O`/`P`/`W`, `realized_conc`, `aggregate` (region/sector pushforward with `region_crossed`), `sankey` (thin delegate to `diag.psut`), `to_piot`, period selection (`periods`, `latest`, `at`); every valuation in one table with a `primary`; persists to `data/proc/psut/` via `PsutRunRegistry`. |
+| [tidyview.py](../src/pysuto/tidyview.py) | `TidyView`, `Provenance` | The base of `PSUT` and `PIOT`: a tidy table with period and valuation columns, one frozen `Provenance` record (`acc_id`, `acc_ref`, `opt_run_id`, `const_run_id`, `aggregation`) copied by reference into every derived view, `periods`, `resolve`, `unit_of`, `sankey` (thin delegate to `diag.psut`) and the repr; a leaf, imports nothing from `pysuto` at module level. |
+| [psut.py](../src/pysuto/psut.py) | `PSUT`, `OptimResultsLike`, `classify_blocks`, `BLOCKS` | Stage-6 tidy-canonical PSUT: `from_opt_run` / `from_results`, block views `S`/`U`/`Y`/`E`/`O`/`P`/`W`, `realized_conc`, `aggregate` (region/sector pushforward with `region_crossed`), `to_piot`, period selection (`at`; `periods`, `latest`, `resolve` and `sankey` come from `TidyView`); every valuation in one table with a `primary`; persists to `data/proc/psut/` via `PsutRunRegistry`. |
 | [piot.py](../src/pysuto/piot.py) | `PIOT`, `market_share_network`, `market_shares`, `CONSTRUCTS`, `LEVELS` | Stage-6 PIOT as a construct family: the market-share process network (`Z()`, `D()`, process-network `sankey()`), levels `A`/`L` (`x`, `y`, `A`, `L`), `intensity`, `footprint`, `embodied_trade`, `ew_mfa`, `multipliers`, `sda`; `suh_product` is a stub until #20. A derived view of a PSUT, never persisted. |
 | [_conditioning.py](../src/pysuto/_conditioning.py) | `condition_prior`, `condition_sigma_c` | Shared σ_a / σ_c conditioning rules — guarantees uncprop sees the same effective prior the solver did. |
 | [_sigma_lift.py](../src/pysuto/_sigma_lift.py) | `SigmaLift` | The Stage 3 Lp lift of σ_a and of the soft rows' σ_c (cv floor, absolute floor, `p`); the engine builds one per side from its kwargs. |
 | [diag/](../src/pysuto/diag/) | `FeedDiagnostics`, `AggDiagnostic`, `ImpDiagnostic`, `ConstDiagnostic`, `SolverDiag`, `UncPropDiag`, `SweepDiag`, `sankey_figure`, `sankey_tables`, `SankeySpec`, `TruthDiag`, `truth.prior_z`; `stats/`: `CoverageDiagnostic`, `StatsDiagnostic`, `ConstStatsDiagnostic`, `SolverStatsDiagnostic`, `UncPropStatsDiagnostic`, `SweepStatsDiagnostic` | Cross-stage diagnostic plot suites (figures), row-level stats tables (CSVs), the Stage-6 supply-use Sankey (Plotly, lazy) and, for a synthetic case, every stage's estimate scored against its ground truth (`truth.py`: error by stage, calibration and coverage, residual rank). **Subpackage layout:** `feed.py`, `agg.py`, `imp.py`, `const.py`, `solver.py`, `uncprop.py`, `sweep.py`, `psut.py`, `truth.py`, `_plot.py`, `stats/{_core,coverage,val,const,solver,objective,uncprop,sweep}.py`. |
 | [tutorial/](../src/pysuto/tutorial/) | `toy`, `toy_ext`, `toy_coproduct`: `ACC_SPEC`, `ACC_REF`, `build_acc`, `truth`, `world_totals`, `make_feeds`, `SyntheticFeed`, `write_params`, `write_inputs`, `CASE`, `ToyRun`, `run_stage1` … `run_stage6`, `soft_residuals`, `scoreboard`, `reveal`, `check_<chapter>_<n>`, `solution` | The tutorial: the eleven notebooks, the params template (`params_template.csv`) and the toy cases (`toy.py`, `toy_coproduct.py`, `toy_ext.py`), at the top of the import stack beside the stage drivers; `python -m pysuto tutorial DEST` copies the notebooks and the template out (#188, #197). `toy.py` is the **toy case** (#59): a three-region orium case generated from a planted ground truth, its three synthetic feeds, its params CSVs, and the six stages wired into a caller-chosen data dir (the drivers run it with `--case toy --data-dir <dir>`, #124); `ToyRun(root, case, label)` is one chain in a data dir, with `stage1` … `stage6` and `variant(label, case)` for an experiment's runs of the same dir under its own registry label (#259); `toy_ext` builds the notebooks' experiments on it, with no module global swapped; the tutorial's exercise hooks (#60). It declares its own labels, bound to roles (ADR 0034, #123), and registers no hard bands (#27). |
 
-The feed-side algorithms of a case (the BACI-trade-share weights of ICSG's producer fan, the re-export netting and the ore-grade triangle; ADR 0002, 0015, 0023, 0024, 0027) are copper application code, not library: they live in `scripts/feedprep/` (ADR 0047, #302), and `scripts/build_{trade_shares,baci_reexport,ore_grade}.py` call them.
+The feed-side algorithms of a case (the BACI-trade-share weights of ICSG's producer fan, the re-export netting and the ore-grade triangle; ADR 0002, 0015, 0023, 0024, 0027) are copper application code, not library: they live in `scripts/feedprep/` (ADR 0047, #302), and `scripts/build_{trade_shares,baci_reexport,ore_grade}.py` call them. The builders and `icsg_clean.py` share one run context, `BuilderRun` (`scripts/feedprep/run_context.py`, #248): it holds the `--data-dir` paths, the registry views, the stage lock and the `parents.json` write, so no builder holds a module-global path.
 
 
 ### Files inside the packages
@@ -1558,7 +1559,7 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 | `conc` | `feed` |  |
 | `config` |  |  |
 | `constraints` | `_sigma_lift`, `acc`, `flow_node_balance`, `logging`, `lp`, `registry`, `relation` |  |
-| `diag` | `_conditioning`, `acc`, `acc_store`, `clarabel_backend`, `constraints`, `logging`, `registry`, `relation`, `solver`, `uncprop` | `psut` |
+| `diag` | `_conditioning`, `acc`, `acc_store`, `clarabel_backend`, `constraints`, `logging`, `registry`, `relation`, `solver`, `uncprop` | `tidyview` |
 | `feed` | `unc` |  |
 | `feedpipe` | `acc`, `acc_store`, `conc`, `input_registry`, `logging`, `lp`, `meta`, `registry`, `unc` |  |
 | `flow_node_balance` | `relation` |  |
@@ -1569,14 +1570,15 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 | `lp` |  |  |
 | `masks` | `logging` |  |
 | `meta` | `unc` |  |
-| `piot` | `psut` |  |
+| `piot` | `psut`, `tidyview` |  |
 | `pipeline` | `_provenance`, `_step`, `case`, `logging`, `registry` |  |
-| `psut` | `acc`, `acc_store`, `input_registry`, `logging`, `registry` |  |
+| `psut` | `acc`, `acc_store`, `input_registry`, `logging`, `registry`, `tidyview` |  |
 | `qp` |  |  |
 | `registry` | `_provenance`, `logging`, `meta` | `constraints`, `psut`, `solver`, `uncprop` |
 | `relation` | `acc`, `logging`, `unc` |  |
 | `solver` | `_conditioning`, `acc`, `acc_store`, `constraints`, `input_registry`, `logging`, `qp`, `registry` |  |
 | `stages` | `acc`, `acc_store`, `case`, `clarabel_backend`, `collector`, `constraints`, `diag`, `impute`, `input_registry`, `knobs`, `logging`, `psut`, `registry`, `solver`, `uncprop` |  |
+| `tidyview` |  |  |
 | `tutorial` | `*` |  |
 | `unc` | `lp` |  |
 | `uncprop` | `_conditioning`, `constraints`, `logging`, `registry` |  |
