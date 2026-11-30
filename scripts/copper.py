@@ -85,6 +85,20 @@ class CopperImp(ImpSection):
     # Note: P_PROP must match CopperConst's P_PROP (pysuto.pipeline TIED); Stage 3
     # raises if not (#141).
 
+    # The sidecar's names for the knobs it renames; the flat-prior and network-cap knobs
+    # are recorded by ``imp_extra_config`` or not at all.
+    RECORDS = {"Q_REG": "q", "ALPHA_MIN_REG": "alpha_min",
+               "TIME_WINDOW": "time.window", "TIME_MIN_OBS": "time.min_obs",
+               "TIME_GAP_INFLATION": "time.gap_inflation", "TIME_METHOD": "time.method",
+               "TIME_INTERPOLATE_ONLY": "time.interpolate_only",
+               "TIME_SCOPE_SAME_REGION": "time.scope_same_region",
+               "STOCK_SEED_ABS_FLOOR_KT": "stock_seed_abs_floor",
+               "EFFLESS_STOCK_SIGMA_KT": "effless_stock_sigma",
+               "LEG_SIGMA_AREF": "leg_sigma_a_ref"}
+    NOT_RECORDED = ("NETWORK_CV_CAP", "FLAT_SIGMA_HIGH", "FLAT_DEFAULT_CV",
+                    "FLAT_CV_LO_SUPPLY", "FLAT_CV_HI_SUPPLY", "FLAT_CV_LO_USE",
+                    "FLAT_CV_HI_USE")
+
     # Propagation / Lp settings
     P_PROP:        float = 1.3      # Lp/power-mean exponent
     Q_REG:         float = 3.0      # parametric fill's backward-branch knee sharpness
@@ -263,42 +277,18 @@ def post_impute(ctx) -> None:
         cv=spec.UNCLOSED_CV)
 
 
-def imp_stage_config(ctx) -> dict:
-    """The copper knob values the imp sidecar records (``stage_config``), beside the
-    generic keys the stage adds."""
+def imp_extra_config(ctx) -> dict:
+    """What the imp sidecar records beyond the section's knobs: labels, the values that
+    are no knob, and the two flat-prior knobs the active ``FLAT_MODE`` reads."""
     spec = ctx.case.imp
     return {
-        "q":               spec.Q_REG,
-        "alpha_min":       spec.ALPHA_MIN_REG,
-        "cascade_max_iter": spec.CASCADE_MAX_ITER,
-        "cascade_order":   list(spec.CASCADE_ORDER),
-        "flat_mode":       spec.FLAT_MODE,
-        "outlier_leg_k":   spec.OUTLIER_LEG_K,
-        "outlier_leg_cv":  spec.OUTLIER_LEG_CV,
-        "outlier_ref":     "production+imports",   # a label, not read back
-        "unclosed_sectors": list(spec.UNCLOSED_SECTORS),
-        "unclosed_cv":     spec.UNCLOSED_CV,
-        "unclosed_k":      K_CLOSE,
-        "leg_sigma_a_ref":  spec.LEG_SIGMA_AREF,
-        "leg_sigma_gamma":  spec.LEG_SIGMA_GAMMA,
-        "leg_sigma_cv_cap": spec.LEG_SIGMA_CV_CAP,
-        "flat_sigma_high": (spec.FLAT_SIGMA_HIGH if spec.FLAT_MODE == "noisy_zero"
-                            else None),
-        "flat_default_cv": (spec.FLAT_DEFAULT_CV if spec.FLAT_MODE == "magnitude_aware"
-                            else None),
-        "time": {
-            "window":           spec.TIME_WINDOW,
-            "min_obs":          spec.TIME_MIN_OBS,
-            "gap_inflation":    spec.TIME_GAP_INFLATION,
-            "method":           spec.TIME_METHOD,
-            "interpolate_only": spec.TIME_INTERPOLATE_ONLY,
-            "scope_same_region": spec.TIME_SCOPE_SAME_REGION,
-        },
-        "stock_sectors":      list(spec.stock_sectors),
-        "stock_seed_cv":      spec.STOCK_SEED_CV,
-        "stock_seed_abs_floor": spec.STOCK_SEED_ABS_FLOOR_KT,
-        "effless_stock_sigma": spec.EFFLESS_STOCK_SIGMA_KT,
-        "stock_share_scale_abs_floor": spec.STOCK_SHARE_SCALE_ABS_FLOOR,
+        "outlier_ref":      "production+imports",   # a label, not read back
+        "unclosed_k":       K_CLOSE,
+        "flat_sigma_high":  (spec.FLAT_SIGMA_HIGH if spec.FLAT_MODE == "noisy_zero"
+                             else None),
+        "flat_default_cv":  (spec.FLAT_DEFAULT_CV if spec.FLAT_MODE == "magnitude_aware"
+                             else None),
+        "stock_sectors":    list(spec.stock_sectors),
     }
 
 
@@ -475,6 +465,9 @@ class CopperConst(ConstSection):
 
     # Note: P_PROP must match CopperImp's P_PROP (pysuto.pipeline TIED); Stage 3 raises
     # when it differs from the p the imp run recorded (#141).
+
+    NOT_RECORDED = ("ANCHOR_CV", "UNCLOSED_SECTORS", "UNCLOSED_ANCHOR_CV",
+                    "SCALE_TOTAL_ABS_FLOOR", "PIN_EXCLUDE_SECTORS")
     P_PROP:            float = 1.3
     SIGMA_A_CV_MIN:    float = 0.001
     SIGMA_A_ABS_FLOOR: float = 1.0e-6
@@ -671,34 +664,11 @@ def nodata_anchor_exempt(ctx) -> tuple:
         logger       = ctx.logger)
 
 
-def const_stage_config(ctx) -> dict:
-    """The copper knob values the const sidecar records (``stage_config``), beside the
-    generic keys the stage adds."""
-    spec = ctx.case.const
+def const_extra_config(ctx) -> dict:
+    """What the const sidecar records beyond the section's knobs."""
     return {
-        "sigma_a_cv_min":    spec.SIGMA_A_CV_MIN,
-        "sigma_a_abs_floor": spec.SIGMA_A_ABS_FLOOR,
-        "sigma_c_cv_min":    spec.SIGMA_C_CV_MIN,
-        "sigma_c_abs_floor": spec.SIGMA_C_ABS_FLOOR,
-        "prior_box_k":       spec.PRIOR_BOX_K,
-        "nodata_anchor_cv":  spec.NODATA_ANCHOR_CV,
-        "nodata_anchor_exclude": list(spec.NODATA_ANCHOR_EXCLUDE),
-        "nodata_anchor_data_aware": list(spec.NODATA_ANCHOR_DATA_AWARE),
         "nodata_anchor_grade_region_years": ctx.n_anchor_exempt,
-        "pin_flat_prior_zeros": spec.PIN_FLAT_PRIOR_ZEROS,
-        "ratio_sigma_rel_floor": spec.RATIO_SIGMA_REL_FLOOR,
-        "ratio_scale_abs_floor": spec.RATIO_SCALE_ABS_FLOOR,
-        "stock_bounds_scale_abs_floor": spec.STOCK_BOUNDS_SCALE_ABS_FLOOR,
         "ore_grade_basis": "in-situ (ADR 0015)",
-        "fabricated_anchor_cv": spec.FABRICATED_ANCHOR_CV,
-        "feed_share_observed":  spec.FEED_SHARE_OBSERVED,
-        "stock_bounds_mode": spec.STOCK_BOUNDS_MODE,
-        "stock_bounds_skip_reported": spec.STOCK_BOUNDS_SKIP_REPORTED,
-        "scrap_share_mode":  spec.SCRAP_SHARE_MODE,
-        "scrap_level_anchor": spec.SCRAP_LEVEL_ANCHOR,
-        "massbal_mask":      spec.MASSBAL_MASK,
-        "enforce_lower_bounds": spec.ENFORCE_LOWER_BOUNDS,
-        "stripping_ratio_hard": spec.STRIPPING_RATIO_HARD,
     }
 
 
@@ -941,10 +911,10 @@ CASE = CaseSpec(
     id     = "copper",
     acc_id = copper_feed.ACC_ID,
     imp    = CopperImp(cascade=CASCADE, terminal=terminal, pre_impute=pre_impute,
-                       post_impute=post_impute, stage_config=imp_stage_config,
+                       post_impute=post_impute, extra_config=imp_extra_config,
                        diag_year="1995"),
     const  = CopperConst(builders=builders, nodata_anchor_exempt=nodata_anchor_exempt,
-                         stage_config=const_stage_config, diag_year="1995"),
+                         extra_config=const_extra_config, diag_year="1995"),
     # Stage 6's primary valuation is the acc's content valuation unless named; copper's
     # is contained copper.
     driver_knobs = {"psut": {"PRIMARY": "CC"}},

@@ -166,9 +166,9 @@ def run_imp(case: CaseSpec, feed_ids: list, label: str,
         },
         "upstream": {"feed_run_ids": feed_run_ids},
     }
-    stage_config = {"p": spec.P_PROP}
-    if spec.stage_config is not None:
-        stage_config.update(spec.stage_config(ctx))
+    stage_config = {"p": spec.P_PROP, **spec.recorded()}
+    if spec.extra_config is not None:
+        stage_config.update(spec.extra_config(ctx))
     stage_config.update({
         "input_pins": (None if pins is None
                        else {"from": pin_inputs_from, "versions": pins}),
@@ -301,7 +301,9 @@ def run_const(case: CaseSpec, imp_run_id: str, label: str,
         },
         "upstream": {"imp_run_id": imp_run_id},
     }
-    stage_config = dict(spec.stage_config(ctx)) if spec.stage_config is not None else {}
+    stage_config = spec.recorded()
+    if spec.extra_config is not None:
+        stage_config.update(spec.extra_config(ctx))
     stage_config.update({
         "overrides": dict(overrides or {}),
         "case":      case.describe("const"),

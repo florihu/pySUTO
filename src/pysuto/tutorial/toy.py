@@ -788,6 +788,11 @@ def write_params(params_dir: PathLike, coproduct: bool = False) -> "dict[str, Pa
 class ToyImp(ImpSection):
     """The toy's Stage 2 section: copper's knob names at the toy's values."""
 
+    RECORDS = {"Q_REG": "q", "ALPHA_MIN_REG": "alpha_min",
+               "TIME_WINDOW": "time.window", "TIME_MIN_OBS": "time.min_obs",
+               "TIME_GAP_INFLATION": "time.gap_inflation", "TIME_METHOD": "time.method",
+               "TIME_INTERPOLATE_ONLY": "time.interpolate_only"}
+
     P_PROP:          float = 1.3       # Lp exponent, every stage
     Q_REG:           float = 3.0       # Network/parametric-fill backward-branch knee
     ALPHA_MIN_REG:   float = 0.05      # inverse-multiplier sensitivity floor
@@ -808,6 +813,8 @@ class ToyImp(ImpSection):
 @dataclass(frozen=True)
 class ToyConst(ConstSection):
     """The toy's Stage 3 section: copper's knob names at the toy's values."""
+
+    NOT_RECORDED = ("PRIOR_BOX_K", "PIN_FLAT_PRIOR_ZEROS", "PIN_EXCLUDE_SECTORS")
 
     P_PROP:            float = 1.3
     SIGMA_A_CV_MIN:    float = 0.001
@@ -887,19 +894,9 @@ def terminal(ctx) -> list:
     ]
 
 
-def imp_stage_config(ctx) -> dict:
-    """The toy knob values the imp sidecar records beside the generic keys."""
-    spec = ctx.case.imp
-    return {"q": spec.Q_REG, "alpha_min": spec.ALPHA_MIN_REG,
-            "cascade_order": list(spec.CASCADE_ORDER),
-            "cascade_max_iter": spec.CASCADE_MAX_ITER,
-            "network_cv_cap": spec.NETWORK_CV_CAP,
-            "flat_sigma_high": spec.FLAT_SIGMA_HIGH,
-            "stock_sectors": list(spec.stock_sectors),
-            "time": {"window": spec.TIME_WINDOW, "min_obs": spec.TIME_MIN_OBS,
-                     "gap_inflation": spec.TIME_GAP_INFLATION,
-                     "method": spec.TIME_METHOD,
-                     "interpolate_only": spec.TIME_INTERPOLATE_ONLY}}
+def imp_extra_config(ctx) -> dict:
+    """What the imp sidecar records beyond the section's knobs."""
+    return {"stock_sectors": list(ctx.case.imp.stock_sectors)}
 
 
 def builders(ctx) -> list:
@@ -922,26 +919,18 @@ def builders(ctx) -> list:
     return out
 
 
-def const_stage_config(ctx) -> dict:
-    """The toy knob values the const sidecar records beside the generic keys."""
-    spec = ctx.case.const
-    return {"sigma_a_cv_min": spec.SIGMA_A_CV_MIN,
-            "sigma_a_abs_floor": spec.SIGMA_A_ABS_FLOOR,
-            "sigma_c_cv_min": spec.SIGMA_C_CV_MIN,
-            "sigma_c_abs_floor": spec.SIGMA_C_ABS_FLOOR,
-            "nodata_anchor_cv": spec.NODATA_ANCHOR_CV,
-            "nodata_anchor_exclude": list(spec.NODATA_ANCHOR_EXCLUDE),
-            "ratio_sigma_rel_floor": spec.RATIO_SIGMA_REL_FLOOR,
-            "ratio_scale_abs_floor": spec.RATIO_SCALE_ABS_FLOOR,
-            "massbal_mask": "massbal_scope", "stripping_ratio_hard": True,
+def const_extra_config(ctx) -> dict:
+    """What the const sidecar records beyond the section's knobs: the toy's fixed
+    builder choices."""
+    return {"massbal_mask": "massbal_scope", "stripping_ratio_hard": True,
             "hard_bands": False}
 
 
 CASE = CaseSpec(
     id     = "toy",
     acc_id = ACC_ID,
-    imp    = ToyImp(cascade=CASCADE, terminal=terminal, stage_config=imp_stage_config),
-    const  = ToyConst(builders=builders, stage_config=const_stage_config),
+    imp    = ToyImp(cascade=CASCADE, terminal=terminal, extra_config=imp_extra_config),
+    const  = ToyConst(builders=builders, extra_config=const_extra_config),
     driver_knobs = {"opt": {"QP_VARIABLES": QP_VARIABLES}},
     stage1 = lambda data_dir: run_stage1(data_dir),     # defined below
 )

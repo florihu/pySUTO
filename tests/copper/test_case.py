@@ -91,7 +91,7 @@ class TestSection:
         desc = _toy().describe("imp")
         assert desc == {"id": "toy", "acc_id": "toy", "imp": {
             "cascade": [], "terminal": f"{__name__}._toy_terminal", "pre_impute": None,
-            "post_impute": None, "stage_config": None, "diag_year": None,
+            "post_impute": None, "extra_config": None, "diag_year": None,
             "CASCADE_ORDER": (), "CASCADE_MAX_ITER": 10, "MIN_FLOW_KT": 0.01,
             "P_PROP": 1.3, "TIME_WINDOW": 3, "AREF": None,
             "stock_sectors": ("Stock",)}}
