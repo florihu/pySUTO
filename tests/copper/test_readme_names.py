@@ -84,7 +84,7 @@ def _stale_names(readme: str, root: Path) -> list:
 def _undocumented_modules(readme: str, root: Path) -> list:
     """Return the modules of ``src/pysuto`` whose file name ``readme`` lacks.
 
-    A dotted path alone does not count: ``pysuto._step`` in prose leaves the file unnamed. The
+    A dotted path alone does not count: ``pysuto.steps`` in prose leaves the file unnamed. The
     file name must stand alone, so ``data.py`` does not name ``a.py``.
     """
     missing = []

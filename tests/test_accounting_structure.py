@@ -465,7 +465,7 @@ class TestSaveLoad:
                        ("metadata.pkl", "edge_index_all.csv", "A.npz", "A_nodes.npz"))
 
     def test_load_missing_raises(self, tmp_path):
-        with pytest.raises(FileNotFoundError, match="scripts/acc.py --id nonexistent_id"):
+        with pytest.raises(FileNotFoundError, match="pysuto acc --id nonexistent_id"):
             acc_store.load("nonexistent_id", storage_dir=str(tmp_path))
 
 

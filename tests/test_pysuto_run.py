@@ -24,7 +24,7 @@ import pytest
 
 import test_toy_case as toy_checks
 from pysuto import acc_store
-from pysuto.tutorial import toy
+from pysuto.tutorial import toy, toy_world
 from pysuto.pipeline import ALL_STEPS, Chain, Pipeline
 from pysuto.registry import (ConstraintRunRegistry, ImputationRunRegistry,
                              OptimRunRegistry, PsutRunRegistry, UncPropRunRegistry)
@@ -45,10 +45,10 @@ def chain(tmp_path_factory):
                 "--data-dir", str(root))
     assert proc.returncode == 0, f"{proc.stdout[-1500:]}\n{proc.stderr[-3000:]}"
     printed = {line.split()[0]: line.split()[1:] for line in proc.stdout.splitlines()}
-    ids = {"feed": dict(zip(toy.FEED_IDS, printed["feed"]))}
+    ids = {"feed": dict(zip(toy_world.FEED_IDS, printed["feed"]))}
     ids.update({s: printed[s][0] for s in ("imp", "const", "opt", "uncprop", "psut")})
     return {"root": root, "cwd": cwd, "ids": ids, "stdout": proc.stdout,
-            "acc": acc_store.load(toy.ACC_ID,
+            "acc": acc_store.load(toy_world.ACC_ID,
                                             storage_dir=str(root / "proc" / "acc"))}
 
 
@@ -172,7 +172,7 @@ def test_a_start_past_the_feed_step_needs_a_base_and_a_feed_start_refuses_one(tm
 
 def test_the_command_runs_six_real_children_and_looks_up_no_scripts_directory(
         tmp_path, monkeypatch, capsys):
-    """#186: each step, the feed hook included, is a fresh ``python -m pysuto._step``
+    """#186: each step, the feed hook included, is a fresh ``python -m pysuto <step>``
     child of the parent's own ``pysuto``; no driver script or ``REPO_ROOT`` is
     involved."""
     import pysuto.pipeline as pipeline_module
@@ -193,7 +193,7 @@ def test_the_command_runs_six_real_children_and_looks_up_no_scripts_directory(
     # wheel (the rule's two branches are tested in test_pipeline.py)
     expected = pipeline_module._child_env().get("PYTHONPATH", "")
     for cmd, pythonpath in launched:
-        assert cmd[1:3] == ["-m", "pysuto._step"]
+        assert cmd[1:2] == ["-m"] and cmd[2] == "pysuto" and cmd[3] in ALL_STEPS
         assert not any("scripts" in part for part in cmd)
         assert pythonpath == expected
     printed = {l.split()[0] for l in capsys.readouterr().out.splitlines() if l.split()}
@@ -214,26 +214,6 @@ def test_a_child_that_fails_raises_step_failed_with_its_returncode_and_log_tail(
     assert exc.value.step == "opt" and exc.value.returncode != 0
     assert "const_missing" in exc.value.tail
     assert Path(exc.value.log_path).is_file()
-
-
-def test_the_child_parses_knobs_as_literals_against_the_stage_defaults(monkeypatch):
-    import pysuto._step as step
-    from dataclasses import replace
-    seen = {}
-    monkeypatch.setattr("pysuto.stages.run_opt", lambda case, up, label, knobs, **kw:
-                        seen.update(knobs=knobs, kw=kw) or "opt_x")
-    spec = step.StepSpec(step="opt", case="toy", label="l", upstream="const_1",
-                         data_dir="d", config=None, dirs={"const_dir": "c"},
-                         knobs=["TOL_GAP_REL=1e-6", "QP_VARIABLES='flows'"])
-    assert step.run_spec(spec) == "opt_x"
-    assert seen["knobs"] == {"TOL_GAP_REL": 1e-6, "QP_VARIABLES": "flows"}
-    assert seen["kw"] == {"data_dir": "d", "const_dir": "c"}
-    with pytest.raises(TypeError, match="TOL_GAP_REL"):
-        step.run_spec(replace(spec, knobs=["TOL_GAP_REL='x'"]))
-    with pytest.raises(KeyError, match="NOT_A_KNOB"):
-        step.run_spec(replace(spec, knobs=["NOT_A_KNOB=1"]))
-    with pytest.raises(KeyError, match="takes no knobs"):
-        step.run_spec(replace(spec, step="uncprop", knobs=["ALPHA=0.1"]))
 
 
 def test_uncprop_and_psut_take_no_knobs():

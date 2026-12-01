@@ -58,15 +58,14 @@ from typing import NamedTuple, Optional
 import numpy as np
 import pandas as pd
 
-from pysuto._conditioning import (
-    DEFAULT_CONDITIONING, condition_sigma_c, recorded_conditioning,
-)
+from pysuto._conditioning import Conditioning
 from pysuto import acc_store
 from pysuto.acc import BoundaryRole, boundary_role_values
 from pysuto.constraints.naming import (
     SENSE_EQ, SENSE_LE, TYPE_MASSBAL, TYPE_RATIO, TYPE_SUM,
 )
 from pysuto.logging import get_logger
+from pysuto.period import free_rows
 from pysuto.registry import (
     ConstraintRunRegistry, DataFeedRegistry, ImputationRunRegistry, OptimRunRegistry,
 )
@@ -221,13 +220,12 @@ class SolverDiag:
         rm   = self._const_run.row_meta
         rows = np.flatnonzero(rm["time"].astype(str).to_numpy() == str(t))
         rm_t = rm.iloc[rows]
-        soft = ((rm_t["sense"].to_numpy() == SENSE_EQ)
-                & ~rm_t["is_hard"].to_numpy().astype(bool))
+        soft = free_rows(rm_t["sense"].to_numpy(), rm_t["is_hard"].to_numpy())
         sc = np.asarray(self._const_run.timestep_data[t]["sigma_c"], dtype=float)[rows][soft]
-        cond = {**DEFAULT_CONDITIONING, **(self._conditioning or {})}
+        cond = self._conditioning or Conditioning()
         eps = np.asarray(self._results[t].eps_opt, dtype=float)
         return float(np.linalg.norm(
-            eps / condition_sigma_c(sc, floor=float(cond["sigma_c_floor"]))))
+            eps / cond.sigma_c(sc)))
 
     @property
     def results(self) -> dict:
@@ -318,9 +316,12 @@ class SolverDiag:
         feed_dir:   str = "data/proc/feed/registry",
         label:      str = "",
         acc=None,
+        acc_dir:    Optional[str] = None,
     ) -> "SolverDiag":
         """Reconstruct results + ConstraintRun from disk; the frames' ``z`` divides by
-        the σ conditioned with the floors the opt sidecar recorded."""
+        the σ conditioned with the floors the opt sidecar recorded. ``acc_dir``, when
+        given and ``acc`` is not, is where the const run's structure is loaded from (it
+        must exist); otherwise the structure loads lazily from ``acc_store``'s default."""
         opt_reg = OptimRunRegistry(output_dir)
         if opt_run_id not in opt_reg._index:
             raise KeyError(
@@ -335,9 +336,11 @@ class SolverDiag:
 
         const_run = ConstraintRunRegistry(const_dir).load(const_run_id)
         warn_if_prefix_block_run(results, const_run)
+        if acc is None and acc_dir is not None:
+            acc = acc_store.load(const_run.acc_id, storage_dir=acc_dir)
 
         instance = cls(results, const_run, label=label or opt_run_id, acc=acc,
-                       conditioning=recorded_conditioning(
+                       conditioning=Conditioning.from_stage_config(
                            sidecar.get("stage_config"), opt_run_id))
         instance._default_odir = os.path.join(output_dir, opt_run_id, "diag")
 
@@ -400,7 +403,7 @@ class SolverDiag:
         sense   = rm["sense"].to_numpy() if "sense" in rm.columns else np.array([], dtype=str)
         is_hard = (rm["is_hard"].to_numpy().astype(bool) if "is_hard" in rm.columns
                    else np.zeros(len(rm), dtype=bool))
-        soft_eq = (sense == SENSE_EQ) & ~is_hard
+        soft_eq = free_rows(sense, is_hard)
 
         if "type" in rm.columns:
             fam = rm["type"].astype(str).to_numpy()

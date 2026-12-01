@@ -137,10 +137,10 @@ def _planted(tmp_path, chapter_file: str, source: str, name: str = "00_planted.i
 
 
 def test_reveal_in_chapter_03_fails(tmp_path):
-    path = _planted(tmp_path, "03_constraints.ipynb", "toy.reveal(RUNS)",
+    path = _planted(tmp_path, "03_constraints.ipynb", "toy_world.reveal(RUNS)",
                     "03_planted.ipynb")
     assert any("answer key" in v for v in violations(path))
-    assert violations(_planted(tmp_path, "07_scoreboard.ipynb", "toy.reveal(RUNS)",
+    assert violations(_planted(tmp_path, "07_scoreboard.ipynb", "toy_world.reveal(RUNS)",
                                "07_planted.ipynb")) == []
 
 

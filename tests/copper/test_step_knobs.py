@@ -1,12 +1,12 @@
-"""test_driver_knobs.py — each Stage 2–4 driver's knob surface (#100).
+"""test_step_knobs.py — each Stage 2–4 step's knob surface (#100, #244).
 
 The Stage 2 and 3 knobs are fields of the copper case's sections (#120); Stage 4's are
-the constants of ``pysuto.stages`` (:data:`~pysuto.stages.OPT_KNOBS`, #186), which its
-driver lists as ``KNOBS``. All three drivers run as subprocesses for the CLI checks.
+the constants of ``pysuto.stages`` (:data:`~pysuto.stages.OPT_KNOBS`, #186). All three
+steps run as ``python -m pysuto <step>`` subprocesses on the copper case for the CLI
+checks.
 """
 from __future__ import annotations
 
-import importlib.util
 import os
 import subprocess
 import sys
@@ -20,41 +20,31 @@ from pysuto.knobs import parse_overrides
 
 REPO    = Path(__file__).resolve().parents[2]
 DRIVERS = {
-    "imp":   ("collect_aggregate_impute.py", ["--feed-id", "feed_x"]),
-    "const": ("constraints.py",              ["--imp-run-id", "imp_x", "lbl"]),
-    "opt":   ("run_solver.py",               ["--const-run-id", "const_x"]),
+    "imp":   ["--feed-run-id", "feed_x"],
+    "const": ["--imp-run-id", "imp_x"],
+    "opt":   ["--const-run-id", "const_x"],
 }
 # The stages whose knobs are the case spec's fields (#120).
 CASE_STAGES = ("imp", "const")
 
 
-def _load(stage):
-    """Stage 4's driver as a module."""
-    script = REPO / "scripts" / DRIVERS[stage][0]
-    spec = importlib.util.spec_from_file_location(f"_knobs_driver_{stage}", script)
-    mod = importlib.util.module_from_spec(spec)
-    sys.path.insert(0, str(REPO / "scripts"))
-    spec.loader.exec_module(mod)
-    return mod
-
-
 def _surface(stage):
     """``(KNOBS, defaults)`` of the stage: the copper case section's UPPER_CASE fields
-    for Stages 2 and 3, the driver's ``KNOBS`` and their values in ``pysuto.stages`` for
+    for Stages 2 and 3, ``OPT_KNOBS`` and their values in ``pysuto.stages`` for
     Stage 4."""
     if stage in CASE_STAGES:
         defaults = getattr(CASE, stage).knobs()
         return tuple(defaults), defaults
     from pysuto import stages
-    assert tuple(_load(stage).KNOBS) == tuple(stages.OPT_KNOBS)
     return tuple(stages.OPT_KNOBS), stages.opt_defaults()
 
 
 def _run(stage, *extra):
-    script = REPO / "scripts" / DRIVERS[stage][0]
     env = dict(os.environ, PYTHONPATH=str(REPO / "src"))
-    return subprocess.run([sys.executable, str(script), *DRIVERS[stage][1], *extra],
-                          cwd=REPO, env=env, capture_output=True, text=True, timeout=120)
+    cmd = [sys.executable, "-m", "pysuto", stage, "--case", str(REPO / "scripts" / "copper.py"),
+           "--data-dir", "data", *DRIVERS[stage], *extra]
+    return subprocess.run(cmd, cwd=REPO, env=env, capture_output=True, text=True,
+                          timeout=120)
 
 
 @pytest.mark.parametrize("stage", sorted(DRIVERS))
@@ -90,13 +80,13 @@ class TestDriverKnobs:
         assert "NOT_A_KNOB" in r.stderr and "is not a knob" in r.stderr
         assert "Traceback" not in r.stderr
         knobs, _ = _surface(stage)
-        assert ", ".join(knobs) in r.stderr     # the driver's KNOBS are the section's
+        assert ", ".join(knobs) in r.stderr     # the step's knobs are the section's
 
 
 @pytest.mark.parametrize("stage, flags", [("imp", ["--imp-dir"]),
                                           ("const", ["--imp-dir", "--const-dir"]),
                                           ("opt", ["--const-dir"])])
-def test_each_driver_takes_the_directories_a_sweep_scratch_store_needs(stage, flags):
+def test_each_step_takes_the_directories_a_sweep_scratch_store_needs(stage, flags):
     """A sweep that keeps only Stage 4 points imp and const runs elsewhere (#108)."""
     r = _run(stage, "--help")
     assert r.returncode == 0, r.stderr[-500:]

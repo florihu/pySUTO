@@ -21,6 +21,11 @@ addressed by the 8-tuple
 `a` is the magnitude in a single valuation. _Note:_ lowercase "flow" (= edge) is distinct from the
 capitalised **`Flow` entity** (a commodity node — see Entity); disambiguate by capitalisation.
 
+**Edge series**:
+The edges that share `(from_id, to_id, valuation)` and differ only in `time`, ordered by time. The
+`TimeImputer` fills the gaps of one series; `EdgeCatalog.series` is the one grouping of edges into series.
+_Avoid_: "time series" (that is the data).
+
 **Entity** (`entity_from` / `entity_to`):
 The structural *kind* of a node — a class, one of `Process | Flow | SB`. `Process` + `Flow`
 are the industrial system; `SB` is the system boundary. (The `Flow` entity is a
@@ -199,7 +204,7 @@ orthogonal to `is_hard`; the (`le`, soft) cell is unrealised (`NotImplementedErr
 
 **Cone** (`zero` / `nonneg` / `free`):
 The Clarabel cone a constraint row lands in, derived inside `pysuto.clarabel_backend` from the QP's row
-groups (`pysuto.solver.row_layout` orders them from `sense` and `is_hard`; ADR 0042) and not stored in
+groups (`pysuto.period.row_layout` orders them from `sense` and `is_hard`; ADR 0042) and not stored in
 `row_meta` — `zero` (hard `eq`, and a soft `eq` too: its slack `ε` is a free variable of the QP),
 `nonneg` (hard `le`). The legacy name `free` is the soft `eq`.
 
@@ -225,9 +230,15 @@ A per-stage plot suite that consumes a run's output (`AggDiagnostic`, `SolverDia
 imported into the data layer.
 
 **Pipeline**:
-The ordered stages, feed → imp → const → opt (→ uncprop → psut), each run by its driver and
+The ordered stages, feed → imp → const → opt (→ uncprop → psut), each run by its **step** and
 consuming the previous stage's run. A pipeline may start or stop at any stage.
 _Avoid_: "pipeline" for one stage's engine; "workflow".
+
+**Step**:
+One stage of the pipeline as a record of the table in `pysuto.steps`: the stage it reads, its knob
+protocol, whether its run directory may move and its own flags. The subcommand `python -m pysuto <step>`
+and the child process of a pipeline run are both built from that record.
+_Avoid_: "driver" (the former scripts); "stage" for the record.
 
 **Chain**:
 One lineage of runs through the pipeline, linked by `parents.upstream` — e.g. the **reference
@@ -235,8 +246,8 @@ chain** is the feed, imp, const and opt runs the manuscript cites.
 _Avoid_: "chaining" (that is plugin order inside an engine); "the run" for a whole lineage.
 
 **Knob**:
-A tuning constant of a stage driver (`P_PROP`, `ANCHOR_CV`, `TOL_GAP_REL`, the cascade order): an
-UPPER_CASE field of the case's section for Stages 2 and 3, a driver constant for Stage 4; its value is
+A tuning constant of a stage (`P_PROP`, `ANCHOR_CV`, `TOL_GAP_REL`, the cascade order): an
+UPPER_CASE field of the case's section for Stages 2 and 3, a constant of `pysuto.stages` for Stage 4; its value is
 recorded in the run's sidecar. Changing a knob is a measured change. In reader-facing text (manuscript,
 abstracts) the knobs a **sweep** varies are **judgement values**. _Avoid_: "hyperparameter"; "parameter"
 / "param" (those are the `params` input tables); "setting", "config"; "judgement parameter".
@@ -1008,6 +1019,12 @@ stage consumes it, one object (`pysuto.relation.relation.Relation`) carrying its
 see **Sense**): a **constraint row** is a relation *emitted* into `G`; an imputation fill is a relation
 *solved* for its lone unknown. **Scale totals** and hard bounds are *emit-only* relations — never solved
 for a prior. _Avoid_: "constraint row" for the pre-stage object; "recipe" for a single relation.
+
+**Gated row** — a constraint row that is switched off in every year but its own `row_meta["time"]`
+(`activation.rows_at`): a soft row takes `c = 0` and `σ_c = SIGMA_C_INACTIVE`, a hard `le` band row
+`c = BOUND_C_INACTIVE`. Sum rows, soft ratio rows and ratio bands are gated; mass balances, flow
+bounds and hard ratio equalities are active in every year's solve. `G` never changes with the year.
+_Avoid_: "static / dynamic row", "deactivated row" as a row kind.
 
 **Writer scope** — the set of edges a relation source is *permitted* to write. Scopes may overlap;
 **cascade order** decides precedence among sources whose scope contains an edge; a write outside

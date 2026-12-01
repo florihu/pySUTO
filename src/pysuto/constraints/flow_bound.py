@@ -16,7 +16,8 @@ import scipy.sparse as sp
 from pysuto.logging import get_logger
 
 from .base import BaseConstraintBuilder, ConstraintBlock, _empty_block
-from .naming import ROW_META_COLS, TYPE_BOUND, build_constraint_id, render_edge
+from .naming import (ROW_META_COLS, SENSE_LE, TYPE_BOUND, build_constraint_id,
+                     render_edge)
 
 _log = get_logger(__name__)
 
@@ -39,7 +40,7 @@ class FlowBoundsBuilder(BaseConstraintBuilder):
     def __init__(self, enforce_lower: bool = True):
         self._enforce_lower = bool(enforce_lower)
 
-    def build_static(self, acc_struct) -> ConstraintBlock:
+    def build(self, acc_struct) -> ConstraintBlock:
         n = acc_struct.n_edges
         if not self._enforce_lower:
             _log.info("FlowBoundsBuilder: lower bounds not enforced (stored in l/u only)")
@@ -65,7 +66,7 @@ class FlowBoundsBuilder(BaseConstraintBuilder):
         row_meta["type"]      = TYPE_BOUND
         row_meta["variant"]   = "lower"
         row_meta["is_hard"]   = True
-        row_meta["sense"]     = "le"
+        row_meta["sense"]     = SENSE_LE
         row_meta["time"]      = tim
         row_meta["valuation"] = val
         row_meta["bound_dir"] = "lower"

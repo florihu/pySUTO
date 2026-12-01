@@ -5,10 +5,14 @@ floor and ceiling, the σ_c floor and hard mask, and the refusal of a NaN.
 """
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pytest
 
-from pysuto._conditioning import condition_prior, condition_sigma_c
+from pysuto._conditioning import (
+    DEFAULT_CONDITIONING, Conditioning, condition_prior, condition_sigma_c,
+)
 
 
 class TestConditionPrior:
@@ -55,3 +59,43 @@ class TestConditionSigmaC:
     def test_a_nan_raises_also_under_a_hard_mask(self):
         with pytest.raises(ValueError, match="NaN entries in sigma_c"):
             condition_sigma_c(np.array([np.nan, 0.5]), hard_mask=np.array([True, False]))
+
+
+class TestConditioning:
+    """:class:`Conditioning`, the four floors as one value."""
+
+    def test_defaults_are_the_library_floors(self):
+        assert Conditioning().as_stage_config() == DEFAULT_CONDITIONING
+
+    def test_the_methods_apply_its_own_floors(self):
+        cond = Conditioning(sigma_a_floor_abs=0.5, sigma_a_ceiling_factor=0.5,
+                            sigma_c_floor=4.0)
+        a, s = cond.prior(np.array([0.0, 0.0, 0.0]), np.array([0.1, 1.0, 9.0]))
+        np.testing.assert_array_equal(s, [0.5, 1.0, 4.5])
+        np.testing.assert_array_equal(
+            cond.sigma_c(np.array([0.0, 1.0, 9.0]),
+                         hard_mask=np.array([True, False, False])),
+            [0.0, 4.0, 9.0])
+
+    def test_from_stage_config_reads_the_record_and_fills_the_defaults(self, caplog):
+        rec = {**DEFAULT_CONDITIONING, "sigma_c_floor": 5e-9, "prior_mode": "cold"}
+        assert Conditioning.from_stage_config(rec).sigma_c_floor == 5e-9
+        with caplog.at_level(logging.WARNING, logger="pysuto.conditioning"):
+            cond = Conditioning.from_stage_config({"sigma_c_floor": 5e-9}, "opt_x")
+        assert cond.sigma_a_floor_abs == DEFAULT_CONDITIONING["sigma_a_floor_abs"]
+        assert "opt_x" in caplog.text
+
+    def test_soft_sigma_c_gives_hard_rows_one_and_refuses_a_soft_row_at_the_floor(self):
+        cond = Conditioning()
+        out = cond.soft_sigma_c(np.array([0.0, 2.0]), np.array([False, True]), "2020")
+        np.testing.assert_array_equal(out, [1.0, 2.0])
+        with pytest.raises(ValueError, match="2020"):
+            cond.soft_sigma_c(np.array([0.0, 2.0]), np.array([True, True]), "2020")
+
+    def test_soft_sigma_c_is_the_floored_soft_rows_and_one_on_hard_rows_bit_for_bit(self):
+        cond = Conditioning(sigma_c_floor=0.5)
+        sc = np.array([0.0, 0.75, 3.0, 0.0, 12.5])
+        soft = np.array([False, True, True, False, True])
+        want = np.ones(sc.size)
+        want[soft] = np.maximum(sc[soft], 0.5)
+        np.testing.assert_array_equal(cond.soft_sigma_c(sc, soft, "2020"), want)

@@ -13,8 +13,6 @@ from __future__ import annotations
 import os
 
 import numpy as np
-import pandas as pd
-import scipy.sparse as sp
 
 from pysuto.logging import get_logger
 from pysuto.relation.param_relation import (
@@ -25,10 +23,10 @@ from pysuto.relation.params import read_params
 from pysuto.relation.ratio_relation import agg_buckets, ratio_relation
 from pysuto.relation.relation import Relation
 
-from .base import BaseConstraintBuilder, ConstraintBlock, _empty_block
-from .emit import emit, ratio_scale_index, ratio_sigma_c
-from .naming import TYPE_RATIO, _safe, build_constraint_id, empty_row_meta_dict, render_edge
-from .sum  import BOUND_C_INACTIVE
+from .activation import RatioSigma
+from .base import BaseConstraintBuilder, ConstraintBlock
+from .emit import emit
+from .naming import SENSE_LE, TYPE_RATIO, _safe, render_edge
 
 _log = get_logger(__name__)
 
@@ -101,7 +99,8 @@ class RatioConstraintBuilder(BaseConstraintBuilder):
     Loaded from the same params CSV schema as ParamSource.
     The CSV uncertainty modes (sd / min_max / pedigree) state σ in *ratio units*;
     :meth:`from_csv` divides it by |r| into the *relative* σ_r each pair carries
-    (#29), and :meth:`build_dynamic` rescales that to flow space symmetrically
+    and :class:`~pysuto.constraints.activation.RatioSigma` rescales that to flow
+    space in each year symmetrically
     (Gauss–Newton linearization of the log-ratio error model at the prior, REP
     analysis_opt_20260611_075036 §8.2, where σ_log = σ/r):
 
@@ -132,8 +131,6 @@ class RatioConstraintBuilder(BaseConstraintBuilder):
         self._hard = bool(hard)
         self._sigma_rel_floor = float(sigma_rel_floor)
         self._scale_abs_floor = float(scale_abs_floor)
-        self._cached_static: ConstraintBlock | None = None
-        self._scale_idx = None   # ratio_scale_index(pairs), built on first build_dynamic
 
     @classmethod
     def from_csv(
@@ -184,7 +181,7 @@ class RatioConstraintBuilder(BaseConstraintBuilder):
             param_id = row.param_id or None
             # Net-stock bands (param_type=="stock_bound", nominal r=0, centred at 0):
             # read the symmetric ±p95 half-band (value_max) as the ratio-space σ_r and
-            # tag scale_mode="denominator" so build_dynamic scales σ_c off the THROUGHPUT
+            # tag scale_mode="denominator" so RatioSigma scales σ_c off the THROUGHPUT
             # denominator (|r|·den = 0 here would otherwise collapse it to the abs floor
             # → quasi-hard). All other ratios keep the CSV unc modes + symmetric scale.
             is_stock = row.param_type == "stock_bound"
@@ -282,48 +279,52 @@ class RatioConstraintBuilder(BaseConstraintBuilder):
         return cls(pairs, sigma_rel_floor=sigma_rel_floor, scale_abs_floor=scale_abs_floor,
                    hard=hard)
 
-    def build_static(self, acc_struct) -> ConstraintBlock:
-        block = emit(self._pairs, acc_struct.n_edges)
+    def build(self, acc_struct) -> ConstraintBlock:
+        """The rows of the pairs. A soft row takes its σ_c from the prior in each year
+        (:class:`~pysuto.constraints.activation.RatioSigma`) and is switched off in the
+        other years; a hard equality holds in every year's solve it appears in (its edges
+        are year-local), like the mass balances: no σ scaling, no switch-off."""
+        if self._hard or not self._pairs:
+            block = emit(self._pairs, acc_struct.n_edges)
+        else:
+            rule = RatioSigma.from_relations(
+                self._pairs, self._sigma_rel_floor, self._scale_abs_floor)
+            block = emit(self._pairs, acc_struct.n_edges, gated=True, rules=(rule,))
         if self._pairs:
-            _log.info("RatioConstraintBuilder.build_static: %d rows", len(self._pairs))
-        self._cached_static = block
+            _log.info("RatioConstraintBuilder.build: %d rows", len(self._pairs))
         return block
-
-    def build_dynamic(self, acc_struct, f_agg, sigma_agg, t) -> ConstraintBlock:
-        """
-        Rescale the relative σ_r to flow space against the prior ``f_agg``
-        (symmetric: max of numerator-side and r·denominator-side prior mass,
-        floored), then deactivate rows whose ``time`` does not match ``t`` by
-        setting ``sigma_c = SIGMA_C_INACTIVE`` (:func:`pysuto.constraints.emit.ratio_sigma_c`).
-
-        Mirrors :meth:`SumConstraintBuilder.build_dynamic`. ``c`` is left
-        unchanged (always 0 for ratio_eq).
-        """
-        static = self._cached_static
-        if static is None:
-            static = self.build_static(acc_struct)
-        if static.G_rows.shape[0] == 0:
-            return _empty_block(acc_struct.n_edges)
-        if self._hard:
-            # Equalities hold in every year's solve they appear in (their edges are
-            # year-local), like the mass balances: no σ scaling, no deactivation.
-            return static
-
-        if self._scale_idx is None:
-            self._scale_idx = ratio_scale_index(self._pairs)
-        sigma_c = ratio_sigma_c(self._scale_idx, static, f_agg, t,
-                                self._sigma_rel_floor, self._scale_abs_floor)
-        return ConstraintBlock(
-            G_rows   = static.G_rows,
-            c        = static.c,
-            sigma_c  = sigma_c,
-            row_meta = static.row_meta,
-        )
 
 
 # =============================================================================
 # RatioBoundBuilder
 # =============================================================================
+
+def _band(variant, num_edges, den_edges, bl: float, bu: float, *, time, valuation,
+          specs, meta: dict, agg: bool = False, source: str = "") -> list:
+    """The band ``bl · Σ den ≤ Σ num ≤ bu · Σ den`` as hard ``le`` relations, the upper
+    row first (``a_num − bu·a_den ≤ 0``), then the lower (``−a_num + bl·a_den ≤ 0``);
+    a NaN bound gets no row. The bound's coefficient sits on the denominator edges."""
+    rels = []
+    for direction, num_sign, bound in (("upper", 1.0, bu), ("lower", -1.0, bl)):
+        if np.isnan(bound):
+            continue
+        rels.append(Relation(
+            edges        = np.asarray([*den_edges, *num_edges], dtype=np.int64),
+            coefficients = np.asarray([-num_sign * bound] * len(den_edges)
+                                      + [num_sign] * len(num_edges), dtype=np.float64),
+            type         = TYPE_RATIO,
+            variant      = variant,
+            specs        = (*specs, direction),
+            time         = time,
+            valuation    = valuation,
+            sense        = SENSE_LE,
+            hard         = True,
+            meta         = {**meta, "bound_dir": direction},
+            agg          = agg,
+            source       = source,
+        ))
+    return rels
+
 
 class RatioBoundBuilder(BaseConstraintBuilder):
     """
@@ -335,10 +336,10 @@ class RatioBoundBuilder(BaseConstraintBuilder):
       Lower: −a_i + r_l · a_j ≤ 0 →  G row: −1 at edge_i, +r_l at edge_j
     """
 
-    def __init__(self, bound_rows: list[dict], kind: str = "unknown"):
-        self._bound_rows = bound_rows
-        self._kind = kind
-        self._cached_static: ConstraintBlock | None = None
+    def __init__(self, relations: list[Relation]):
+        """relations : the band rows (hard ``le`` ratio relations), in row order: per
+        param row and (pair | bucket) its upper bound, then its lower bound."""
+        self._relations = relations
 
     @classmethod
     def from_csv(
@@ -362,7 +363,7 @@ class RatioBoundBuilder(BaseConstraintBuilder):
 
         ei_idx = expand_edge_index(acc_struct.edge_index, acc_struct.node_index).set_index("edge_id")
 
-        bound_rows = []
+        rels = []
         # structural lower bound < 0 ⇔ a signed edge (acc bounds; ADR 0039)
         signed           = np.asarray(acc_struct.bounds.l, dtype=float) < 0.0
         n_signed_skipped = 0
@@ -398,17 +399,18 @@ class RatioBoundBuilder(BaseConstraintBuilder):
                     )
                     continue
                 for bk in buckets:
-                    bound_rows.append({
-                        "variant":     variant,
-                        "agg":         True,
-                        "edge_i_list": bk["b_edges"],
-                        "edge_j_list": bk["a_edges"],
-                        "region":      bk["region"],
-                        "time":        bk["time"],
-                        "valuation":   bk["valuation"],
-                        "bl":          bl,
-                        "bu":          bu,
-                    })
+                    # set-scoped: no single edge. Region is in the id (so a shared
+                    # variant, e.g. one eff param across regions, stays unique per
+                    # (region, valuation, year)) AND in the `region` column, which
+                    # is what identifies the row across years; num_*/denom_* stay None.
+                    rels += _band(
+                        variant, bk["b_edges"], bk["a_edges"], bl, bu,
+                        time      = bk["time"],
+                        valuation = bk["valuation"],
+                        specs     = (_safe(bk["region"], field="region"),
+                                     bk["valuation"]),
+                        meta      = {"region": bk["region"], "ratio_kind": kind},
+                        agg       = True, source = param_id or "")
                 continue
 
             # A one-signed band (bl ≥ 0, or an upper bound alone) is satisfiable
@@ -424,128 +426,33 @@ class RatioBoundBuilder(BaseConstraintBuilder):
                 if one_signed and (signed[r.a_edge_id] or signed[r.b_edge_id]):
                     n_signed_skipped += 1
                     continue
-                bound_rows.append({
-                    "variant":  variant,
-                    "agg":      False,
-                    "edge_i":   r.b_edge_id,
-                    "edge_j":   r.a_edge_id,
-                    "num":      _decode_edge(ei_idx, r.b_edge_id),
-                    "denom":    _decode_edge(ei_idx, r.a_edge_id),
-                    "bl":       bl,
-                    "bu":       bu,
-                })
+                num   = _decode_edge(ei_idx, r.b_edge_id)
+                denom = _decode_edge(ei_idx, r.a_edge_id)
+                rels += _band(
+                    variant, [r.b_edge_id], [r.a_edge_id], bl, bu,
+                    time      = num["time"],
+                    valuation = num["valuation"],
+                    specs     = (
+                        render_edge(num["sector_from"], num["region_from"],
+                                    num["sector_to"], num["region_to"]),
+                        render_edge(denom["sector_from"], denom["region_from"],
+                                    denom["sector_to"], denom["region_to"]),
+                        num["valuation"], denom["valuation"],
+                    ),
+                    meta      = {**_ratio_struct_cols(num, denom), "ratio_kind": kind},
+                    source    = param_id or "")
 
-        n_agg = sum(1 for br in bound_rows if br.get("agg"))
+        n_agg = sum(1 for rel in rels if rel.agg)
         _log.info("RatioBoundBuilder: %d bound rows from %s (%d agg, %d per-pair; "
                   "%d one-signed pairs skipped on signed edges)",
-                  len(bound_rows), os.path.basename(path),
-                  n_agg, len(bound_rows) - n_agg, n_signed_skipped)
-        return cls(bound_rows, kind=kind)
+                  len(rels), os.path.basename(path),
+                  n_agg, len(rels) - n_agg, n_signed_skipped)
+        return cls(rels)
 
-    def build_static(self, acc_struct) -> ConstraintBlock:
-        n_edges = acc_struct.n_edges
-        if not self._bound_rows:
-            return _empty_block(n_edges)
-
-        rows_list, cols_list, vals_list = [], [], []
-        meta_list = []
-        row_id = 0
-
-        for br in self._bound_rows:
-            variant = br["variant"]
-            if br.get("agg"):
-                ei_list = br["edge_i_list"]   # denominator edges (b)
-                ej_list = br["edge_j_list"]   # numerator edges (a)
-                t_row   = br["time"]
-                valuation   = br["valuation"]
-                # set-scoped: no single edge. Region is in the id (so a shared
-                # variant, e.g. one eff param across regions, stays unique per
-                # (region, valuation, year)) AND in the `region` column, which
-                # is what identifies the row across years; num_*/denom_* stay None.
-                spec_tokens = (_safe(br["region"], field="region"), valuation)
-                struct_cols = {"region": br["region"]}
-            else:
-                ei_list = [br["edge_i"]]
-                ej_list = [br["edge_j"]]
-                num, denom = br["num"], br["denom"]
-                t_row     = num["time"]
-                valuation = num["valuation"]
-                spec_tokens = (
-                    render_edge(num["sector_from"], num["region_from"],
-                                num["sector_to"], num["region_to"]),
-                    render_edge(denom["sector_from"], denom["region_from"],
-                                denom["sector_to"], denom["region_to"]),
-                    num["valuation"], denom["valuation"],
-                )
-                struct_cols = _ratio_struct_cols(num, denom)
-            bu, bl = br["bu"], br["bl"]
-
-            def _emit(direction: str, ei_sign: float, ej_sign: float, r_coeff: float):
-                nonlocal row_id
-                for ej in ej_list:
-                    rows_list.append(row_id); cols_list.append(ej); vals_list.append(ej_sign * r_coeff)
-                for ei in ei_list:
-                    rows_list.append(row_id); cols_list.append(ei); vals_list.append(ei_sign)
-                meta = empty_row_meta_dict()
-                meta.update({
-                    "constraint_id": build_constraint_id(
-                        TYPE_RATIO, variant, *spec_tokens, direction, year=t_row,
-                    ),
-                    "type":          TYPE_RATIO,
-                    "variant":       variant,
-                    "is_hard":       True,
-                    "sense":         "le",
-                    "time":          t_row,
-                    "valuation":     valuation,
-                    "ratio_kind":    self._kind,
-                    "bound_dir":     direction,
-                    **struct_cols,
-                })
-                meta_list.append(meta)
-                row_id += 1
-
-            if not np.isnan(bu):
-                _emit("upper", ei_sign=1.0, ej_sign=-1.0, r_coeff=bu)
-            if not np.isnan(bl):
-                _emit("lower", ei_sign=-1.0, ej_sign=1.0, r_coeff=bl)
-
-        if row_id == 0:
-            return _empty_block(n_edges)
-
-        G = sp.csr_matrix((vals_list, (rows_list, cols_list)), shape=(row_id, n_edges))
-        _log.info("RatioBoundBuilder.build_static: %d rows", row_id)
-        block = ConstraintBlock(
-            G_rows   = G,
-            c        = np.zeros(row_id),
-            sigma_c  = np.zeros(row_id),
-            row_meta = pd.DataFrame(meta_list),
-        )
-        self._cached_static = block
+    def build(self, acc_struct) -> ConstraintBlock:
+        """The band rows, switched off in every year but their own: the hard inequality
+        ``A x ≤ BOUND_C_INACTIVE`` of another year's row holds for any feasible x."""
+        block = emit(self._relations, acc_struct.n_edges, gated=True)
+        if self._relations:
+            _log.info("RatioBoundBuilder.build: %d rows", len(self._relations))
         return block
-
-    def build_dynamic(self, acc_struct, f_agg, sigma_agg, t) -> ConstraintBlock:
-        """
-        Deactivate ratio_bound rows whose ``time`` does not match ``t`` by
-        setting ``c = BOUND_C_INACTIVE``. The hard inequality
-        ``A x ≤ BOUND_C_INACTIVE`` is then trivially satisfied (worst-case
-        |A x| ≲ 4e12 ≪ 1e15 given u_max = 1e9 and typical bound ratios).
-        σ_c stays 0 for hard rows.
-        """
-        static = self._cached_static
-        if static is None:
-            static = self.build_static(acc_struct)
-        if static.G_rows.shape[0] == 0:
-            return _empty_block(acc_struct.n_edges)
-
-        c        = static.c.copy()
-        t_str    = str(t)
-        times    = static.row_meta["time"].astype(str).to_numpy()
-        inactive = times != t_str
-        c[inactive] = BOUND_C_INACTIVE
-
-        return ConstraintBlock(
-            G_rows   = static.G_rows,
-            c        = c,
-            sigma_c  = static.sigma_c,
-            row_meta = static.row_meta,
-        )

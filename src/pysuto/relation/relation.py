@@ -6,8 +6,9 @@ relation.py
 ``Σ coefficients[k] · a[edges[k]]  (sense)  rhs ± σ``. A **constraint row** is a
 relation emitted into ``G`` (:func:`pysuto.constraints.emit.emit`); the network imputer
 solves the same relations for a lone unknown. ``sense`` is ``eq`` or ``le`` (ADR 0011,
-#11), so equalities and the emit-only inequalities are one type. Mass balances and ratio
-equalities are built as relations today; sum and bound builders still emit rows directly.
+#11), so equalities and the emit-only inequalities are one type. Mass balances, sum rows,
+ratio equalities and ratio bands are built as relations; only the flow lower bounds (one
+row per edge) are emitted as a block.
 
 This module imports nothing from ``pysuto.constraints`` (import direction ``acc →
 relation → impute → constraints``): the ``constraint_id`` is composed at emit time from
@@ -55,7 +56,7 @@ class Relation:
         Hard row ⇔ ``σ_c = 0``; a hard relation emits σ = 0 whatever ``sigma`` says.
     sigma : float
         σ of a soft row. For a ratio relation (``n_num`` set) it is the *relative* σ_r,
-        rescaled to flow space per year by :func:`~pysuto.constraints.emit.ratio_sigma_c`.
+        rescaled to flow space per year by :class:`~pysuto.constraints.activation.RatioSigma`.
     scale_mode : {"symmetric", "denominator"}, optional
         How a ratio relation's σ_r is scaled (ratio relations only).
     n_num : int, optional

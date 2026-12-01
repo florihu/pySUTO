@@ -43,8 +43,9 @@ import os
 import numpy as np
 import pandas as pd
 
-from pysuto._conditioning import DEFAULT_CONDITIONING, condition_prior, condition_sigma_c
+from pysuto._conditioning import Conditioning
 from pysuto.logging import get_logger
+from pysuto.period import free_rows
 
 from ._core import constraint_table
 from .objective import FAMILIES, family_frame, rank_identities, share_by_region
@@ -121,10 +122,10 @@ class SolverStatsDiagnostic:
         The years :meth:`write` emits both deliverables for (default: the first
         result year).
         The frames always cover every result year.
-    conditioning : dict, optional
-        The σ floors the solver used (the opt sidecar's ``stage_config``:
-        ``sigma_a_floor_abs`` / ``sigma_a_floor_rel`` / ``sigma_a_ceiling_factor`` /
-        ``sigma_c_floor``); missing keys take the library defaults. ``z`` divides by
+    conditioning : Conditioning, optional
+        The σ floors the solver used (``Solver.conditioning``, or
+        ``Conditioning.from_stage_config`` of the opt sidecar); ``None`` takes the
+        library defaults. ``z`` divides by
         the conditioned σ_a and (soft rows) σ_c, the σ the QP weighted, so the
         frames' ``Σz²`` is the QP objective also where a floor binds.
     """
@@ -136,7 +137,7 @@ class SolverStatsDiagnostic:
         self._res = results
         self._cr = constraint_run
         self._acc = acc_struct
-        self._cond = {**DEFAULT_CONDITIONING, **(conditioning or {})}
+        self._cond = conditioning or Conditioning()
         self.years = resolve_years(years, results)
         self._all_years = [str(k) for k in results]
         self._lhs_prior = None            # cached G·a0 (year-independent)
@@ -217,12 +218,7 @@ class SolverStatsDiagnostic:
             res = self._result_for_year(y)
             a_post[m]  = np.asarray(res.F_opt, dtype=float)[m]
             a_prior[m] = self._prior_vector(y)[m]
-        _, sigma_a = condition_prior(
-            self._cold_prior(), self._cr.sigma_a,
-            floor_abs      = float(self._cond["sigma_a_floor_abs"]),
-            floor_rel      = float(self._cond["sigma_a_floor_rel"]),
-            ceiling_factor = float(self._cond["sigma_a_ceiling_factor"]),
-        )
+        _, sigma_a = self._cond.prior(self._cold_prior(), self._cr.sigma_a)
         defect = a_post - a_prior
         with np.errstate(divide="ignore", invalid="ignore"):
             z = np.where(sigma_a > 0, defect / sigma_a, np.nan)
@@ -287,7 +283,7 @@ class SolverStatsDiagnostic:
         lhs_t   = np.full(M, np.nan)
         resid   = np.full(M, np.nan)
         G = self._cr.G
-        soft_all = ~rm["is_hard"].to_numpy().astype(bool)
+        soft_all = free_rows(rm["sense"].to_numpy(), rm["is_hard"].to_numpy())
         for y in self._all_years:
             m = time == y
             if not m.any():
@@ -297,7 +293,7 @@ class SolverStatsDiagnostic:
             c_full[m]  = np.asarray(td["c"], dtype=float)[m]
             sc = np.asarray(td["sigma_c"], dtype=float)[m]
             soft = soft_all[m]
-            sc[soft] = condition_sigma_c(sc[soft], floor=float(self._cond["sigma_c_floor"]))
+            sc[soft] = self._cond.sigma_c(sc[soft])
             sc_full[m] = sc
             cs_full[m] = np.asarray(res.c_star, dtype=float)[m]
             lhs_t[m]   = np.asarray(G.dot(self._prior_vector(y))).ravel()[m]
