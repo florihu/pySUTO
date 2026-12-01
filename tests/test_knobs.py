@@ -9,68 +9,70 @@ from pysuto.knobs import parse_overrides, write_run_id
 def _ns():
     return {"P_PROP": 1.3, "TIME_WINDOW": 3, "TIME_METHOD": "linear",
             "TIME_INTERPOLATE_ONLY": True, "UNCLOSED_CV": None,
-            "STOCK_SECTORS": ("MESC", "USC"), "LEG_SIGMA_AREF": {"Anode": 0.2},
-            "ACC_DIR": "data/proc/acc"}
-
-
-KNOBS = ("P_PROP", "TIME_WINDOW", "TIME_METHOD", "TIME_INTERPOLATE_ONLY",
-         "UNCLOSED_CV", "STOCK_SECTORS", "LEG_SIGMA_AREF")
+            "STOCK_SECTORS": ("MESC", "USC"), "LEG_SIGMA_AREF": {"Anode": 0.2}}
 
 
 class TestParseOverrides:
 
     def test_a_float_knob_takes_a_float_literal(self):
-        assert parse_overrides(["P_PROP=1.5"], KNOBS, _ns()) == {"P_PROP": 1.5}
+        assert parse_overrides(["P_PROP=1.5"], _ns()) == {"P_PROP": 1.5}
 
     def test_a_name_outside_knobs_is_refused_naming_the_knobs(self):
         with pytest.raises(KeyError, match="TIME_WINDOW"):
-            parse_overrides(["ACC_DIR='x'"], KNOBS, _ns())
+            parse_overrides(["ACC_DIR='x'"], _ns())
+
+    def test_a_bare_word_is_a_str_for_a_str_knob_and_for_a_none_default(self):
+        ns = {**_ns(), "PRIMARY": None}
+        assert parse_overrides(["PRIMARY=CC"], ns) == {"PRIMARY": "CC"}
+        assert parse_overrides(["TIME_METHOD=nearest"], ns) == {"TIME_METHOD": "nearest"}
+        with pytest.raises(ValueError, match="P_PROP"):
+            parse_overrides(["P_PROP=one"], ns)
 
     def test_a_value_of_another_type_is_refused(self):
         with pytest.raises(TypeError, match="P_PROP"):
-            parse_overrides(["P_PROP='x'"], KNOBS, _ns())
+            parse_overrides(["P_PROP='x'"], _ns())
         with pytest.raises(TypeError, match="TIME_WINDOW"):
-            parse_overrides(["TIME_WINDOW=3.0"], KNOBS, _ns())
+            parse_overrides(["TIME_WINDOW=3.0"], _ns())
 
     def test_an_int_is_accepted_for_a_float_knob(self):
-        assert parse_overrides(["P_PROP=2"], KNOBS, _ns()) == {"P_PROP": 2}
+        assert parse_overrides(["P_PROP=2"], _ns()) == {"P_PROP": 2}
 
     def test_a_bool_is_neither_an_int_nor_a_float(self):
         with pytest.raises(TypeError):
-            parse_overrides(["TIME_WINDOW=True"], KNOBS, _ns())
+            parse_overrides(["TIME_WINDOW=True"], _ns())
         with pytest.raises(TypeError):
-            parse_overrides(["TIME_INTERPOLATE_ONLY=1"], KNOBS, _ns())
-        assert parse_overrides(["TIME_INTERPOLATE_ONLY=False"], KNOBS, _ns()) == {
+            parse_overrides(["TIME_INTERPOLATE_ONLY=1"], _ns())
+        assert parse_overrides(["TIME_INTERPOLATE_ONLY=False"], _ns()) == {
             "TIME_INTERPOLATE_ONLY": False}
 
     def test_none_switches_any_knob_off_and_a_none_default_takes_any_value(self):
-        assert parse_overrides(["P_PROP=None"], KNOBS, _ns()) == {"P_PROP": None}
-        assert parse_overrides(["UNCLOSED_CV=1.0"], KNOBS, _ns()) == {"UNCLOSED_CV": 1.0}
+        assert parse_overrides(["P_PROP=None"], _ns()) == {"P_PROP": None}
+        assert parse_overrides(["UNCLOSED_CV=1.0"], _ns()) == {"UNCLOSED_CV": 1.0}
 
     def test_tuples_and_dicts_round_trip_as_literals(self):
         got = parse_overrides(['STOCK_SECTORS=("USC",)',
-                               'LEG_SIGMA_AREF={"Anode": 0.5}'], KNOBS, _ns())
+                               'LEG_SIGMA_AREF={"Anode": 0.5}'], _ns())
         assert got == {"STOCK_SECTORS": ("USC",), "LEG_SIGMA_AREF": {"Anode": 0.5}}
         with pytest.raises(TypeError):
-            parse_overrides(['STOCK_SECTORS=["USC"]'], KNOBS, _ns())
+            parse_overrides(['STOCK_SECTORS=["USC"]'], _ns())
 
     def test_a_str_knob_takes_a_quoted_literal_or_a_bare_word(self):
-        assert parse_overrides(['TIME_METHOD="nearest"'], KNOBS, _ns()) == {
+        assert parse_overrides(['TIME_METHOD="nearest"'], _ns()) == {
             "TIME_METHOD": "nearest"}
-        assert parse_overrides(["TIME_METHOD=nearest"], KNOBS, _ns()) == {
+        assert parse_overrides(["TIME_METHOD=nearest"], _ns()) == {
             "TIME_METHOD": "nearest"}
         with pytest.raises(ValueError):
-            parse_overrides(["P_PROP=one"], KNOBS, _ns())
+            parse_overrides(["P_PROP=one"], _ns())
 
     def test_a_pair_without_equals_is_refused_and_a_later_pair_wins(self):
         with pytest.raises(ValueError):
-            parse_overrides(["P_PROP"], KNOBS, _ns())
-        got = parse_overrides(["P_PROP=1.1", "P_PROP=1.2"], KNOBS, _ns())
+            parse_overrides(["P_PROP"], _ns())
+        got = parse_overrides(["P_PROP=1.1", "P_PROP=1.2"], _ns())
         assert got == {"P_PROP": 1.2}
 
     def test_a_float_repr_round_trips_exactly(self):
         x = 0.1 + 0.2
-        assert parse_overrides([f"P_PROP={x!r}"], KNOBS, _ns())["P_PROP"] == x
+        assert parse_overrides([f"P_PROP={x!r}"], _ns())["P_PROP"] == x
 
 
 class TestRunIdFile:

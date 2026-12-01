@@ -4,7 +4,7 @@ How a run is made and recorded: the driver walk-through, the run ids, the sideca
 
 > Contributors / LLM assistants: see [CLAUDE.md](../CLAUDE.md) for behavioural rules.
 
-> **Tuning knobs are UPPER_CASE names**: the Stage 2 and 3 knobs (`P_PROP`, `Q_REG`, `ALPHA_MIN_REG`, `FLAT_DEFAULT_CV`, time-imputer settings, Stage 3 σ floors) are fields of the copper case spec ([scripts/copper.py](../scripts/copper.py), #120), the others fields of the knob sets `OptKnobs`, `UncpropKnobs` and `PsutKnobs` in the `# USER CONFIGURATION` block of [knobs.py](../src/pysuto/knobs.py) (solver tolerances, #186, #260). [`config/config.yaml`](../config/config.yaml) holds only `pipeline.acc_id`; `load_config()` parses nothing else. Modules keep their existing kwarg signatures, so library use (tests, REPL) still works with module defaults.
+> **Tuning knobs are UPPER_CASE names**: the Stage 2 and 3 knobs (`P_PROP`, `Q_REG`, `ALPHA_MIN_REG`, `FLAT_DEFAULT_CV`, time-imputer settings, Stage 3 σ floors) are fields of the copper case spec ([scripts/copper.py](../scripts/copper.py), #120), the others fields of the knob sets `OptKnobs`, `UncpropKnobs` and `PsutKnobs` in the `# USER CONFIGURATION` block of [knobs.py](../src/pysuto/knobs.py) (solver tolerances). [`config/config.yaml`](../config/config.yaml) holds only `pipeline.acc_id`; `load_config()` parses nothing else. Modules keep their existing kwarg signatures, so library use (tests, REPL) still works with module defaults.
 
 ```python
 from pysuto.acc import AccountingStructure
@@ -294,16 +294,16 @@ input-bytes that produced it.
 
 ## Pipeline and knobs
 
-A **knob** is an UPPER_CASE field of a stage's `KnobSet` ([knobs.py](../src/pysuto/knobs.py), #260): the case spec's
+A **knob** is an UPPER_CASE field of a stage's `KnobSet` ([knobs.py](../src/pysuto/knobs.py)): the case spec's
 section for Stages 2 and 3 ([case.py](../src/pysuto/case.py), #120), `OptKnobs`, `UncpropKnobs` and `PsutKnobs` for
-Stages 4–6 (their defaults are the `# USER CONFIGURATION` block of `knobs.py`, #186). `CaseSpec.knobs_for(stage, overrides)` is
+Stages 4–6 (their defaults are the `# USER CONFIGURATION` block of `knobs.py`). `CaseSpec.knobs_for(stage, overrides)` is
 the one place a stage's knobs are resolved: the defaults, then the case's `driver_knobs`, then the overrides, each
 checked against the type of the default. Every stage is a subcommand of the package command, built from the one
 table of [steps.py](../src/pysuto/steps.py) (`STEP_TABLE`, #244). The Stage 2–6 subcommands take `--set KNOB=VALUE`
 (repeatable; VALUE a Python literal, type-checked against the default before the stage
 loads anything) and `--run-id-file PATH`; the applied pairs land in the sidecar's
-`stage_config["overrides"]` of Stages 2–4, beside the effective values (Stage 5 records its four
-knobs under their lower-case names, Stage 6 its `primary`; #100). The `stage_config`
+`stage_config["overrides"]` of Stages 2–6, beside the effective values (Stage 5 records its four
+knobs under their lower-case names, Stage 6 its `primary`). The `stage_config`
 of Stages 2–4 records every knob of the `KnobSet` (`KnobSet.recorded`, under the lower-case name of
 the knob) plus, for Stages 2 and 3, the values of the section's optional `extra_config` hook. For example:
 

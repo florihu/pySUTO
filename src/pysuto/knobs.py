@@ -1,7 +1,7 @@
 """
 knobs.py
 ========
-The knobs of every stage (#100, #260): one :class:`KnobSet` per stage and the
+The knobs of every stage: one :class:`KnobSet` per stage and the
 command-line protocol through which a pipeline step overrides them.
 
 A **knob** is an UPPER_CASE field of a stage's :class:`KnobSet` (GLOSSARY.md "Knob"): a
@@ -29,27 +29,26 @@ from dataclasses import dataclass, fields, replace
 from typing import ClassVar, Iterable, Mapping, Optional
 
 
-def parse_overrides(pairs: Iterable[str], knobs: Iterable[str],
-                    namespace: Mapping[str, object]) -> dict:
+def parse_overrides(pairs: Iterable[str], namespace: Mapping[str, object]) -> dict:
     """Parse ``KNOB=VALUE`` pairs into ``{KNOB: value}``.
 
     Parameters
     ----------
     pairs : the ``--set`` arguments, in command-line order (a later pair wins).
-    knobs : the stage's knob names — the only names that may be overridden.
-    namespace : each knob's current value, :meth:`KnobSet.knobs`.
+    namespace : each knob's current value, :meth:`KnobSet.knobs`; its names are the only
+        ones that may be overridden.
 
     Raises
     ------
     ValueError
         A pair without ``=``, or a VALUE that is not a Python literal (a bare word is
-        accepted for a ``str`` knob).
+        accepted for a ``str`` knob and for a knob whose default is ``None``).
     KeyError
         A name outside ``knobs``.
     TypeError
         A value whose type is not the current constant's.
     """
-    knobs = tuple(knobs)
+    knobs = tuple(namespace)
     out: dict = {}
     for pair in pairs:
         name, sep, text = pair.partition("=")
@@ -63,7 +62,7 @@ def parse_overrides(pairs: Iterable[str], knobs: Iterable[str],
         try:
             value = ast.literal_eval(text.strip())
         except (ValueError, SyntaxError):
-            if not isinstance(default, str):
+            if not (default is None or isinstance(default, str)):
                 raise ValueError(f"--set {name}: {text!r} is not a Python "
                                  f"literal") from None
             value = text.strip()
@@ -116,9 +115,8 @@ def overrides_from_cli(parser, args, knob_set: "KnobSet") -> dict:
     no traceback) before anything is loaded. Returns the overrides for the stage
     function, which records them (``stage_config["overrides"]``).
     """
-    namespace = knob_set.knobs()
     try:
-        return parse_overrides(args.knob_overrides, namespace, namespace)
+        return parse_overrides(args.knob_overrides, knob_set.knobs())
     except (KeyError, TypeError, ValueError) as exc:
         parser.error(exc.args[0] if exc.args else str(exc))
 
@@ -144,7 +142,8 @@ class KnobSet:
     def recorded(self) -> dict:
         """The knobs the stage's sidecar records in ``stage_config``: ``{key: value}``
         with a tuple as a list and a dotted key as a nested dict. ``RECORDS`` merges over
-        the class and its bases; a name in it that is no knob field raises ``ValueError``."""
+        the class and its bases; a name in it that is no knob field raises
+        ``ValueError``."""
         records: dict = {}
         for cls in reversed(type(self).__mro__):
             records.update(cls.__dict__.get("RECORDS", {}))

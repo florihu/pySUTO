@@ -17,8 +17,8 @@ holds the stage lock of the data dir around each child. The module never imports
 resolve the case reference with the one resolver of :mod:`pysuto.case`.
 
     base  = Chain.from_opt_run("opt_20261020_112726_2f451f31")
-    chain = Pipeline(steps=("imp", "const", "opt"), base=base, case="scripts/copper.py").run(
-        {"imp.P_PROP": 1.5, "const.P_PROP": 1.5}, label="p = 1.5")
+    pipe  = Pipeline(steps=("imp", "const", "opt"), base=base, case="scripts/copper.py")
+    chain = pipe.run({"imp.P_PROP": 1.5, "const.P_PROP": 1.5}, label="p = 1.5")
 
 A chain can also start at Stage 1 and end at Stage 6: the steps are
 :data:`ALL_STEPS`, ``python -m pysuto run --case <id> --from <stage> --to <stage>`` runs

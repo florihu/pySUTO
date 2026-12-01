@@ -11,7 +11,7 @@ values, and whose lowercase fields are the case's selectors and builders — pla
 functions over a :class:`CaseContext` — and its other, non-knob values. The case
 module subclasses :class:`ImpSection` and :class:`ConstSection` to declare its knob
 fields; the library names none of them. ``--set KNOB=VALUE`` replaces a knob field
-(:meth:`~pysuto.knobs.KnobSet.with_knobs`), and a run records its section in its sidecar
+(:meth:`CaseSpec.knobs_for`), and a run records its section in its sidecar
 (:meth:`CaseSpec.describe`).
 
 The library never imports ``pysuto.tutorial`` by name: a case module sits at the top of
@@ -258,27 +258,34 @@ class CaseSpec:
     case_source:  Optional[str] = field(default=None, compare=False)
     case_sha256:  Optional[str] = field(default=None, compare=False)
 
-    def with_knobs(self, stage: str, overrides: Mapping[str, object]) -> "CaseSpec":
-        """This case with ``overrides`` replacing knob fields of section ``stage``."""
-        return replace(self, **{stage: getattr(self, stage).with_knobs(overrides)})
+    def knob_defaults(self, stage: str) -> KnobSet:
+        """The knob set of ``stage`` before any override: the case's section for Stage 2
+        or 3, the defaults of its :class:`~pysuto.knobs.KnobSet` for Stages 4–6. The one
+        stage-to-set lookup; ``KeyError`` for a stage without knobs."""
+        if stage in ("imp", "const"):
+            return getattr(self, stage)
+        if stage not in STAGE_KNOB_SETS:
+            raise KeyError(f"stage {stage!r} has no knobs; the stages with knobs are "
+                           f"imp, const, {', '.join(STAGE_KNOB_SETS)}")
+        return STAGE_KNOB_SETS[stage]()
 
     def knobs_for(self, stage: str,
                   overrides: Optional[Mapping[str, object]] = None) -> KnobSet:
         """The knobs ``stage`` runs with on this case: the one place the precedence is
-        written. Stage ``"imp"`` or ``"const"``: the case's section with ``overrides``
-        applied. Stage ``"opt"``, ``"uncprop"`` or ``"psut"``: the defaults of its
-        :class:`~pysuto.knobs.KnobSet`, then ``driver_knobs[stage]``, then ``overrides``
-        (which win); every value is checked against the default's type. A name that is
-        no knob raises ``KeyError``, a mistyped value ``TypeError``, a stage without
-        knobs ``KeyError``."""
-        overrides = dict(overrides or {})
-        if stage in ("imp", "const"):
-            return getattr(self, stage).with_knobs(overrides)
-        if stage not in STAGE_KNOB_SETS:
-            raise KeyError(f"stage {stage!r} has no knobs; the stages with knobs are "
-                           f"imp, const, {', '.join(STAGE_KNOB_SETS)}")
-        return STAGE_KNOB_SETS[stage]().with_knobs(
-            {**self.driver_knobs.get(stage, {}), **overrides})
+        written. :meth:`knob_defaults`, then ``driver_knobs[stage]``, then ``overrides``
+        (which win); every value is checked against the type of the default. A name that
+        is no knob raises ``KeyError``, a mistyped value ``TypeError``."""
+        return self.knob_defaults(stage).with_knobs(
+            {**self.case_knobs(stage), **(overrides or {})})
+
+    def case_knobs(self, stage: str) -> dict:
+        """The values this case sets for ``stage`` in ``driver_knobs``, as a run records
+        them (``stage_config["case_knobs"]``)."""
+        return dict(self.driver_knobs.get(stage, {}))
+
+    def with_knobs(self, stage: str, overrides: Mapping[str, object]) -> "CaseSpec":
+        """This case with ``overrides`` replacing knob fields of section ``stage``."""
+        return replace(self, **{stage: self.knobs_for(stage, overrides)})
 
     def ref(self) -> dict:
         """The case as a Stage 4–6 run records it (``stage_config["case"]``): the id, the

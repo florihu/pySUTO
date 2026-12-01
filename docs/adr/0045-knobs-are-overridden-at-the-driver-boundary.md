@@ -85,11 +85,3 @@ design. Copper's Stages 2–3 through children are checked only through their op
 reference in every array; the imp and const runs of points 1 and 2 sat in a scratch store that is
 deleted, and the stored ones (`imp_20261117_115422_d9357d2d`, `const_20261117_115808_9142e955`)
 come from the one-process design.
-
-## Amendment (#260, 2026-11-30): one KnobSet per stage, resolved in one place
-
-The two homes of a knob, a field of the case's section (Stages 2 and 3) and a constant of `pysuto.stages` read by
-name (Stages 4–6), became one: each stage has a `KnobSet` dataclass (`pysuto.knobs`), and
-`CaseSpec.knobs_for(stage, overrides)` applies the defaults, the case's `driver_knobs` and the overrides in that order.
-The boundary stands: a knob is still overridden at the command, as a type-checked Python literal. Stage 5's four
-constants are now knobs, so `--set` and a sweep reach them. No default, array or recorded key changed.

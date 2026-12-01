@@ -220,6 +220,7 @@ def test_a_stage_5_knob_is_set_on_the_command_line_and_recorded(chain):
     registry = UncPropRunRegistry(str(root / "proc" / "uncprop"))
     default = registry.load_sidecar(chain["ids"]["uncprop"])["stage_config"]
     assert (default["alpha"], default["exclude_scale_totals"]) == (0.05, False)
+    assert default["overrides"] == {}
     path = cwd / "unc_set.id"
     _run(cwd, "uncprop", "--case", "toy", "--data-dir", str(root), "--opt-run-id",
          chain["ids"]["opt"], "--set", "ALPHA=0.1", "--set", "BIND_TOL=1e-5",
@@ -228,6 +229,22 @@ def test_a_stage_5_knob_is_set_on_the_command_line_and_recorded(chain):
         path.read_text().strip())["stage_config"]
     assert (cfg["alpha"], cfg["bind_tol"], cfg["exclude_scale_totals"]) == (0.1, 1e-5, True)
     assert cfg["rank_tol"] == default["rank_tol"]
+    assert cfg["overrides"] == {"ALPHA": 0.1, "BIND_TOL": 1e-5,
+                                "EXCLUDE_SCALE_TOTALS": True}
+
+
+def test_a_str_knob_with_a_none_default_takes_a_bare_word_and_is_recorded(chain):
+    """``--set PRIMARY=Gross`` needs no quotes on a case that sets no PRIMARY."""
+    root, cwd = chain["root"], chain["cwd"]
+    default = PsutRunRegistry(str(root / "proc" / "psut")).load_sidecar(
+        chain["ids"]["psut"])["stage_config"]
+    assert default["overrides"] == {} and default["primary"] == toy.CONTENT
+    path = cwd / "psut_set.id"
+    _run(cwd, "psut", "--case", "toy", "--data-dir", str(root), "--opt-run-id",
+         chain["ids"]["opt"], "--set", "PRIMARY=Gross", "--run-id-file", str(path))
+    cfg = PsutRunRegistry(str(root / "proc" / "psut")).load_sidecar(
+        path.read_text().strip())["stage_config"]
+    assert cfg["primary"] == "Gross" and cfg["overrides"] == {"PRIMARY": "Gross"}
 
 
 def test_a_stage_5_knob_of_the_wrong_type_fails_before_anything_is_loaded(chain):

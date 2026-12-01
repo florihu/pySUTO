@@ -379,7 +379,7 @@ def run_opt(case: CaseSpec, const_run_id: str, label: str = "",
     check_built_acc(acc_dir, const_parents["inputs"].get("acc", {}),
                     InputRegistry("acc", root=input_dir), EDGE_UNIVERSE_ROLE_KEYS)
     _log.info("Loading Solver with ClarabelBackend (const_dir=%s)", const_dir)
-    # Termination tolerances: see OptKnobs (Round W.1).
+    # Termination tolerances: see OptKnobs.
     backend = ClarabelBackend(tol_feas=knobs.TOL_FEAS,
                               tol_gap_rel=knobs.TOL_GAP_REL,
                               tol_gap_abs=knobs.TOL_GAP_ABS,
@@ -411,7 +411,7 @@ def run_opt(case: CaseSpec, const_run_id: str, label: str = "",
             "prior_mode": solver.prior_mode,
             **knobs.recorded(),
             "overrides":  dict(overrides or {}),
-            "case_knobs": dict(case.driver_knobs.get("opt", {})),
+            "case_knobs": case.case_knobs("opt"),
             "case":       case.ref(),
         },
     )
@@ -474,7 +474,8 @@ def run_uncprop(case: CaseSpec, opt_run_id: str, label: str = "",
     )
 
     result = prop.compute(opt_run_id, alpha=knobs.ALPHA)
-    uncprop_run_id = prop.persist(result, opt_run_id, label=label, case=case.ref())
+    uncprop_run_id = prop.persist(result, opt_run_id, label=label, case=case.ref(),
+                                 overrides=dict(overrides or {}))
 
     contractions = [
         1.0 - ts.diagnostics["trace_post"] / ts.diagnostics["trace_prior"]
@@ -522,8 +523,8 @@ def run_psut(case: CaseSpec, opt_run_id: str, label: str = "",
 
     ``primary`` is the valuation the views default to (``None``: the ``PRIMARY`` knob of
     :class:`~pysuto.knobs.PsutKnobs`, set by the case's ``driver_knobs["psut"]`` and
-    then ``overrides``, else the acc's content valuation); ``case`` is recorded in the sidecar and
-    must be the case that made the opt run. ``sankey`` lists the periods whose World
+    then ``overrides``, else the acc's content valuation); ``case`` is recorded in the
+    sidecar and must be the case that made the opt run. ``sankey`` lists the periods whose World
     supply-use and process-network Sankeys are written to ``figs_dir`` (``[]``: the
     latest period; ``None``: none), each also as a PNG when ``png`` and kaleido can
     render.
@@ -556,7 +557,8 @@ def run_psut(case: CaseSpec, opt_run_id: str, label: str = "",
             "upstream": {"opt_run_id": opt_run_id, "const_run_id": psut.const_run_id},
         },
         stage_config = {"primary":    psut.primary,
-                        "case_knobs": dict(case.driver_knobs.get("psut", {})),
+                        "overrides":  dict(overrides or {}),
+                        "case_knobs": case.case_knobs("psut"),
                         "case":       case.ref()},
         label = label,
     )

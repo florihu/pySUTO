@@ -181,7 +181,7 @@ class Step:
             case = replace(case, acc_id=load_config(args.config).pipeline.acc_id)
         knobs = None
         if self.knobs:
-            knobs = overrides_from_cli(parser, args, case.knobs_for(self.name))
+            knobs = overrides_from_cli(parser, args, case.knob_defaults(self.name))
             try:
                 case.knobs_for(self.name, knobs).validate()
             except ValueError as exc:

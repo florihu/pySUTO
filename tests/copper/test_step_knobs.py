@@ -56,7 +56,7 @@ class TestDriverKnobs:
     def test_every_default_round_trips_through_its_repr(self, stage):
         knobs, ns = _surface(stage)
         pairs = [f"{k}={ns[k]!r}" for k in knobs]
-        assert parse_overrides(pairs, knobs, ns) == {k: ns[k] for k in knobs}
+        assert parse_overrides(pairs, ns) == {k: ns[k] for k in knobs}
 
     def test_every_knob_value_can_be_recorded_in_the_sidecar(self, stage):
         """stage_config["overrides"] goes through the registries' JSON encoder."""
