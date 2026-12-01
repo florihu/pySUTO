@@ -89,6 +89,6 @@ do not fit the linear-edge-relation mould).
   rule and scope (#136). A case's terminal fillers (`TimeImputer`, `FlatPriorImputer`, copper's `ShareImputer`)
   stay imputers behind `ImpSection.terminal`: temporal interpolation and the last-resort fallback
   are not linear edge relations.
-- **Not yet shared:** `_do_recipe`'s arithmetic still runs beside the pooled-`eff` `Relation`
+- **Not yet shared:** `NetworkSigma`'s arithmetic still runs beside the pooled-`eff` `Relation`
   (#134), and the fill's σ rules and the network's differ; one σ rule per `Relation` and one
   engine-level fixpoint change copper's numbers and are their own measured tickets (#139, #140).

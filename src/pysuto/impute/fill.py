@@ -78,9 +78,9 @@ class FillImputer(BaseImputer):
         for rel in fill.source.relations:
             b_id, a_id = int(rel.edges[0]), int(rel.edges[1])
             coeff   = float(-rel.coefficients[1])
-            sig_p   = rel.meta["sigma_param"]
-            epsilon = rel.meta["epsilon"]
-            desc, param_id = ("", None) if trade else (rel.meta["description"], rel.source)
+            sig_p   = rel.sigma_param
+            epsilon = rel.epsilon
+            desc, param_id = ("", None) if trade else (rel.description, rel.source)
             a_nan = np.isnan(f[a_id])
             b_nan = np.isnan(f[b_id])
 

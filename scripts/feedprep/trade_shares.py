@@ -9,7 +9,7 @@ it decode an accounting structure's edges into the CC fan-target frame it reads
 (:func:`baci_observed_regions`) and the fan groups the ADR 0027 netting exhausted
 (:func:`imports_exhausted_groups`); :func:`check_parents_record` is #53's refusal of
 stale weights. Reading the registered inputs (raw ICSG usage and production) is the
-case's business, ``scripts/copper_feed.py``; ``scripts/build_trade_shares.py`` is
+case's business, ``scripts/copper_inputs.py``; ``scripts/build_trade_shares.py`` is
 argument parsing and calls.
 
 Public API
@@ -32,6 +32,7 @@ import os
 import numpy as np
 import pandas as pd
 
+from feedprep.labels import TradeLabels
 from pysuto.acc import AccountingStructure
 from pysuto.input_registry import PARAMS_PARENTS
 from pysuto.relation.param_relation import conc_for, conc_nominal_lookup
@@ -49,7 +50,7 @@ def compute_trade_share_weights(
     withhold_fallback: set | None = None,
     production: pd.DataFrame | None = None,
     *,
-    signed_sectors_to,
+    labels: TradeLabels,
 ) -> pd.DataFrame:
     """Compute raw fan weights from a decoded CC-edge frame.
 
@@ -90,8 +91,8 @@ def compute_trade_share_weights(
     production``). Groups without a production row, import-free groups, and
     groups whose imports are too small to carry the remainder are unchanged.
 
-    ``signed_sectors_to`` — the destination sectors of the signed stock-change legs
-    (keyword-only; the case's own, copper's MESC and USC).
+    ``labels`` — the case's :class:`TradeLabels` (keyword-only); the signed
+    stock-change legs are ``labels.signed_sectors_to`` (copper's MESC and USC).
 
     Returns rows with columns
         root_sector_from, root_sector_to, root_region_from, root_region_to,
@@ -119,7 +120,7 @@ def compute_trade_share_weights(
     # and the sign travels with the value, not the weights.  Without this, only
     # usage > 0 was emitted and every negative MESC/USC row stayed undistributed
     # (ADR 0008, #40).
-    signed = df["root_sector_to"].isin(signed_sectors_to).to_numpy()
+    signed = df["root_sector_to"].isin(labels.signed_sectors_to).to_numpy()
     usage = np.where(signed, np.abs(usage), usage)
 
     dom_raw = np.maximum(0.0, usage - imp_sum)      # domestic residual (ADR 0002)
@@ -193,26 +194,25 @@ def baci_observed_regions(acc, baci_froot) -> set[str]:
     return set(cross.loc[v > 0, "root_region_to"].unique())
 
 
-def stock_legs_take_the_cathode_trade(edges: pd.DataFrame, signed_sectors_to,
-                                      carrier_sector_to: str) -> pd.DataFrame:
+def stock_legs_take_the_cathode_trade(edges: pd.DataFrame,
+                                      labels: TradeLabels) -> pd.DataFrame:
     """A stock leg's BACI mass is the cathode trade on the same route's carrier leg.
 
     BACI books cathode trade on the FU legs only (sector-pair fan 100/0/0, #36), so a
     stock fan reads its import pattern there; its own BACI legs are empty.
-    ``carrier_sector_to`` is that leg's destination sector (copper's FU).
+    ``labels.cathode_carrier_sector_to`` is that leg's destination sector (copper's FU).
     """
-    fu = edges[edges["root_sector_to"] == carrier_sector_to]
+    fu = edges[edges["root_sector_to"] == labels.cathode_carrier_sector_to]
     key = ["root_sector_from", "root_region_from", "root_region_to", "root_time"]
     trade = fu.set_index(key)["baci_mass"]
     out = edges.copy()
-    stock = out["root_sector_to"].isin(signed_sectors_to).to_numpy()
+    stock = out["root_sector_to"].isin(labels.signed_sectors_to).to_numpy()
     idx = pd.MultiIndex.from_frame(out.loc[stock, key])
     out.loc[stock, "baci_mass"] = trade.reindex(idx).to_numpy()
     return out
 
 
-def build_edges_frame(acc, baci_froot, sectors, signed_sectors_to,
-                      carrier_sector_to: str) -> pd.DataFrame:
+def build_edges_frame(acc, baci_froot, sectors, labels: TradeLabels) -> pd.DataFrame:
     """One row per CC fan-target edge for `sectors`, with the paired baci_mass."""
     roles = acc.valuation_roles
     ei = decoded_edges(acc)
@@ -227,7 +227,7 @@ def build_edges_frame(acc, baci_froot, sectors, signed_sectors_to,
     return stock_legs_take_the_cathode_trade(
         cc[["root_sector_from", "root_sector_to", "root_region_from",
             "root_region_to", "root_time", "baci_mass"]],
-        signed_sectors_to, carrier_sector_to)
+        labels)
 
 
 def imports_exhausted_groups(edges: pd.DataFrame, ledger_path) -> set:
@@ -262,7 +262,7 @@ def imports_exhausted_groups(edges: pd.DataFrame, ledger_path) -> set:
                    hit["root_region_to"], hit["root_time"]))
 
 
-def traded_conc_lookup(conc_csv, gross: str, traded_sectors) -> dict:
+def traded_conc_lookup(conc_csv, gross: str, labels: TradeLabels) -> dict:
     """``(traded sector, exporter region) -> conc nominal``; ``"*"`` is the fallback.
     ``gross`` is the acc's gross-mass valuation label (``acc.valuation_roles.gross``).
 
@@ -271,7 +271,7 @@ def traded_conc_lookup(conc_csv, gross: str, traded_sectors) -> dict:
     is region-wildcarded today, so this resolves to one value per sector.
     """
     lookup = conc_nominal_lookup(conc_csv, gross=gross)
-    return {(s, r): v for (s, r), v in lookup.items() if s in traded_sectors}
+    return {(s, r): v for (s, r), v in lookup.items() if s in labels.traded_sectors}
 
 
 # ---------------------------------------------------------------------------

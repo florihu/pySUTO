@@ -45,9 +45,9 @@ class ParamSource:
     """The pair relations of one params file, in resolution order.
 
     Each relation is ``[b, a]`` at ``[1, −r]`` (:func:`~pysuto.relation.ratio_relation
-    .ratio_relation`); ``source`` is the param id and ``meta`` carries the row's absolute
-    ``sigma_param`` (ratio units, exactly as the row gives it), ``epsilon`` and
-    ``description`` — what an imputer's σ rule reads. Nothing here is emitted into ``G``.
+    .ratio_relation`); ``source`` is the param id and the typed ``sigma_param``
+    (ratio units, exactly as the row gives it), ``epsilon`` and ``description`` are what an
+    imputer's σ rule reads. Nothing here is emitted into ``G``.
     """
 
     def __init__(self, relations: list, path: str = "") -> None:
@@ -91,8 +91,8 @@ class ParamSource:
         for (a, b, r, sig, eps, pid, desc), t, v in zip(pairs, times, vals):
             relations.append(ratio_relation(
                 [b], [a], r, variant="conc" if twin else "pair", specs=(),
-                time=t, valuation=v, sigma=sig / abs(r) if r else 0.0, source=pid,
-                meta={"sigma_param": sig, "epsilon": eps, "description": desc},
+                time=t, valuation=v, source=pid,
+                sigma_param=sig, epsilon=eps, description=desc,
             ))
         return cls(relations, path)
 

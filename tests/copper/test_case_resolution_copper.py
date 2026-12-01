@@ -18,9 +18,9 @@ class TestForms:
         repo = Path(__file__).resolve().parents[2]
         code = ("from pysuto.case import resolve_case\n"
                 f"case = resolve_case({str(repo / 'scripts' / 'copper.py')!r})\n"
-                "import copper_feed\n"
+                "import copper_labels\n"
                 "assert case.id == 'copper' and case.stage1 is not None\n"
-                "assert case.acc_id == copper_feed.ACC_ID\n")
+                "assert case.acc_id == copper_labels.ACC_ID\n")
         proc = subprocess.run([sys.executable, "-c", code], cwd=str(tmp_path),
                               capture_output=True, text=True,
                               env={**os.environ, "PYTHONPATH": str(repo / "src")})

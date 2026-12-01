@@ -247,7 +247,8 @@ _Avoid_: "chaining" (that is plugin order inside an engine); "the run" for a who
 
 **Knob**:
 A tuning constant of a stage (`P_PROP`, `ANCHOR_CV`, `TOL_GAP_REL`, the cascade order): an
-UPPER_CASE field of the case's section for Stages 2 and 3, a constant of `pysuto.stages` for Stage 4; its value is
+UPPER_CASE field of the stage's **KnobSet** (`pysuto.knobs`): the case's section for Stages 2 and 3, `OptKnobs`, `UncpropKnobs` or
+`PsutKnobs` for Stages 4–6; resolved as defaults, the case's `driver_knobs`, then `--set`; its value is
 recorded in the run's sidecar. Changing a knob is a measured change. In reader-facing text (manuscript,
 abstracts) the knobs a **sweep** varies are **judgement values**. _Avoid_: "hyperparameter"; "parameter"
 / "param" (those are the `params` input tables); "setting", "config"; "judgement parameter".
