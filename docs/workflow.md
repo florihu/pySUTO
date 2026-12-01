@@ -193,7 +193,7 @@ psut_run_id = PsutRunRegistry("data/proc/psut").register(
 )
 piot = psut.aggregate(region="World", keep_crossings=True).to_piot("market_share", level="L")
 # psut.table        → one row per edge × period × valuation, in blocks S/U/Y/E/O/P/W
-# piot.footprint("E", "2020"), piot.embodied_trade("E", "2020") → derived views, never persisted
+# piot.footprint("E", "2020"), piot.ew_mfa("2020") → derived views, never persisted
 ```
 
 ## Output run-id format

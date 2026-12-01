@@ -3,7 +3,7 @@ test_piot.py
 ============
 Stage 6 · Slices 5–6 — the PIOT as a construct family: the market-share process
 network at level 'Z' (issue #25, ADR 0037), then levels A/L with footprints,
-embodied trade (#21) and the multipliers (#22).
+embodied trade (#21) and the ew-MFA indicators, multipliers and SDA (#22).
 The toy chain is test_psut's.
 """
 
@@ -273,18 +273,41 @@ def test_embodied_trade_rows_are_extraction_and_columns_are_rmc(psut):
 
 
 # ---------------------------------------------------------------------------
-# 8) Multipliers (#22)
+# 8) ew-MFA indicators, multipliers, SDA (#22)
 # ---------------------------------------------------------------------------
 
-def test_multipliers(psut):
+def test_ew_mfa_identities(psut):
+    piot = psut.to_piot(level="L")
+    m = piot.ew_mfa("2020")
+    assert list(m.index) == ["A", "B", "C"]
+    assert m.loc["A", "DE"] == 100.0 and m.loc["B", "DE"] == 60.0 and m.loc["C", "DE"] == 0.0
+    assert m.loc["A", "imports"] == pytest.approx(26.0) and m.loc["A", "exports"] == 0.0   # ore 20 + cathode 6
+    assert m.loc["B", "exports"] == pytest.approx(26.0) and m.loc["B", "imports"] == 0.0
+    pd.testing.assert_series_equal(m["DMI"], m["DE"] + m["imports"], check_names=False)
+    pd.testing.assert_series_equal(m["DMC"], m["DMI"] - m["exports"], check_names=False)
+    pd.testing.assert_series_equal(m["PTB"], m["imports"] - m["exports"], check_names=False)
+    assert m.loc["B", "DMC"] == pytest.approx(34.0) and m.loc["B", "RMC"] == pytest.approx(33.0 + 1.0 / 3.0)
+    assert m["RMC"].sum() == pytest.approx(m["DE"].sum())          # closed world
+    # World collapse with crossings: traded rows count as both import and export
+    w = psut.aggregate(region="World", keep_crossings=True).to_piot(level="L").ew_mfa("2020")
+    assert w.loc["World", "imports"] == w.loc["World", "exports"] == pytest.approx(26.0)
+    assert w.loc["World", "DMC"] == w.loc["World", "DE"] == w.loc["World", "RMC"] == pytest.approx(160.0)
+
+
+def test_multipliers_and_sda(psut):
     piot = psut.to_piot(level="L")
     mult = piot.multipliers("2020")
     assert mult[("A", "Smelting")] == pytest.approx(1.0 + 100.0 / 115.0 + 20.0 / 115.0)
     assert mult[("A", "Mining")] == 1.0 and mult[("C", "Mining")] == 1.0
+    d = piot.sda("2020", "2021")                                  # 2021 = 1.1 × 2020: same technology
+    np.testing.assert_allclose(d["technology"].to_numpy(), 0.0, rtol=1e-10, atol=1e-9)
+    np.testing.assert_allclose(d["final_demand"].to_numpy(), d["dx"].to_numpy(), rtol=1e-10, atol=1e-9)
+    np.testing.assert_allclose(d["dx"].to_numpy(), 0.1 * piot.x("2020").to_numpy(), rtol=1e-10, atol=1e-9)
+    assert d.loc[("A", "Smelting"), "x_b"] == pytest.approx(115.0 * 1.1)
 
 
 # ---------------------------------------------------------------------------
-# 9) Review fixes (#286): the singular network, bad arguments
+# 9) Review fixes (#286): the singular network, bad arguments, an SDA with technology
 # ---------------------------------------------------------------------------
 
 _TWO_PROCESS_NODES = [("P", "Process", "A", None), ("Q", "Process", "A", None),
@@ -325,6 +348,23 @@ def test_the_empty_slices_are_zero_frames_and_bad_arguments_raise():
         piot.footprint("E", "2020", by="bogus")
     with pytest.raises(ValueError, match="extension must be 'E' or 'O'"):
         piot.intensity("P", "2020")
+
+
+def test_sda_with_a_changed_technology_sums_to_the_change_in_Ly():
+    """Technology moves between the periods (``A[P,Q]`` 1 → 2), so both terms are non-zero
+    and they add up to ``L_b y_b − L_a y_a``, which is ``x_b − x_a`` where ``L y = x``."""
+    rows = _cycle_rows("2020", 10.0, 10.0)
+    rows += [("2021", "CC", "S", 0, "A", "P", "Process", "A", "f", "Flow", 20.0),
+             ("2021", "CC", "S", 1, "A", "Q", "Process", "A", "g", "Flow", 10.0),
+             ("2021", "CC", "U", 2, "A", "f", "Flow", "A", "Q", "Process", 20.0),
+             ("2021", "CC", "Y", 3, "A", "g", "Flow", "A", "FD", "SB", 10.0)]
+    piot = _hand_psut(rows, _TWO_PROCESS_NODES).to_piot(level="L")
+    d = piot.sda("2020", "2021")
+    assert np.abs(d["technology"].to_numpy()).max() > 1.0
+    np.testing.assert_allclose(d["technology"] + d["final_demand"], d["dx"],
+                               rtol=1e-10, atol=1e-12)
+    L, y = piot.L("2021").to_numpy(), piot.y("2021").to_numpy()
+    np.testing.assert_allclose(d["x_b"].to_numpy(), L @ y, rtol=1e-10)
 
 
 def test_values_are_in_the_unit_of_their_valuation(psut):
