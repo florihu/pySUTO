@@ -212,6 +212,8 @@ def test_the_feed_step_lets_the_builders_its_hook_starts_join_its_lock(
     import subprocess
     import sys
     from pysuto import steps
+    from pysuto.registry.lock import HOLDER_ENV
+    monkeypatch.delenv(HOLDER_ENV, raising=False)       # not inside another holder
     monkeypatch.setattr(steps, "start_run_log", lambda *a: None)
     proc = str(tmp_path / "proc")
     child = ("import sys; from pysuto.registry import stage_lock\n"
