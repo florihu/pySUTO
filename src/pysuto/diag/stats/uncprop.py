@@ -52,9 +52,8 @@ from scipy.stats import norm
 from pysuto._conditioning import condition_prior, condition_sigma_c
 from pysuto.constraints.naming import soft_row_mask
 from pysuto.logging import get_logger
-from pysuto.uncprop import (
-    DEFAULT_BIND_TOL, lower_bound_mask, lower_bound_values, z_alpha,
-)
+from pysuto.posterior import lower_bound_mask, lower_bound_values
+from pysuto.uncprop import DEFAULT_BIND_TOL, z_alpha
 
 logger = get_logger("pysuto.diag.stats.uncprop")
 
@@ -455,7 +454,7 @@ class UncPropStatsDiagnostic:
 
     def _lower_bounds(self) -> np.ndarray:
         """Each edge's lower-bound row ``l`` (NaN without one), by Stage 5's own
-        extraction (:func:`pysuto.uncprop.lower_bound_values`) over each year's
+        extraction (:func:`pysuto.posterior.lower_bound_values`) over each year's
         block of the partition; all NaN for a const run without ``G_blocks``."""
         out = np.full(int(self._cr.G.shape[1]), np.nan)
         blocks = {str(k): v for k, v in (getattr(self._cr, "G_blocks", None) or {}).items()}

@@ -1205,7 +1205,7 @@ The row-level table is `edges_<year>.csv`, with the columns `defect` / `defect_a
 
 ### Stage 5 — Posterior uncertainty propagation
 
-**What this stage does.** Loads a persisted Stage-4 `OptimRun` plus its upstream `ConstraintRun`, then computes the marginal posterior standard deviation `σ_a*(t)` and a Gaussian `(1-α)` confidence interval per edge × timestep. Each year of the `ConstraintRun`'s per-period partition (`G_blocks`; a run without it raises) is reduced to the QP's active set at `a*` and the contraction is read off a QR of that year's whitened system (`_compute_via_blocks`, `_leverage`; [Marginal diagonal](#marginal-diagonal)); `S = G·diag(σ²_a)·Gᵀ + diag(σ²_c(t))` is never formed.
+**What this stage does.** Loads a persisted Stage-4 `OptimRun` plus its upstream `ConstraintRun`, then computes the marginal posterior standard deviation `σ_a*(t)` and a Gaussian `(1-α)` confidence interval per edge × timestep. Each year of the `ConstraintRun`'s per-period partition (`G_blocks`; a run without it raises) is reduced to the QP's active set at `a*` and the contraction is read off a QR of that year's whitened system (one `PosteriorSystem` per year; [Marginal diagonal](#marginal-diagonal)); `S = G·diag(σ²_a)·Gᵀ + diag(σ²_c(t))` is never formed.
 
 **Cold opt runs only.** The years are separate QPs and their posteriors add without covarying. An opt run solved with `prior_mode = warm` chains them (`a_prior(t) = a*(t−1)`), which Stage 5 does not model: it linearises each year with the prior fixed. It logs a warning on such a run and records `prior_mode` in the sidecar's `stage_config`; the reference chain is cold.
 
@@ -1273,7 +1273,8 @@ $$\mathrm{var}(w^\top a^*) = w^\top\Sigma_a w - (G\Sigma_a w)^\top S^{-1} (G\Sig
 #### Classes
 
 - **`BaseUncProp`** ([uncprop.py](../src/pysuto/uncprop.py)) — ABC with a single abstract method `compute(opt_run_id, alpha) → UncPropResult`. Future concretes (`MCUncProp`, `BoundedKalmanUncProp`, `KKTSensitivityUncProp`) slot in as siblings.
-- **`KalmanUncProp`** ([uncprop.py](../src/pysuto/uncprop.py)) — closed-form GLS concrete: a QR of the whitened system per year on the block path. Cross-stage discovery (`opt_run_id` → `const_run_id` via the opt sidecar) happens inside `.compute()`; persistence via `.persist(result, opt_run_id, label)`.
+- **`PosteriorSystem` / `PeriodRows`** ([posterior.py](../src/pysuto/posterior.py)) — one year at the QP's active set: `PosteriorSystem.at_active_set(PeriodRows, σ_a, σ_c, bind_tol=, rank_tol=)` reduces the year, factors the whitened QR once and serves `kappa` and `sigma_a_star`, `aggregate(W_t, F_opt)` and `draws(n, rng)` (one `rng.standard_normal((n_rows, n))` call per drawn year).
+- **`KalmanUncProp`** ([uncprop.py](../src/pysuto/uncprop.py)) — closed-form GLS concrete: validates the partition and loops over the years, one `PosteriorSystem` each, on the block path. Cross-stage discovery (`opt_run_id` → `const_run_id` via the opt sidecar) happens inside `.compute()`; persistence via `.persist(result, opt_run_id, label)`.
 - **`UncPropResult` / `UncPropTimestep`** ([uncprop.py](../src/pysuto/uncprop.py)) — return dataclasses. `UncPropTimestep` holds `(sigma_a_star, lower, upper, diagnostics, cols_t)` per t (year-local over `cols_t`); `a*` is **not** stored — readers join on the upstream `opt_run_id`.
 - **`UncPropRunRegistry`** ([registry/uncprop.py](../src/pysuto/registry/uncprop.py)) — Stage-5 output registry; harmonized run-id (`uncprop_<ts>_<code>`), per-t `.npz`, diagnostics in sidecar.
 - **`condition_prior` / `condition_sigma_c`** ([_conditioning.py](../src/pysuto/_conditioning.py)) — shared helpers also used by `Solver`, guaranteeing that uncprop applies the same σ_a floor / ceiling rules the solver applied. Their default values live there only: Stage 4 records the floors it used in the opt sidecar's `stage_config`, Stage 5 applies the recorded ones (an older run falls back to the defaults with a logged warning).
@@ -1514,7 +1515,8 @@ Copper's application is the repository's `scripts/` ([ADR
 | [solver.py](../src/pysuto/solver.py) | `Solver`, `OptimResult` | Stage-4 orchestrator: builds one `PeriodQP` per period (warm or cold prior) and hands its QP to an injected QP backend; imports no numerical solver. `Solver.objective_at` scores any year-local posterior under a const run's QP, split by family (#102). |
 | [qp.py](../src/pysuto/qp.py) | `QPProblem`, `QPResult`, `QPBackend` | The neutral standard-form period QP and the backend protocol (ADR 0042). |
 | [clarabel_backend.py](../src/pysuto/clarabel_backend.py) | `ClarabelBackend`, `ITER_DTYPE` | The production QP backend; the only module that imports `clarabel`. |
-| [uncprop.py](../src/pysuto/uncprop.py) | `BaseUncProp`, `KalmanUncProp`, `UncPropResult`, `UncPropTimestep` | Stage-5 posterior uncertainty: active set and a QR of the whitened system per year; persists to `data/proc/uncprop/` via `UncPropRunRegistry`. |
+| [uncprop.py](../src/pysuto/uncprop.py) | `BaseUncProp`, `KalmanUncProp`, `UncPropResult`, `UncPropTimestep` | Stage-5 posterior uncertainty: validates the partition, loops over the years (one `PosteriorSystem` each) and persists to `data/proc/uncprop/` via `UncPropRunRegistry`. |
+| [posterior.py](../src/pysuto/posterior.py) | `PosteriorSystem`, `PeriodRows`, `AggregateTerms`, `lower_bound_mask`, `lower_bound_values` | One year's posterior at the QP's active set (ADR 0044): reduction, one QR of the whitened system, `κ`, aggregates and draws. |
 | [tidyview.py](../src/pysuto/tidyview.py) | `TidyView`, `Provenance` | The base of `PSUT` and `PIOT`: a tidy table with period and valuation columns, one frozen `Provenance` record (`acc_id`, `acc_ref`, `opt_run_id`, `const_run_id`, `aggregation`) copied by reference into every derived view, `periods`, `resolve`, `unit_of`, `sankey` (thin delegate to `diag.psut`) and the repr; a leaf, imports nothing from `pysuto` at module level. |
 | [psut.py](../src/pysuto/psut.py) | `PSUT`, `OptimResultsLike`, `classify_blocks`, `BLOCKS` | Stage-6 tidy-canonical PSUT: `from_opt_run` / `from_results`, block views `S`/`U`/`Y`/`E`/`O`/`P`/`W`, `realized_conc`, `aggregate` (region/sector pushforward with `region_crossed`), `to_piot`, period selection (`at`; `periods`, `latest`, `resolve` and `sankey` come from `TidyView`); every valuation in one table with a `primary`; persists to `data/proc/psut/` via `PsutRunRegistry`. |
 | [piot.py](../src/pysuto/piot.py) | `PIOT`, `market_share_network`, `market_shares`, `CONSTRUCTS`, `LEVELS` | Stage-6 PIOT as a construct family: the market-share process network (`Z()`, `D()`, process-network `sankey()`), levels `A`/`L` (`x`, `y`, `A`, `L`), `intensity`, `footprint`, `embodied_trade`, `ew_mfa`, `multipliers`, `sda`; `suh_product` is a stub until #20. A derived view of a PSUT, never persisted. |
@@ -1561,7 +1563,7 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 | `conc` | `acc`, `feed` |  |
 | `config` |  |  |
 | `constraints` | `_sigma_lift`, `acc`, `flow_node_balance`, `logging`, `lp`, `registry`, `relation` |  |
-| `diag` | `_conditioning`, `acc`, `acc_store`, `clarabel_backend`, `constraints`, `logging`, `period`, `registry`, `relation`, `solver`, `uncprop` | `tidyview` |
+| `diag` | `_conditioning`, `acc`, `acc_store`, `clarabel_backend`, `constraints`, `logging`, `period`, `posterior`, `registry`, `relation`, `solver`, `uncprop` | `tidyview` |
 | `feed` | `unc` |  |
 | `feedpipe` | `acc`, `acc_store`, `conc`, `input_registry`, `logging`, `lp`, `meta`, `registry`, `unc` |  |
 | `flow_node_balance` | `relation` |  |
@@ -1575,6 +1577,7 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 | `period` | `_conditioning`, `constraints`, `qp` |  |
 | `piot` | `psut`, `tidyview` |  |
 | `pipeline` | `_provenance`, `case`, `logging`, `registry`, `steps` |  |
+| `posterior` | `constraints` |  |
 | `psut` | `acc`, `acc_store`, `input_registry`, `logging`, `registry`, `tidyview` |  |
 | `qp` |  |  |
 | `registry` | `_provenance`, `logging`, `meta` | `constraints`, `psut`, `solver`, `uncprop` |
@@ -1586,7 +1589,7 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 | `tidyview` |  |  |
 | `tutorial` | `*` |  |
 | `unc` | `lp` |  |
-| `uncprop` | `_conditioning`, `constraints`, `logging`, `registry` |  |
+| `uncprop` | `_conditioning`, `constraints`, `logging`, `posterior`, `registry` |  |
 | `__main__` | `case`, `commands`, `compare`, `logging`, `pipeline`, `steps`, `tutorial` |  |
 | `_conditioning` | `logging` |  |
 | `_sigma_lift` | `logging`, `lp` |  |
