@@ -171,8 +171,8 @@ def _fill(pairs, id="", q=3.0, alpha_min=0.05):
     """A both-direction parametric :class:`FillImputer` over ``(a_id, b_id, coeff,
     sigma_param, epsilon, param_id, description)`` pairs, as the params source builds them."""
     rels = [ratio_relation([b], [a], r, variant="pair", specs=(), time="2020",
-                           valuation="Mass", sigma=sig / abs(r) if r else 0.0, source=pid,
-                           meta={"sigma_param": sig, "epsilon": eps, "description": desc})
+                           valuation="Mass", source=pid, sigma_param=sig,
+                           epsilon=eps, description=desc)
             for a, b, r, sig, eps, pid, desc in pairs]
     return FillImputer(Fill(ParamSource(rels), "both", id=id), "parametric", q=q,
                        alpha_min=alpha_min)
@@ -186,7 +186,7 @@ def _from_csv(path, acc):
 def _pairs(imp):
     """``(a_id, b_id, coeff, sigma_param)`` of a fill's relations."""
     return [(int(r.edges[1]), int(r.edges[0]), float(-r.coefficients[1]),
-             r.meta["sigma_param"]) for r in imp.fill.source.relations]
+             r.sigma_param) for r in imp.fill.source.relations]
 
 
 # =============================================================================

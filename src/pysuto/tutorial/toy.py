@@ -424,7 +424,7 @@ class ToyRun:
         beside the PSUT run (Plotly, kaleido). Returns the psut run id."""
         tree = self.tree
         opt_run_id = opt_run_id or self.latest("opt")
-        psut = PSUT.from_opt_run(opt_run_id, str(self.root), primary=CONTENT)
+        psut = PSUT.from_opt_run(opt_run_id, data_dir=str(self.root), primary=CONTENT)
         run_id = PsutRunRegistry(str(tree["psut"])).register(
             psut,
             parents = {"inputs":   {"acc": psut.acc_ref},

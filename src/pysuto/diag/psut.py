@@ -321,7 +321,7 @@ def sankey_figure(view: "TidyView", spec: Optional[SankeySpec] = None):
 # =============================================================================
 
 def write_sankey(view: "TidyView", period: str, stem: str, *, html: bool = True,
-                 png: bool = True, strict_png: bool = False) -> list:
+                 png: bool = True, strict_png: bool = False) -> list[str]:
     """Write the Sankey of ``view`` at ``period`` (its primary valuation) to ``stem`` +
     ``.html`` (``html``) and ``stem`` + ``.png`` (``png``; 1400 × 800 at scale 1.5);
     return the paths written.
@@ -352,7 +352,7 @@ def write_sankey(view: "TidyView", period: str, stem: str, *, html: bool = True,
 
 
 def export_world_sankeys(psut: "PSUT", periods: Sequence, figs_dir: str, *,
-                         png: bool = True) -> list:
+                         png: bool = True) -> list[str]:
     """Write, for each of ``periods``, the World supply-use and process-network Sankeys
     of ``psut`` to ``figs_dir`` as ``sankey_<view>_World_<period>_<primary>`` (HTML, and
     PNG with ``png``); return the paths. The process network is the market-share PIOT

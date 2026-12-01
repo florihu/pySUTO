@@ -63,7 +63,8 @@ from pysuto.commands import COMMANDS
 from pysuto.compare import CompareError, compare_chains, format_report
 from pysuto.logging import configure_file_logs, use_utf8_stdio
 from pysuto.pipeline import Chain, Pipeline
-from pysuto.steps import ALL_STEPS, STEP_TABLE, DataLayout
+from pysuto.layout import DataLayout
+from pysuto.steps import ALL_STEPS, STEP_TABLE
 from pysuto.tutorial import copy_tutorial
 
 

@@ -565,10 +565,12 @@ class KalmanUncProp(BaseUncProp):
         opt_run_id: str,
         label:      str = "",
         case:       Optional[dict] = None,
+        overrides:  Optional[dict] = None,
     ) -> str:
         """Persist *result* via :class:`UncPropRunRegistry`.
 
-        ``case`` (``CaseSpec.ref()``) is recorded in the sidecar's ``stage_config``.
+        ``case`` (``CaseSpec.ref()``) and ``overrides`` (the ``--set`` knobs) are
+        recorded in the sidecar's ``stage_config``.
 
         Both ``opt_run_id`` and the (re-discovered) ``const_run_id`` are
         stamped into ``parents.upstream`` so downstream readers don't
@@ -601,6 +603,8 @@ class KalmanUncProp(BaseUncProp):
             "exclude_scale_totals":   self.exclude_scale_totals,
             "prior_mode":             self._prior_mode,
         }
+        if overrides is not None:
+            stage_config["overrides"] = dict(overrides)
         if case is not None:
             stage_config["case"] = dict(case)
         run_id = self._uncprop_registry.register(

@@ -537,10 +537,10 @@ def test_from_opt_run_resolves_acc_through_provenance(tmp_path, toy_acc, F, psut
     assert (got.acc_id, got.opt_run_id, got.const_run_id) == ("toy", opt_id, "const_toy")
     assert (got.valuations, got.primary) == (["Mass", "CC"], "CC")
 
-    subset = PSUT.from_opt_run(opt_id, str(tmp_path), timesteps=[2021], primary="Mass")
+    subset = PSUT.from_opt_run(opt_id, data_dir=str(tmp_path), timesteps=[2021], primary="Mass")
     assert subset.periods() == ["2021"] and subset.primary == "Mass"
     with pytest.raises(KeyError, match="1999"):
-        PSUT.from_opt_run(opt_id, str(tmp_path), timesteps=["1999"])
+        PSUT.from_opt_run(opt_id, data_dir=str(tmp_path), timesteps=["1999"])
 
 
 def test_from_opt_run_without_const_parent_raises(tmp_path, toy_acc, F):
@@ -549,7 +549,7 @@ def test_from_opt_run_without_const_parent_raises(tmp_path, toy_acc, F):
     opt_id = OptimRunRegistry(str(tmp_path / "proc" / "opt")).register(
         _optim_results(toy_acc, F), parents={"inputs": {}, "upstream": {}})
     with pytest.raises(KeyError, match="const_run_id"):
-        PSUT.from_opt_run(opt_id, str(tmp_path))
+        PSUT.from_opt_run(opt_id, data_dir=str(tmp_path))
 
 
 # ---------------------------------------------------------------------------
@@ -647,7 +647,7 @@ def test_from_opt_run_refuses_an_acc_built_from_another_version(tmp_path, toy_ac
         json.dumps({"id": "toy", "version": 2, "code": "n3wn3w00"}))
     _toy_acc_inputs(tmp_path / "input")
     with pytest.raises(ValueError, match=r"toy v2.*toy v1; they differ in \['regions'\]"):
-        PSUT.from_opt_run(opt_id, str(tmp_path))
+        PSUT.from_opt_run(opt_id, data_dir=str(tmp_path))
 
 
 def test_from_opt_run_refuses_a_const_run_naming_no_acc_version(tmp_path, toy_acc, F,
@@ -656,7 +656,7 @@ def test_from_opt_run_refuses_a_const_run_naming_no_acc_version(tmp_path, toy_ac
     opt_id, _, _ = _persist_opt_chain(tmp_path, toy_acc, F,
                                                     acc_ref={"id": "toy"})
     with pytest.raises(ValueError, match="acc ref"):
-        PSUT.from_opt_run(opt_id, str(tmp_path))
+        PSUT.from_opt_run(opt_id, data_dir=str(tmp_path))
     assert patched_acc_load == []                  # refused before the load
 
 
@@ -666,7 +666,7 @@ def test_from_opt_run_without_a_build_record_warns_and_loads(tmp_path, toy_acc, 
     from pysuto.psut import PSUT
     opt_id, _, _ = _persist_opt_chain(tmp_path, toy_acc, F)
     with caplog.at_level(logging.WARNING):
-        got = PSUT.from_opt_run(opt_id, str(tmp_path))
+        got = PSUT.from_opt_run(opt_id, data_dir=str(tmp_path))
     assert "no build record" in caplog.text
     assert got.acc_ref == {"id": "toy", "version": 1}
 

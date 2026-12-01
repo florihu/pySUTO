@@ -15,7 +15,8 @@ import pytest
 
 from pysuto.__main__ import _parser, main
 from pysuto.pipeline import STEPS, Chain
-from pysuto.steps import ALL_STEPS, STEP_TABLE, DataLayout, find_step
+from pysuto.layout import DataLayout
+from pysuto.steps import ALL_STEPS, STEP_TABLE, find_step
 
 
 def _parse(argv):
@@ -44,8 +45,19 @@ def test_the_chain_has_one_field_per_stage_the_table_names():
     assert names == ["feed_run_ids"] + list(ALL_STEPS[1:])
 
 
-def test_the_stages_a_sweep_varies_are_those_with_knobs():
-    assert STEPS == tuple(s.name for s in STEP_TABLE if s.knobs) == ("imp", "const", "opt")
+def test_every_stage_but_the_first_has_knobs_and_a_sweep_varies_stages_2_to_4():
+    assert tuple(s.name for s in STEP_TABLE if s.knobs) == ALL_STEPS[1:]
+    assert STEPS == ("imp", "const", "opt")
+
+
+@pytest.mark.parametrize("step", STEP_TABLE, ids=lambda s: s.name)
+def test_a_step_has_knobs_exactly_when_the_case_resolves_a_knob_set_for_it(step):
+    from pysuto.tutorial import toy
+    if step.knobs:
+        assert toy.CASE.knobs_for(step.name).knobs()
+    else:
+        with pytest.raises(KeyError, match="no knobs"):
+            toy.CASE.knobs_for(step.name)
 
 
 @pytest.mark.parametrize("name, dirs", [
@@ -102,13 +114,12 @@ def test_the_feed_step_reads_no_run():
     assert args.command == "feed" and not hasattr(args, "upstream")
 
 
-@pytest.mark.parametrize("name", ["imp", "const", "opt"])
-def test_the_steps_with_knobs_take_set_and_the_others_refuse_it(name):
+@pytest.mark.parametrize("name", ["imp", "const", "opt", "uncprop", "psut"])
+def test_the_steps_with_knobs_take_set_and_the_feed_step_refuses_it(name):
     assert "--set=X=1" in find_step(name).argv("toy", "/d", "l", "up", knobs={"X": 1})
-    for other in ("feed", "uncprop", "psut"):
-        with pytest.raises(SystemExit) as exc:
-            _parse([other, "--case", "toy", "--data-dir", "d", "--set", "X=1"])
-        assert exc.value.code == 2
+    with pytest.raises(SystemExit) as exc:
+        _parse(["feed", "--case", "toy", "--data-dir", "d", "--set", "X=1"])
+    assert exc.value.code == 2
 
 
 def test_the_psut_flags_and_the_prior_mode_default():
@@ -179,7 +190,7 @@ def test_a_step_hands_its_parsed_knobs_and_options_to_the_stage_function(
     assert (tmp_path / "rid").read_text() == "opt_x\n"
 
 
-def test_a_section_knob_is_applied_to_the_case_before_the_run(tmp_path, monkeypatch):
+def test_a_section_knob_reaches_the_stage_as_an_override(tmp_path, monkeypatch):
     from pysuto import steps
     seen = {}
     monkeypatch.setattr(steps, "start_run_log", lambda *a: None)
@@ -187,8 +198,9 @@ def test_a_section_knob_is_applied_to_the_case_before_the_run(tmp_path, monkeypa
                         seen.update(case=case, up=up, kw=kw) or "imp_x")
     main(["imp", "--case", "toy", "--data-dir", str(tmp_path), "--feed-run-id", "f1",
           "--feed-run-id", "f2", "--set", "TIME_WINDOW=5"])
-    assert seen["up"] == ["f1", "f2"] and seen["case"].imp.TIME_WINDOW == 5
+    assert seen["up"] == ["f1", "f2"]
     assert seen["kw"]["overrides"] == {"TIME_WINDOW": 5}
+    assert seen["case"].imp.TIME_WINDOW == 3        # the stage function applies it
 
 
 @pytest.mark.parametrize("name, args", [
@@ -212,6 +224,8 @@ def test_the_feed_step_lets_the_builders_its_hook_starts_join_its_lock(
     import subprocess
     import sys
     from pysuto import steps
+    from pysuto.registry.lock import HOLDER_ENV
+    monkeypatch.delenv(HOLDER_ENV, raising=False)       # not inside another holder
     monkeypatch.setattr(steps, "start_run_log", lambda *a: None)
     proc = str(tmp_path / "proc")
     child = ("import sys; from pysuto.registry import stage_lock\n"

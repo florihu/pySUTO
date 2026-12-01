@@ -64,9 +64,14 @@ class Relation:
         denominator, whose coefficients are ``−r``.
     meta : dict
         The ``row_meta`` columns beyond type/variant/sense/time/valuation/is_hard.
-        A params-built ratio relation also carries ``sigma_param`` here: the params row's
-        σ in *absolute ratio units*, whereas ``sigma`` is the relative σ_r
-        (``sigma_param / |r|``); a fill reads ``meta["sigma_param"]``, Stage 3 ``sigma``.
+    sigma_param : float, optional
+        Ratio relations built from a params row: the row's σ in *absolute ratio units*,
+        whereas ``sigma`` is the relative σ_r (``sigma_param / |r|``); a fill reads
+        ``sigma_param``, Stage 3 ``sigma``.
+    epsilon : float
+        The params row's relative model-error term (read by the fills with ``sigma_param``).
+    description : str
+        The params row's description (stamped on a fill's log entry).
     agg : bool
         The relation pools several edges per side (``agg=true`` params row).
     source : str
@@ -89,3 +94,6 @@ class Relation:
     meta:         dict = field(default_factory=dict)
     agg:          bool = False
     source:       str = ""
+    sigma_param:  Optional[float] = None
+    epsilon:      float = 0.0
+    description:  str = ""

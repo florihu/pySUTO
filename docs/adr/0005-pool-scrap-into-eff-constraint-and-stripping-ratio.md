@@ -51,7 +51,7 @@ ratio in the eff params file as its own `param_type`**.
   but is not expressed in the schema, couples the builder to recipes, and only works for `eff`.
   Rejected: the user wants pooling expressed *in the params file*.
 - **C. Same-region-only pooling.** Sum only inputs whose source region equals the process region.
-  Rejected: diverges from `_do_recipe`'s all-region `S`, so prior and constraint would pool
+  Rejected: diverges from `NetworkSigma.source_total`'s all-region `S`, so prior and constraint would pool
   different sets.
 - **Stripping ratio typed `efficiency`.** Rejected: contradicts the glossary's CC-recovery
   definition of `eff` (the value is `2.0`, a Mass ratio, not a recovery fraction).

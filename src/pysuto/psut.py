@@ -249,9 +249,9 @@ class PSUT(TidyView):
     def from_opt_run(
         cls,
         opt_run_id: str,
-        data_dir: str = "data",
         timesteps: Optional[Sequence] = None,
         *,
+        data_dir:  str = "data",
         primary:   Optional[str] = None,
     ) -> "PSUT":
         """Build from a persisted optimiser run of ``data_dir`` (its tree is
@@ -259,11 +259,10 @@ class PSUT(TidyView):
 
         The accounting structure is found through provenance: the opt sidecar
         names its ``const_run_id``, whose sidecar names the ``acc`` id and version;
-        the structure under ``<data_dir>/proc/acc`` is checked against that version (#53), the
-        two versions' edge universes read from the acc registry under
-        ``<data_dir>/input``. All
-        timesteps of the run are loaded unless ``timesteps`` lists a subset;
-        ``primary=None`` means the content valuation.
+        the structure under ``<data_dir>/proc/acc`` is checked against that version,
+        the two versions' edge universes read from the acc registry under
+        ``<data_dir>/input``. All timesteps of the run are loaded unless ``timesteps``
+        lists a subset; ``primary=None`` means the content valuation.
         """
         layout  = DataLayout(data_dir)
         opt_reg = OptimRunRegistry(layout.stage_dir("opt"))
@@ -275,7 +274,8 @@ class PSUT(TidyView):
             raise KeyError(
                 f"OptimRun {opt_run_id!r} sidecar has no parents.upstream.const_run_id"
             )
-        const_sidecar = ConstraintRunRegistry(layout.stage_dir("const")).load_sidecar(const_run_id)
+        const_reg     = ConstraintRunRegistry(layout.stage_dir("const"))
+        const_sidecar = const_reg.load_sidecar(const_run_id)
         acc_ref = (const_sidecar.get("parents", {})
                                 .get("inputs", {})
                                 .get("acc", {}))

@@ -15,6 +15,8 @@ Run with:
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -28,28 +30,35 @@ from pysuto.agg import AggregationResult
 # Lightweight mocks (no real registry files or AccountingStructure needed)
 # ---------------------------------------------------------------------------
 
-class _MockRegistry:
-    """Dict-backed registry with the interface FeedCollector uses — the real
-    registry's: a feed id resolves to its run, ``<fid>_run`` here (#53)."""
+class _DirRegistry:
+    """A ``FeedRegistry`` over files: ``<root>/<feed_id>_run/{result.npz,metadata.json}``.
+    A feed id resolves to its run, ``<fid>_run``; ``root`` is the test's ``tmp_path``."""
 
-    def __init__(self, feeds: dict):
+    def __init__(self, root, feeds: dict):
         # feeds = {feed_id: {"F_root": np.ndarray, "sigma_root": np.ndarray}}
-        self._feeds = feeds
+        self.root = Path(root)
+        self._feed_ids = sorted(feeds)
+        for fid, arrays in feeds.items():
+            run_dir = self.root / f"{fid}_run"
+            run_dir.mkdir(parents=True)
+            np.savez(run_dir / "result.npz", **arrays)
+            (run_dir / "metadata.json").write_text(
+                json.dumps({"parents": {"inputs": {"feed": {"id": fid}}}}))
 
-    def __contains__(self, fid):
-        return fid in self._feeds
+    def resolve(self, key):
+        run_id = key if key.endswith("_run") else f"{key}_run"
+        if not (self.root / run_id).is_dir():
+            raise KeyError(f"No registered run for input feed_id '{key}'. "
+                           f"Known input feed_ids: {self._feed_ids}")
+        return SimpleNamespace(run_id=run_id, run_dir=str(self.root / run_id))
 
-    def input_feed_ids(self):
-        return list(self._feeds.keys())
+    def load_sidecar(self, key):
+        path = Path(self.resolve(key).run_dir) / "metadata.json"
+        return json.loads(path.read_text())
 
-    def resolve(self, fid):
-        return SimpleNamespace(run_id=f"{fid}_run", run_dir=f"runs/{fid}_run")
-
-    def load_sidecar(self, fid):
-        return {"parents": {"inputs": {"feed": {"id": fid}}}}
-
-    def load_result(self, fid):
-        return self._feeds[fid]
+    def load_result(self, key):
+        z = np.load(Path(self.resolve(key).run_dir) / "result.npz")
+        return {k: z[k] for k in z.files}
 
 
 class _MockAccStruct:
@@ -76,8 +85,8 @@ SIG_AB  = np.array([ 3.0,  5.0, 2.0,  6.0])
 
 
 @pytest.fixture
-def registry():
-    return _MockRegistry({
+def registry(tmp_path):
+    return _DirRegistry(tmp_path, {
         "feed_a":  {"F_root": F_A.copy(),  "sigma_root": SIG_A.copy()},
         "feed_b":  {"F_root": F_B.copy(),  "sigma_root": SIG_B.copy()},
         "feed_ab": {"F_root": F_AB.copy(), "sigma_root": SIG_AB.copy()},
@@ -109,7 +118,7 @@ class TestFeedCollectorSelect:
         assert collector.feed_ids == ["feed_a", "feed_b"]
 
     def test_select_unknown_feed_raises_key_error(self, collector):
-        with pytest.raises(KeyError, match="not found"):
+        with pytest.raises(KeyError, match="Known input feed_ids"):
             collector.select(["no_such_feed"])
 
     def test_select_with_run_id_tuple_resolves_to_feed_id(self, collector):
@@ -131,26 +140,21 @@ class TestFeedCollectorSelect:
         collector.select(["feed_a", "feed_b"])
         assert [s["feed_run_id"] for s in collector.selected] == ["feed_a_run", "feed_b_run"]
 
-    def test_a_missing_sidecar_warns_and_labels_with_the_requested_key(
-            self, registry, acc, caplog):
-        class _NoSidecar(_MockRegistry):
-            def load_sidecar(self, key):
-                raise FileNotFoundError(key)
-
-        coll = FeedCollector(registry=_NoSidecar(registry._feeds), acc_struct=acc)
-        with caplog.at_level("WARNING"):
-            coll.select(["feed_a"])
-        assert coll.feed_ids == ["feed_a"]
-        assert any("no readable sidecar" in r.getMessage() for r in caplog.records)
+    def test_a_missing_sidecar_raises(self, registry, acc):
+        """No silent label from the requested key: a run without a sidecar has no
+        provenance to record."""
+        (registry.root / "feed_a_run" / "metadata.json").unlink()
+        with pytest.raises(FileNotFoundError):
+            FeedCollector(registry=registry, acc_struct=acc).select(["feed_a"])
 
     def test_a_registry_error_on_resolve_propagates(self, registry, acc):
         """The collector used to swallow TypeError/AttributeError/KeyError here as a
         fallback for test doubles, recording the feed with no run id (#53)."""
-        class _Broken(_MockRegistry):
+        class _Broken(_DirRegistry):
             def resolve(self, key):
                 raise KeyError(f"registry index for {key!r} is corrupt")
 
-        broken = _Broken(registry._feeds)
+        broken = _Broken(registry.root / "broken", {})
         with pytest.raises(KeyError, match="corrupt"):
             FeedCollector(registry=broken, acc_struct=acc).select(["feed_a"])
 
@@ -243,9 +247,9 @@ class TestFeedCollectorCombination:
         # sigma_agg == SIG_AB (single feed, no diversification)
         np.testing.assert_allclose(result.sigma_agg, SIG_AB, rtol=1e-12)
 
-    def test_all_zero_sigma_gives_no_coverage(self, collector):
+    def test_all_zero_sigma_gives_no_coverage(self, tmp_path):
         """A feed whose entire sigma_root is 0 contributes nothing."""
-        zero_registry = _MockRegistry({
+        zero_registry = _DirRegistry(tmp_path, {
             "zero_feed": {
                 "F_root":     np.array([99.0, 99.0]),
                 "sigma_root": np.array([ 0.0,  0.0]),
@@ -302,27 +306,30 @@ class TestFeedCollectorCombination:
 class TestObservedZero:
     """A feed's observed zero is covered at 0; every other near-zero leg still drops."""
 
-    def _load(self, feed):
-        coll = FeedCollector(_MockRegistry({"icsg": feed}), _MockAccStruct(3),
+    def _load(self, tmp_path, feed):
+        coll = FeedCollector(_DirRegistry(tmp_path, {"icsg": feed}), _MockAccStruct(3),
                              min_flow_kt=0.01).select(["icsg"])
         return coll._load_arrays()
 
-    def test_an_observed_zero_is_covered_at_zero(self):
-        F, Sigma = self._load({"F_root":        np.array([5.0, 0.0, 0.0]),
+    def test_an_observed_zero_is_covered_at_zero(self, tmp_path):
+        F, Sigma = self._load(tmp_path,
+                              {"F_root":        np.array([5.0, 0.0, 0.0]),
                                "sigma_root":    np.array([1.0, 0.3, 0.0]),
                                "observed_zero": np.array([False, True, False])})
         assert F[0, 1] == 0.0 and Sigma[0, 1] == pytest.approx(0.3)
         assert np.isnan(F[0, 2]) and np.isnan(Sigma[0, 2])
 
-    def test_a_near_zero_leg_that_is_not_an_observed_zero_still_drops(self):
-        F, Sigma = self._load({"F_root":        np.array([5.0, 0.005, 0.0]),
+    def test_a_near_zero_leg_that_is_not_an_observed_zero_still_drops(self, tmp_path):
+        F, Sigma = self._load(tmp_path,
+                              {"F_root":        np.array([5.0, 0.005, 0.0]),
                                "sigma_root":    np.array([1.0, 0.1, 0.3]),
                                "observed_zero": np.array([False, False, True])})
         assert np.isnan(F[0, 1]) and np.isnan(Sigma[0, 1])
         assert F[0, 2] == 0.0
 
-    def test_a_feed_without_observed_zeros_is_unchanged(self):
-        F, _ = self._load({"F_root":     np.array([5.0, 0.0, 0.005]),
+    def test_a_feed_without_observed_zeros_is_unchanged(self, tmp_path):
+        F, _ = self._load(tmp_path,
+                          {"F_root":     np.array([5.0, 0.0, 0.005]),
                            "sigma_root": np.array([1.0, 0.3, 0.1])})
         assert F[0, 0] == 5.0 and np.isnan(F[0, 1:]).all()
 

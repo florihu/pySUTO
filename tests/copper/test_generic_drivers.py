@@ -60,13 +60,10 @@ def test_copper_s_psut_primary_resolves_to_cc_through_driver_knobs(monkeypatch, 
 
 def test_driver_knobs_are_checked_by_the_knob_protocol():
     from dataclasses import replace
-    knobs = ("PRIMARY",)
-    ns = {"PRIMARY": None}
-    assert copper.CASE.driver_knobs_for("psut", knobs, ns) == {"PRIMARY": "CC"}
+    assert copper.CASE.knobs_for("psut").PRIMARY == "CC"
     misspelt = replace(toy.CASE, driver_knobs={"psut": {"PRIMARI": "CC"}})
     with pytest.raises(KeyError, match="PRIMARI"):
-        misspelt.driver_knobs_for("psut", knobs, ns)
-    opt_ns = {"QP_VARIABLES": "defects"}
+        misspelt.knobs_for("psut")
     wrong = replace(toy.CASE, driver_knobs={"opt": {"QP_VARIABLES": 3}})
     with pytest.raises(TypeError, match="QP_VARIABLES"):
-        wrong.driver_knobs_for("opt", ("QP_VARIABLES",), opt_ns)
+        wrong.knobs_for("opt")
