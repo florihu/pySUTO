@@ -56,6 +56,7 @@ from .acc import EDGE_UNIVERSE_ROLE_KEYS, AccountingStructure, boundary_role_val
 from .acc_store import check_built_acc
 from .blocks import BLOCK_AXES, BLOCKS, axis_labels, classify_blocks, pivot
 from .input_registry import InputRegistry
+from .layout import DataLayout
 from .logging import get_logger
 from .registry import ConstraintRunRegistry, OptimRunRegistry
 from .tidyview import Provenance, TidyView
@@ -248,24 +249,24 @@ class PSUT(TidyView):
     def from_opt_run(
         cls,
         opt_run_id: str,
+        data_dir: str = "data",
         timesteps: Optional[Sequence] = None,
         *,
         primary:   Optional[str] = None,
-        opt_dir:   str = "data/proc/opt",
-        const_dir: str = "data/proc/const",
-        acc_dir:   str = "data/proc/acc",
-        input_dir: str = "data/input",
     ) -> "PSUT":
-        """Build from a persisted optimiser run.
+        """Build from a persisted optimiser run of ``data_dir`` (its tree is
+        :class:`pysuto.layout.DataLayout`).
 
         The accounting structure is found through provenance: the opt sidecar
         names its ``const_run_id``, whose sidecar names the ``acc`` id and version;
-        the structure under ``acc_dir`` is checked against that version (#53), the two
-        versions' edge universes read from the acc registry under ``input_dir``. All
+        the structure under ``<data_dir>/proc/acc`` is checked against that version (#53), the
+        two versions' edge universes read from the acc registry under
+        ``<data_dir>/input``. All
         timesteps of the run are loaded unless ``timesteps`` lists a subset;
         ``primary=None`` means the content valuation.
         """
-        opt_reg = OptimRunRegistry(opt_dir)
+        layout  = DataLayout(data_dir)
+        opt_reg = OptimRunRegistry(layout.stage_dir("opt"))
         sidecar = opt_reg.load_sidecar(opt_run_id)
         const_run_id = (sidecar.get("parents", {})
                                .get("upstream", {})
@@ -274,7 +275,7 @@ class PSUT(TidyView):
             raise KeyError(
                 f"OptimRun {opt_run_id!r} sidecar has no parents.upstream.const_run_id"
             )
-        const_sidecar = ConstraintRunRegistry(const_dir).load_sidecar(const_run_id)
+        const_sidecar = ConstraintRunRegistry(layout.stage_dir("const")).load_sidecar(const_run_id)
         acc_ref = (const_sidecar.get("parents", {})
                                 .get("inputs", {})
                                 .get("acc", {}))
@@ -285,7 +286,8 @@ class PSUT(TidyView):
             )
         logger.info("Loading OptimRun %r → ConstraintRun %r → acc %r",
                     opt_run_id, const_run_id, acc_id)
-        check_built_acc(acc_dir, acc_ref, InputRegistry("acc", root=input_dir),
+        acc_dir = layout.stage_dir("acc")
+        check_built_acc(acc_dir, acc_ref, InputRegistry("acc", root=layout.input),
                         EDGE_UNIVERSE_ROLE_KEYS)
         acc     = acc_store.load(acc_id, storage_dir=acc_dir)
         results = opt_reg.load(opt_run_id)

@@ -31,8 +31,9 @@ the last column and drags the residual bands across the whole figure.
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -44,6 +45,7 @@ from ._plot import _C
 _log = get_logger("pysuto.diag.psut")
 
 if TYPE_CHECKING:                                  # no data-layer import at runtime
+    from pysuto.psut import PSUT
     from pysuto.tidyview import TidyView
 
 
@@ -312,3 +314,55 @@ def sankey_figure(view: "TidyView", spec: Optional[SankeySpec] = None):
     fig.update_layout(title=dict(text=title), font=dict(size=11),
                       margin=dict(l=16, r=16, t=64, b=16))
     return fig
+
+
+# =============================================================================
+# Export: the figure files of Stage 6
+# =============================================================================
+
+def write_sankey(view: "TidyView", period: str, stem: str, *, html: bool = True,
+                 png: bool = True, strict_png: bool = False) -> list:
+    """Write the Sankey of ``view`` at ``period`` (its primary valuation) to ``stem`` +
+    ``.html`` (``html``) and ``stem`` + ``.png`` (``png``; 1400 × 800 at scale 1.5);
+    return the paths written.
+
+    A PNG that kaleido cannot render (no kaleido, no browser) is logged and skipped,
+    the HTML stands; with ``strict_png`` it raises ``RuntimeError`` naming the cause.
+    """
+    fig, paths = view.sankey(period), []
+    if html:
+        fig.write_html(stem + ".html", include_plotlyjs="cdn")
+        _log.info("Sankey → %s.html", stem)
+        paths.append(stem + ".html")
+    if png:
+        try:
+            fig.write_image(stem + ".png", width=1400, height=800, scale=1.5)
+        except Exception as exc:        # kaleido missing or no browser
+            if strict_png:
+                raise RuntimeError(
+                    f"the Sankey PNG {stem}.png was requested and could not be written "
+                    f"({type(exc).__name__}: {exc}); kaleido needs Chrome or Chromium "
+                    f"(`plotly_get_chrome`), or pass png=False") from exc
+            _log.warning("PNG skipped for %s.png (%s: %s)", stem, type(exc).__name__,
+                         str(exc)[:120])
+        else:
+            _log.info("Sankey → %s.png", stem)
+            paths.append(stem + ".png")
+    return paths
+
+
+def export_world_sankeys(psut: "PSUT", periods: Sequence, figs_dir: str, *,
+                         png: bool = True) -> list:
+    """Write, for each of ``periods``, the World supply-use and process-network Sankeys
+    of ``psut`` to ``figs_dir`` as ``sankey_<view>_World_<period>_<primary>`` (HTML, and
+    PNG with ``png``); return the paths. The process network is the market-share PIOT
+    at level ``Z`` of the World aggregate, crossings kept."""
+    world = psut.aggregate(region="World", keep_crossings=True)
+    piot  = world.to_piot("market_share", level="Z")
+    os.makedirs(figs_dir, exist_ok=True)
+    paths = []
+    for period in periods:
+        for name, view in (("supply_use", world), ("process_network", piot)):
+            stem = os.path.join(figs_dir, f"sankey_{name}_World_{period}_{psut.primary}")
+            paths += write_sankey(view, period, stem, png=png)
+    return paths

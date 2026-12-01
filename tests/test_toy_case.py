@@ -391,19 +391,15 @@ def test_the_sankey_tables_sum_to_the_psut_totals(chain, caplog):
 # =============================================================================
 
 def test_stage6_titles_its_sankey_png_in_the_content_unit(chain, monkeypatch):
-    seen = {}
-
-    class _Figure:
-        def write_image(self, *args, **kwargs):
-            pass
-
-    def _sankey(self, period=None, valuation=None, **spec):
-        seen.update(spec)
-        return _Figure()
-
-    monkeypatch.setattr(toy.PSUT, "sankey", _sankey)
+    go = pytest.importorskip("plotly.graph_objects")
+    seen = []
+    monkeypatch.setattr(go.Figure, "write_image",
+                        lambda self, path, *a, **k: seen.append((path, self)))
     toy.ToyRun(chain["root"]).stage6(chain["ids"]["opt"])
-    assert seen.get("unit") == toy_world.UNITS[toy_world.CONTENT]
+    (path, fig), = seen
+    assert os.path.basename(path).startswith("sankey_supply_use_")
+    assert os.path.basename(path).endswith(f"_{toy_world.CONTENT}.png")
+    assert toy_world.UNITS[toy_world.CONTENT] in fig.data[0].link.hovertemplate
 
 
 def test_stage6_raises_with_the_cause_when_the_requested_png_cannot_be_written(

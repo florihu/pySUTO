@@ -45,16 +45,17 @@ from pysuto.collector import FeedCollector
 from pysuto.constraints import ConstraintEngine
 from pysuto.diag import (AggDiagnostic, CoverageDiagnostic, ImpDiagnostic, SolverDiag,
                          StatsDiagnostic, UncPropDiag)
+from pysuto.diag.psut import export_world_sankeys
 from pysuto.impute import ImputationEngine
 from pysuto.input_registry import InputRegistries, InputRegistry, input_pins
 from pysuto.knobs import check_type
+from pysuto.layout import DataLayout
 from pysuto.logging import get_logger
 from pysuto.psut import PSUT
 from pysuto.registry import (ConstraintRunRegistry, DataFeedRegistry,
                              ImputationRunRegistry, OptimRunRegistry, PsutRunRegistry,
                              stage_timer)
 from pysuto.solver import Solver
-from pysuto.steps import DataLayout
 from pysuto.uncprop import KalmanUncProp
 
 
@@ -646,15 +647,7 @@ def run_psut(case: CaseSpec, opt_run_id: str, label: str = "",
         primary = case_knobs.get("PRIMARY", PRIMARY)
     layout = DataLayout(data_dir)
     check_case(OptimRunRegistry(layout.stage_dir("opt")).load_sidecar(opt_run_id), case)
-    psut = PSUT.from_opt_run(
-        opt_run_id,
-        timesteps = timesteps,
-        primary   = primary,
-        opt_dir   = layout.stage_dir("opt"),
-        const_dir = layout.stage_dir("const"),
-        acc_dir   = layout.stage_dir("acc"),
-        input_dir = layout.input,
-    )
+    psut = PSUT.from_opt_run(opt_run_id, data_dir, timesteps=timesteps, primary=primary)
 
     registry    = PsutRunRegistry(layout.stage_dir("psut"))
     psut_run_id = registry.register(
@@ -672,27 +665,7 @@ def run_psut(case: CaseSpec, opt_run_id: str, label: str = "",
               psut)
 
     if sankey is not None:
-        world = psut.aggregate(region="World", keep_crossings=True)
-        piot  = world.to_piot("market_share", level="Z")
-        os.makedirs(figs_dir, exist_ok=True)
-        for period in (sankey or [world.latest()]):
-            for name, view in (("supply_use", world), ("process_network", piot)):
-                fig  = view.sankey(period)
-                stem = os.path.join(
-                    figs_dir, f"sankey_{name}_World_{period}_{psut.primary}")
-                fig.write_html(stem + ".html", include_plotlyjs="cdn")
-                _log.info("Sankey → %s.html", stem)
-                if png:
-                    _write_png(fig, stem + ".png", _log)
+        export_world_sankeys(psut, sankey or [psut.latest()], figs_dir, png=png)
     _log.info("=== run_psut DONE ===")
     return psut_run_id
 
-
-def _write_png(fig, path: str, _log: logging.Logger) -> None:
-    """A static copy when kaleido (and its browser) can render; otherwise a note."""
-    try:
-        fig.write_image(path, width=1400, height=800, scale=1.5)
-        _log.info("Sankey → %s", path)
-    except Exception as exc:          # kaleido missing or no browser: the HTML stands
-        _log.warning("PNG skipped for %s (%s: %s)", path, type(exc).__name__,
-                     str(exc)[:120])
