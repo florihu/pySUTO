@@ -57,3 +57,10 @@ def test_a_section_that_omits_a_knob_fails_at_construction():
 
 def test_the_toy_section_builds_its_record():
     assert toy.CASE.const.engine_knobs().nodata_anchor_cv == 0.05
+
+
+def test_the_knob_map_names_every_engine_field_once_in_order():
+    from pysuto.case import _ENGINE_KNOBS, REQUIRED_CONST_KNOBS
+    assert list(_ENGINE_KNOBS) == [f.name for f in fields(EngineKnobs)]
+    assert len(set(_ENGINE_KNOBS.values())) == len(_ENGINE_KNOBS)
+    assert REQUIRED_CONST_KNOBS == (*_ENGINE_KNOBS.values(), "DIAG_PLOT")

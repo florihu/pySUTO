@@ -200,6 +200,23 @@ class ImpSection(Section):
         return out + list(self.terminal(ctx))
 
 
+# EngineKnobs field -> the section's knob; one line each, in the record's order.
+_ENGINE_KNOBS = {
+    "p":                             "P_PROP",
+    "sigma_a_cv_min":                "SIGMA_A_CV_MIN",
+    "sigma_a_abs_floor":             "SIGMA_A_ABS_FLOOR",
+    "sigma_c_cv_min":                "SIGMA_C_CV_MIN",
+    "sigma_c_abs_floor":             "SIGMA_C_ABS_FLOOR",
+    "prior_box_k":                   "PRIOR_BOX_K",
+    "nodata_anchor_cv":              "NODATA_ANCHOR_CV",
+    "nodata_anchor_exclude_sectors": "NODATA_ANCHOR_EXCLUDE",
+    "pin_flat_prior_zeros":          "PIN_FLAT_PRIOR_ZEROS",
+    "pin_exclude_sectors":           "PIN_EXCLUDE_SECTORS",
+}
+# The knobs a Stage 3 section declares: the engine's and the one ``run_const`` reads.
+REQUIRED_CONST_KNOBS = (*_ENGINE_KNOBS.values(), "DIAG_PLOT")
+
+
 @dataclass(frozen=True)
 class ConstSection(Section):
     """The Stage 3 section (``python -m pysuto const``).
@@ -229,30 +246,14 @@ class ConstSection(Section):
     RECORDS: ClassVar[Mapping[str, str]] = {"P_PROP": "p"}
 
     def __post_init__(self):
-        self.engine_knobs()
-        if not hasattr(self, "DIAG_PLOT"):
-            raise ValueError(f"{type(self).__name__} declares no knob DIAG_PLOT")
-
-    def engine_knobs(self) -> EngineKnobs:
-        """The engine's knobs from this section's fields. ``ValueError`` names the
-        knobs the section lacks."""
-        missing = [k for k in _ENGINE_KNOBS.values() if not hasattr(self, k)]
+        missing = [k for k in REQUIRED_CONST_KNOBS if not hasattr(self, k)]
         if missing:
             raise ValueError(f"{type(self).__name__} declares no knob "
                              f"{', '.join(missing)}; a Stage 3 section declares them all")
+
+    def engine_knobs(self) -> EngineKnobs:
+        """The engine's knobs from this section's fields."""
         return EngineKnobs(**{f: getattr(self, k) for f, k in _ENGINE_KNOBS.items()})
-
-
-# EngineKnobs field -> the section's knob.
-_ENGINE_KNOBS = {
-    "p": "P_PROP", "sigma_a_cv_min": "SIGMA_A_CV_MIN",
-    "sigma_a_abs_floor": "SIGMA_A_ABS_FLOOR", "sigma_c_cv_min": "SIGMA_C_CV_MIN",
-    "sigma_c_abs_floor": "SIGMA_C_ABS_FLOOR", "prior_box_k": "PRIOR_BOX_K",
-    "nodata_anchor_cv": "NODATA_ANCHOR_CV",
-    "nodata_anchor_exclude_sectors": "NODATA_ANCHOR_EXCLUDE",
-    "pin_flat_prior_zeros": "PIN_FLAT_PRIOR_ZEROS",
-    "pin_exclude_sectors": "PIN_EXCLUDE_SECTORS",
-}
 
 
 @dataclass(frozen=True)
