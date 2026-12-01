@@ -183,9 +183,8 @@ class PeriodQP:
     conditioning:
         The σ floors; conditions σ_a here and σ_c of the soft rows on first use.
     prior:
-        ``conditioning.prior_of(run)``, when the caller has
-        conditioned it once for every period (the ceiling is a global maximum). ``None``
-        conditions it here.
+        ``conditioning.prior_of(run)``, when the caller has conditioned it once for
+        every period (the ceiling is a global maximum). ``None`` conditions it here.
     qp_variables:
         ``"flows"`` solves for ``a``; ``"defects"`` for ``d = a − a_prior`` (same P and
         A, ``q = 0``, ``b = c − G·a_prior``).

@@ -198,9 +198,21 @@ class Conditioning:
         )
 
     def prior_of(self, run) -> tuple[np.ndarray, np.ndarray]:
-        """:meth:`prior` of a ``ConstraintRun``'s cold prior ``a_prior_global`` and
-        ``sigma_a``: the one pairing every stage reads, so that Stage 5 and the
-        diagnostics condition the prior Stage 4 solved."""
+        """Condition the cold prior of a run: the one pairing every stage reads.
+
+        Stage 5 and the diagnostics so condition the same prior Stage 4 solved.
+
+        Parameters
+        ----------
+        run :
+            Any object with ``a_prior_global`` and ``sigma_a``, both ``(E,)``
+            float64: a ``ConstraintRun`` or a test stub.
+
+        Returns
+        -------
+        tuple of numpy.ndarray
+            The conditioned ``(a_0, sigma_a)``, see :meth:`prior`.
+        """
         return self.prior(run.a_prior_global, run.sigma_a)
 
     def sigma_c(

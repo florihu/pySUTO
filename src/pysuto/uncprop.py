@@ -21,7 +21,7 @@ of ``Mᵀ`` (:class:`PosteriorSystem`), so it lies in [0, 1]. Forming
 copper, an LU of ``S`` put the contraction outside [0, 1] on 331 edges of 1995
 and 368 of 2016 in ``uncprop_20261014_140949_fcf53674`` (#27).
 
-σ_a is the one :meth:`_conditioning.Conditioning.prior_of` gives
+a₀ and σ_a are the pair :meth:`_conditioning.Conditioning.prior_of` gives
 with the same floor / ceiling rules the solver applied, so the posterior
 is mathematically consistent with the ``a*`` the solver returned.
 σ_c on hard rows is forced to exact zero; soft rows receive a numerical
