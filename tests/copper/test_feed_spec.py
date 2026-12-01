@@ -20,7 +20,8 @@ import pytest
 
 from pysuto.tutorial import toy, toy_world
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
-from copper_feed import BACI_FEED, CRUDE_ORE_FEED, ICSG_FEED, icsg_sector_key
+from copper_feed import BACI_FEED, CRUDE_ORE_FEED, ICSG_FEED
+from copper_inputs import icsg_sector_key
 from pysuto.feedpipe import FeedSpec, run_feed
 
 SCRIPTS = os.path.join(os.path.dirname(__file__), "..", "..", "scripts")

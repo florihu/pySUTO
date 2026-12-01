@@ -34,8 +34,9 @@ The relations are the objects Stage 3 emits (#134): a Flow balance is a
 :func:`~pysuto.relation.ratio_relation.conc_twin_relation`, each solved for its lone
 unknown by :func:`~pysuto.relation.prior.solve_lone_unknown`; a recipe's structure and
 efficiency are its :func:`~pysuto.relation.ratio_relation.recipe_relation`, which raises
-when an ``agg=true`` eff row pools a different input set than the recipe's. σ stays the
-imputer's own rule.
+when an ``agg=true`` eff row pools a different input set than the recipe's. σ is the
+rules of :class:`~pysuto.impute.network_sigma.NetworkSigma`: this module decides which
+fill is due and writes it, the rules price it.
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ import numpy as np
 
 from pysuto.acc import BoundaryRole, boundary_role_values
 from pysuto.logging import get_logger
-from pysuto.lp import P_DEFAULT, lp_combine
+from pysuto.lp import P_DEFAULT
 from pysuto.relation.balance import node_balance_relations
 from pysuto.relation.param_relation import (
     ParamRelationResolver,
@@ -62,7 +63,8 @@ from pysuto.relation.ratio_relation import (
 from pysuto.relation.relation import Relation
 from pysuto.relation.structure import process_recipes
 
-from .base import BaseImputer, _apply_cv_cap, _reg_sensitivity
+from .base import BaseImputer, _apply_cv_cap
+from .network_sigma import NetworkSigma, RecipeLegs
 
 logger = get_logger(__name__)
 
@@ -77,7 +79,6 @@ STRIPPING_ACCEPTS = frozenset({"stripping_ratio"})
 STRICT_MAX_SWEEPS  = 64  # recipe + flow-balance sweeps per strict phase
 RELAXED_MAX_ROUNDS = 8   # strict -> relaxed -> strict rounds per impute() call
 
-_EPS = 1e-12  # guard for divisions by (1−eff) when eff≈1
 _SECONDARY = BoundaryRole.SECONDARY.value  # the residual-output / secondary-input role
 
 
@@ -88,15 +89,7 @@ _SECONDARY = BoundaryRole.SECONDARY.value  # the residual-output / secondary-inp
 @dataclass
 class _RRecipe:
     inputs: tuple[int, ...]            # all use-side inputs (for Mass-twin emission)
-    primary: tuple[int, ...]           # same-region Flow / SB-Nature inputs (block forward if missing)
-    secondary: tuple[int, ...]         # SB-SEM inputs (Scrap): treated as 0 when missing
-    bilateral_import: tuple[int, ...]  # cross-region Flow→Process imports: pooled when known,
-                                       # treated as 0 when missing, non-blocking (ADR 0010)
-    products: tuple[int, ...]          # Flow outputs; co-products close by sum (#130)
-    wastes: tuple[int, ...]
-    eff: float
-    eff_sig: float
-    eff_eps: float
+    legs: RecipeLegs                   # edges by role + eff, as the σ rules read them
     eff_param_id: str | None
     relation: Relation                 # Σ products − eff·Σ inputs = 0 (pooled eff)
 
@@ -142,6 +135,7 @@ class NetworkImputer(BaseImputer):
         self.p = float(p)
         self.q = float(q)
         self.alpha_min = float(alpha_min)
+        self._rules = NetworkSigma(self.p, self.q, self.alpha_min)
         self.cv_cap = float(cv_cap)
         # Signed stock-change legs (edges into these SB sectors) are never written:
         # a stock change is a reported value or a zero-centred seed, never the
@@ -257,7 +251,7 @@ class NetworkImputer(BaseImputer):
                 pooled = pooled_sets[id(eff_row)]
             relation = recipe_relation(
                 rec, float(eff), valuation=self._content, variant=pid or "ratioeq",
-                sigma=float(eff_sig) / abs(eff) if eff else 0.0, hard=pid is None,
+                sigma_param=float(eff_sig), hard=pid is None,
                 pooled=pooled, row_id=pid or "",
             )
             secondary = tuple(i for i in rec.inputs if role_from.get(i) == _SECONDARY)
@@ -267,9 +261,11 @@ class NetworkImputer(BaseImputer):
             primary = tuple(i for i in non_sem if reg_from.get(i) == reg_to.get(i))
             bilateral_import = tuple(i for i in non_sem if reg_from.get(i) != reg_to.get(i))
             self._recipes.append(
-                _RRecipe(rec.inputs, primary, secondary, bilateral_import,
-                         rec.products, rec.wastes,
-                         float(eff), float(eff_sig), float(eff_eps), pid, relation)
+                _RRecipe(rec.inputs,
+                         RecipeLegs(primary, secondary, bilateral_import,
+                                    rec.products, rec.wastes,
+                                    float(eff), float(eff_sig), float(eff_eps)),
+                         pid, relation)
             )
 
         # Flow-node CC balances (relation, its use edges): Σ(supply in) − Σ(uses out) = 0
@@ -363,100 +359,28 @@ class NetworkImputer(BaseImputer):
 
     def _do_recipe(self, rec, f, sigma, ledger, step,
                    relax_primaries: bool = False) -> None:
-        p = self.p
-        PS, W = list(rec.products), list(rec.wastes)
-        P = PS[0] if len(PS) == 1 else None    # the lone product; None for 0 or 2+
-        PR, SE = list(rec.primary), list(rec.secondary)
-        BI = list(rec.bilateral_import)
-        eff, eff_sig, eps = rec.eff, rec.eff_sig, rec.eff_eps
-
-        miss_PR = [i for i in PR if np.isnan(f[i])]
-        miss_P = [i for i in PS if np.isnan(f[i])]
-        # missing SEM secondaries (Scrap) AND missing cross-region imports count as
-        # absent → 0; neither blocks the forward gate (ADR 0010). In the relaxed
-        # phase (post strict-fixpoint only, see impute()), a missing same-region
-        # primary also counts as 0 *provided ≥1 primary is known* (ADR 0010
-        # amendment: parallel technology routes, e.g. CP's CER+CSXEW — a leg
-        # still underivable at convergence means the region doesn't have that
-        # route). A recipe with NO known primary keeps the gate closed
-        # (no fabricated zeros).
-        sec_sum = float(sum(f[i] for i in SE if not np.isnan(f[i])))
-        sec_sig = [sigma[i] for i in SE if not np.isnan(f[i])]
-        imp_sum = float(sum(f[i] for i in BI if not np.isnan(f[i])))
-        imp_sig = [sigma[i] for i in BI if not np.isnan(f[i])]
-        known_PR = [i for i in PR if not np.isnan(f[i])]
-
-        # ---- determine total primary input CC (S) and its σ ----
-        S = None
-        S_src = None
-        sig_S = 0.0
-        if PR and (not miss_PR or (relax_primaries and known_PR)):
-            S = float(sum(f[i] for i in known_PR)) + sec_sum + imp_sum
-            S_src = "inputs"
-            sig_S = lp_combine([sigma[i] for i in known_PR] + sec_sig + imp_sig, p)
-        elif relax_primaries and not known_PR and sec_sum > 0.0:
-            # 100 %-SECONDARY process (ADR 0010 amendment, Round P.1). The rule
-            # above keeps the gate closed with no known primary so that a pure
-            # data gap never fabricates output. But a process that is entirely
-            # scrap-fed has no primary *by construction*, and its input is not
-            # missing — it is measured, on the SEM leg. Applying the same
-            # reasoning the amendment already uses for parallel routes ("a leg
-            # still underivable at convergence means the region does not have
-            # that route"), at convergence no known primary plus a known
-            # secondary means the region has no primary route, not that its
-            # inputs are unknown.
-            # Slovakia is the case that forced this: ICSG reports ~46.6 kt/yr of
-            # scrap into its smelter and the prior carried 0 kt out for 15
-            # region-years, so `usetotout Matte` was pinned at c = 0.011 kt with
-            # σ = 0.001 and strangled the chain — the scrap level (|z| −58.7) and
-            # the BACI anode anchor (|z| −50.7) were both violated to satisfy it.
-            # Relaxed phase only, so anything derivable the ordinary way already
-            # is; `relaxed_close` below then bars filling the absent primary by
-            # subtraction, keeping that route an honest NaN gap.
-            S = sec_sum + imp_sum
-            S_src = "inputs"
-            sig_S = lp_combine(sec_sig + imp_sig, p)
-        elif PS and not miss_P and eff > _EPS:
-            # Σ products = eff·S: with several products the sum and its lp_combine σ
-            # stand in for the lone product's value and σ (single branch exact, #130)
-            f_PS = f[P] if P is not None else float(sum(f[i] for i in PS))
-            sig_PS = sigma[P] if P is not None else lp_combine([sigma[i] for i in PS], p)
-            S = float(f_PS / eff)
-            S_src = "product"
-            sig_S = lp_combine(
-                [_reg_sensitivity(1.0 / eff, self.q, self.alpha_min) * sig_PS,
-                 abs(S) / eff * eff_sig], p,
-            )
-        elif len(W) == 1 and not np.isnan(f[W[0]]) and (1.0 - eff) > _EPS:
-            S = float(f[W[0]] / (1.0 - eff))
-            S_src = "waste"
-            sig_S = lp_combine(
-                [_reg_sensitivity(1.0 / (1.0 - eff), self.q, self.alpha_min) * sigma[W[0]],
-                 abs(S) / (1.0 - eff) * eff_sig], p,
-            )
-        if S is None:
+        """Close one recipe: the σ rules price each fill, this method gates and writes."""
+        rules, legs = self._rules, rec.legs
+        total = rules.source_total(f, sigma, legs, relax=relax_primaries)
+        if total is None:
             return
-
-        eff_term = eff_sig * abs(S) if S_src == "inputs" else 0.0
+        PS, W = list(legs.products), list(legs.wastes)
+        known_PR, miss_PR = total.known_primary, total.missing_primary
+        from_inputs = total.from_inputs
         src_P = PS if PS else [None]    # the products as a fill's sources
 
         # ---- product = eff·S ----
-        relaxed_close = bool(relax_primaries and miss_PR and S_src == "inputs")
+        relaxed_close = bool(relax_primaries and miss_PR and from_inputs)
         tag = dict(relaxed=relaxed_close, assumed_absent=miss_PR if relaxed_close else ())
-        if len(miss_P) == 1:
+        if len(total.missing_products) == 1:
             # one unknown product is the sum's remainder; two or more stay NaN for the
             # later fillers (#130). A lone product keeps the exact expression eff·S.
-            P_miss = miss_P[0]
+            P_miss = total.missing_products[0]
             known_P = [i for i in PS if i != P_miss]
-            f_P = eff * S
-            s_terms = [eff * sig_S, eff_term]
-            if known_P:
-                f_P = f_P - float(sum(f[i] for i in known_P))
-                s_terms += [sigma[i] for i in known_P]
-            s_P = lp_combine(s_terms + [eps * abs(f_P)], p)
+            f_P, s_P = rules.product(f, sigma, legs, total)
             self._w(P_miss, f_P, s_P, ledger, step,
                     "network_forward",
-                    known_PR + known_P if S_src == "inputs" else src_P, [eff],
+                    known_PR + known_P if from_inputs else src_P, [legs.eff],
                     rec.eff_param_id, **tag)
             if relaxed_close:
                 self._relaxed_fills.add(P_miss)
@@ -467,31 +391,25 @@ class NetworkImputer(BaseImputer):
         # A relaxed-close output must not circle back into the primary it
         # assumed absent (that would echo the missing=0 assumption as an
         # explicit 0 — the route stays an honest NaN gap, ADR 0010).
-        if S_src in ("product", "waste") and len(miss_PR) == 1 \
-                and not (any(i in self._relaxed_fills for i in PS) if S_src == "product"
-                         else W[0] in self._relaxed_fills):
-            i = miss_PR[0]
-            f_i = S - float(sum(f[j] for j in known_PR)) - sec_sum - imp_sum
-            s_i = lp_combine(
-                [sig_S] + [sigma[j] for j in known_PR] + sec_sig + imp_sig + [eps * abs(f_i)], p,
-            )
-            self._w(i, f_i, s_i, ledger, step,
-                    "network_backward", PS if S_src == "product" else list(W),
-                    [1.0 / eff if S_src == "product" else 1.0],
+        origin = total.backward_origin(legs)
+        if not from_inputs and len(miss_PR) == 1 \
+                and not any(i in self._relaxed_fills for i in origin):
+            f_i, s_i = rules.primary(f, sigma, legs, total)
+            self._w(miss_PR[0], f_i, s_i, ledger, step,
+                    "network_backward", origin, [total.backward_coefficient(legs.eff)],
                     rec.eff_param_id)
 
         # ---- waste = (1−eff)·S ----
         miss_W = [w for w in W if np.isnan(f[w])]
         if len(miss_W) == 1:
             w = miss_W[0]
-            total = (1.0 - eff) * S
-            f_w = total - float(sum(f[x] for x in W if x != w and not np.isnan(f[x])))
-            method = "network_forward" if S_src == "inputs" else "network_backward"
-            s_w = lp_combine([(1.0 - eff) * sig_S, eff_term, eps * abs(f_w)], p)
-            if rec.eff_param_id is None and self._lower[w] < 0.0:   # eff-less stock-change leg
-                s_w = max(s_w, self.effless_stock_sigma)
+            method = "network_forward" if from_inputs else "network_backward"
+            effless_stock = rec.eff_param_id is None and self._lower[w] < 0.0
+            f_w, s_w = rules.waste(
+                f, sigma, legs, total, w,
+                sigma_floor=self.effless_stock_sigma if effless_stock else None)
             self._w(w, f_w, s_w, ledger, step, method,
-                    known_PR if S_src == "inputs" else src_P, [1.0 - eff],
+                    known_PR if from_inputs else src_P, [1.0 - legs.eff],
                     rec.eff_param_id, **tag)
             if relaxed_close:
                 self._relaxed_fills.add(w)
@@ -500,7 +418,7 @@ class NetworkImputer(BaseImputer):
         self._emit_twins(rec, f, sigma, ledger, step)
 
     def _emit_twins(self, rec, f, sigma, ledger, step) -> None:
-        cc_edges = list(rec.inputs) + list(rec.products) + list(rec.wastes)
+        cc_edges = list(rec.inputs) + list(rec.legs.products) + list(rec.legs.wastes)
         for cc in cc_edges:
             if np.isnan(f[cc]):
                 continue
@@ -519,7 +437,7 @@ class NetworkImputer(BaseImputer):
                                  valuation=self._content)
         fill = solve_lone_unknown(rel, f)
         f_m = fill.value
-        s_m = lp_combine([sigma[cc] / conc, abs(f_m) * conc_sig / conc], self.p)
+        s_m = self._rules.mass_twin(sigma[cc], f_m, conc, conc_sig)
         self._w(m, f_m, s_m, ledger, step,
                 "network_mass_twin", fill.sources, fill.coefficients, None)
 
@@ -552,7 +470,7 @@ class NetworkImputer(BaseImputer):
         if fill.edge_coefficient > 0 and (
                 self._stock_target[out] & np.isnan(f[out])).any():
             return
-        s_e = lp_combine([sigma[x] for x in fill.sources], self.p)
+        s_e = self._rules.balance(sigma, fill.sources)
         # the logged coefficients are the magnitudes: a balance's ±1 are one shared weight
         self._w(e, fill.value, s_e, ledger, step,
                 "network_balance", fill.sources, np.abs(fill.coefficients), None)

@@ -33,7 +33,8 @@ class TestOptSolution:
     def test_each_period_lands_on_its_own_columns_and_rows(self, toy):
         results, run, _ = toy
         sol = OptSolution.from_periods(results, run)
-        assert sol.F.shape == (run.G.shape[1],) and sol.residuals.shape == (run.G.shape[0],)
+        assert sol.F.shape == (run.G.shape[1],)
+        assert sol.residuals.shape == (run.G.shape[0],)
         for r in results.values():
             np.testing.assert_array_equal(sol.F[r.cols_t], r.F_opt)
             np.testing.assert_array_equal(sol.residuals[r.rows_t], r.residuals)

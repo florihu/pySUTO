@@ -37,7 +37,7 @@ The importer's whole chain went short by exactly the missing anode (Belgium 2015
 
 This is the configuration [ADR 0005](0005-pool-scrap-into-eff-constraint-and-stripping-ratio.md)
 already rejected as its option C — *"Same-region-only pooling. Sum only inputs whose source
-region equals the process region. Rejected: diverges from `_do_recipe`'s all-region `S`, so
+region equals the process region. Rejected: diverges from `NetworkSigma.source_total`'s all-region `S`, so
 prior and constraint would pool different sets."* ADR 0005 was scoped to Smelting and CFR
 because those are where Scrap needed pooling; ER has no scrap input, so it was never revisited
 and kept the state that ADR had ruled out.

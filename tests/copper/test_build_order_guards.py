@@ -16,6 +16,7 @@ import pytest
 
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
 import copper_feed
+import copper_inputs
 from feedprep.run_context import BuilderRun
 import build_baci_reexport as R
 from pysuto.input_registry import InputRegistries
@@ -41,7 +42,7 @@ def _registry_with_trade_shares(tmp_path):
     inputs = InputRegistries.initialize(root=root)
     _write(root, "params", "trade_shares", "params.csv", "weight\n1.0\n")
     _write(root, "params", "trade_shares", "parents.json",
-           json.dumps(copper_feed.trade_share_parents(inputs, str(runs))))
+           json.dumps(copper_inputs.trade_share_parents(inputs, str(runs))))
     return root, runs, InputRegistries.initialize(root=root)
 
 

@@ -16,7 +16,7 @@ with ``S(t) = G · diag(σ²_a) · Gᵀ + diag(σ²_c(t)) = L(t) · L(t)ᵀ`` an
 Stage 5 runs on the per-year block path only (a const run without ``G_blocks``
 raises), where ``S(t)`` is never formed: ``σ²_{a,i} · g_iᵀ S⁻¹ g_i`` is the leverage of edge i in the whitened
 system ``M = [G_t · diag(σ_a), diag(σ_c)]`` (``S = M Mᵀ``), read off a dense QR
-of ``Mᵀ`` (:meth:`KalmanUncProp._whitened_qr`), so it lies in [0, 1]. Forming
+of ``Mᵀ`` (:class:`PosteriorSystem`), so it lies in [0, 1]. Forming
 ``S`` squares ``M``'s condition number; with σ_a spanning 1e-8 … 1e6 kt on
 copper, an LU of ``S`` put the contraction outside [0, 1] on 331 edges of 1995
 and 368 of 2016 in ``uncprop_20261014_140949_fcf53674`` (#27).
@@ -70,11 +70,12 @@ Public API
 - :class:`BaseUncProp` — ABC with single :meth:`compute` method (an extension
   sketch: the one concrete adds keyword-only arguments)
 - :class:`KalmanUncProp` — closed-form GLS concrete subclass
+- :mod:`pysuto.posterior` — one year at the active set (``PosteriorSystem``):
+  reduction, QR, κ, aggregates and draws
 - :class:`UncPropResult` / :class:`UncPropTimestep` — return dataclasses
 - :class:`AggregateSpec` / :class:`AggregateMoments` — K linear totals of the
   edges and their posterior covariance (#81)
-- :func:`z_alpha`, :func:`lower_bound_mask`, :func:`lower_bound_values` — the
-  interval half-width factor and the ADR 0039 bound extraction, shared with
+- :func:`z_alpha` — the interval half-width factor, shared with
   :mod:`pysuto.diag.stats.uncprop`
 """
 from __future__ import annotations
@@ -86,15 +87,14 @@ from typing import Mapping, Optional
 
 import numpy as np
 import scipy.sparse as sp
-from scipy.linalg import qr
-from scipy.linalg.lapack import dpstrf
 from scipy.stats import norm
 
 from ._conditioning import (
     DEFAULT_CONDITIONING, condition_prior, condition_sigma_c, recorded_conditioning,
 )
-from .constraints.naming import SENSE_EQ, SENSE_LE
+from .constraints.naming import SENSE_EQ
 from .logging import get_logger
+from .posterior import PeriodRows, PosteriorSystem, lower_bound_mask
 from .registry import ConstraintRunRegistry, OptimRunRegistry, UncPropRunRegistry
 from .registry.optim import warn_if_prefix_block_run
 
@@ -128,25 +128,6 @@ def z_alpha(alpha: float) -> float:
     return float(norm.ppf(1.0 - alpha / 2.0))
 
 
-def lower_bound_mask(row_meta) -> np.ndarray:
-    """Rows that are ADR 0039 lower bounds (read from ``type`` / ``variant``)."""
-    if not {"type", "variant"} <= set(row_meta.columns):
-        return np.zeros(len(row_meta), dtype=bool)
-    is_lower = (row_meta["type"] == "bound") & (row_meta["variant"] == "lower")
-    return is_lower.to_numpy()
-
-
-def lower_bound_values(G_t: sp.csr_matrix, c_t: np.ndarray,
-                       lower_bound: np.ndarray) -> np.ndarray:
-    """Each column's lower-bound row ``l`` (NaN without one). An ADR 0039 row
-    reads ``−a ≤ −l``: one nonzero, coefficient −1, so ``l = −c``."""
-    bound_rows = np.flatnonzero(lower_bound)
-    bound_cols = G_t[bound_rows].tocoo()             # one nonzero per bound row
-    lower = np.full(G_t.shape[1], np.nan)
-    lower[bound_cols.col] = -c_t[bound_rows[bound_cols.row]]   # −a ≤ −l
-    return lower
-
-
 # =============================================================================
 # Return dataclasses
 # =============================================================================
@@ -164,16 +145,6 @@ class UncPropTimestep:
     diagnostics:  dict                  # trace_prior / trace_post / max_resid_hard / psd_min_diag / kappa_max / counts
     cols_t:       Optional[np.ndarray] = None  # global edge cols (the year's partition)
     bound_active: Optional[np.ndarray] = None  # pinned by a binding lower bound
-
-
-@dataclass
-class _PeriodReduction:
-    """One period reduced at the QP's active set
-    (:meth:`KalmanUncProp._reduce_at_active_set`)."""
-    keep:         np.ndarray            # bool (m_t,) — the rows of S_t
-    bound_active: np.ndarray            # bool (n_t,) — lower bound binds: σ_a² → 0
-    lower_bound:  np.ndarray            # (n_t,) — the bound row's l, NaN without one
-    counts:       dict                  # JSON-safe diagnostics
 
 
 @dataclass
@@ -198,16 +169,6 @@ class AggregateMoments:
     cov_prior:        np.ndarray        # Wᵀ·diag(σ_a²)·W, σ_a conditioned
     cov_post:         np.ndarray        # the posterior covariance of Wᵀa*
     sigma_quadrature: np.ndarray        # √((W∘W)ᵀσ_a*²): the edges taken as independent
-
-
-@dataclass
-class _WhitenedQR:
-    """One period's ``Mᵀ = Q R`` (:meth:`KalmanUncProp._whitened_qr`): ``Q``'s rows
-    are ``Mᵀ``'s nonzero rows in ``order``, indices into its ``n_rows`` rows (the
-    live edges, then one per soft row)."""
-    Q:      np.ndarray
-    order:  np.ndarray
-    n_rows: int
 
 
 @dataclass
@@ -255,9 +216,8 @@ class KalmanUncProp(BaseUncProp):
       1. Pull σ_c(t) from the upstream :class:`ConstraintRun` and σ_a conditioned
          as the solver did.
       2. Reduce the year at the QP's active set at ``a*``
-         (:meth:`_reduce_at_active_set`); ``σ²_{a*} = σ²_a · (1 − κ)``, with the
-         contraction ``κ`` read off a QR of the whitened system
-         (:meth:`_whitened_qr`).
+         and read the contraction ``κ`` off a QR of the whitened system, both in
+         one :class:`PosteriorSystem`; ``σ²_{a*} = σ²_a · (1 − κ)``.
       3. ``lower / upper = a*(t) ± z_{1-α/2} · σ_{a*}(t)``, clipped at the
          structural zero.
       4. Diagnostics: ``trace_prior``, ``trace_post``, ``max_resid_hard``,
@@ -412,17 +372,14 @@ class KalmanUncProp(BaseUncProp):
         diagonal by year). Results are year-local over ``cols_t``: a year's
         arrays hold that year's edges only, and the years add without covarying.
 
-        Each period is first reduced to the QP's active set at ``a*(t)``
-        (:meth:`_reduce_at_active_set`, #27), so the whitened system of
-        :meth:`_whitened_qr` holds the kept rows and the live (not bound-pinned)
-        edges only. Aggregates and draws (#81) are read off the same QR."""
+        Each year is one :class:`PosteriorSystem`, which serves its marginals,
+        aggregates and draws; this method validates the partition and loops."""
         _, sigma_a = condition_prior(
             const_run.a0, const_run.sigma_a,
             floor_abs      = self.sigma_a_floor_abs,
             floor_rel      = self.sigma_a_floor_rel,
             ceiling_factor = self.sigma_a_ceiling_factor,
         )
-        sigma_a2 = sigma_a ** 2
 
         rm            = const_run.row_meta
         hard_mask     = rm["is_hard"].to_numpy().astype(bool)
@@ -445,71 +402,52 @@ class KalmanUncProp(BaseUncProp):
 
         per_timestep: dict[str, UncPropTimestep] = {}
         for t_label, opt_t in opt_results.items():
+            # Release the previous year's dense Q before this year's QR is built:
+            # Stage 5's peak memory holds one year's, not two.
+            ps = rows = None
             t_start = time.perf_counter()
 
             cols_t = const_run.edge_cols_by_t[t_label]
             rows_t = np.where(row_time == t_label)[0]
             self._check_partition(t_label, cols_t, rows_t, opt_t)
-            G_t    = const_run.G_blocks[t_label].tocsr()
-            c_t    = np.asarray(const_run.timestep_data[t_label]["c"], dtype=float)[rows_t]
-
-            sigma_a2_t = sigma_a2[cols_t]
-
-            raw_sc  = np.asarray(
+            rows = PeriodRows(
+                G           = const_run.G_blocks[t_label].tocsr(),
+                c           = np.asarray(const_run.timestep_data[t_label]["c"],
+                                         dtype=float)[rows_t],
+                hard        = hard_mask[rows_t],
+                sense       = sense[rows_t],
+                lower_bound = lower_bound[rows_t],
+                left_out    = left_out[rows_t],
+                residuals   = np.asarray(opt_t.residuals, dtype=float),
+            )
+            raw_sc = np.asarray(
                 const_run.timestep_data[t_label]["sigma_c"], dtype=float,
             )[rows_t]
-            hm_t    = hard_mask[rows_t]
-            sc_t    = condition_sigma_c(
-                raw_sc, floor=self.sigma_c_floor, hard_mask=hm_t,
+            ps = PosteriorSystem.at_active_set(
+                rows, sigma_a[cols_t],
+                condition_sigma_c(raw_sc, floor=self.sigma_c_floor, hard_mask=rows.hard),
+                bind_tol     = self.bind_tol,
+                rank_tol     = self.rank_tol,
+                force_pinned = None if force_pinned is None else force_pinned[cols_t],
+                force_free   = None if force_free is None else force_free[cols_t],
             )
 
-            red = self._reduce_at_active_set(
-                G_t, c_t, sigma_a2_t, hm_t, sense[rows_t], lower_bound[rows_t],
-                np.asarray(opt_t.residuals, dtype=float), left_out=left_out[rows_t],
-                force_pinned=None if force_pinned is None else force_pinned[cols_t],
-                force_free=None if force_free is None else force_free[cols_t],
-            )
-            sigma_a2_eff_t = np.where(red.bound_active, 0.0, sigma_a2_t)
-            live = np.flatnonzero(sigma_a2_eff_t > 0.0)
-            G_k  = G_t[red.keep]
-            sigma_live = np.sqrt(sigma_a2_eff_t[live])
-
-            kappa_t = np.zeros(cols_t.size, dtype=np.float64)
-            qr_t = None
-            if G_k.shape[0] and live.size:
-                qr_t = self._whitened_qr(G_k[:, live], sigma_live, sc_t[red.keep])
-                kappa_t[live] = self._leverage(qr_t)[:live.size]
-
-            kappa_max = float(kappa_t.max(initial=0.0))
+            kappa_max = float(ps.kappa.max(initial=0.0))
             if kappa_max > KAPPA_WARN_ABOVE:
                 logger.warning("t=%s: kappa reaches %.9g > 1; sigma_a*^2 is clipped at 0 "
                                "(the #27 failure: an ill-conditioned whitened system)",
                                t_label, kappa_max)
-            var_post_t = sigma_a2_eff_t * (1.0 - kappa_t)
-            np.clip(var_post_t, 0.0, None, out=var_post_t)
-            sigma_a_star_t = np.sqrt(var_post_t)
-
             if aggregates is not None:
-                W_t = W[cols_t]
-                nz  = np.unique(W_t.indices)              # the totals this year touches
-                W_t = W_t[:, nz].toarray()
-                U   = sigma_live[:, None] * W_t[live]
-                P   = self._project(qr_t, U)
-                blk = np.ix_(nz, nz)
-                agg["value"][nz]     += W_t.T @ np.asarray(opt_t.F_opt, dtype=float)
-                agg["cov_prior"][blk] += W_t.T @ (sigma_a2_t[:, None] * W_t)
-                agg["cov_post"][blk]  += U.T @ U - P.T @ P
-                agg["quad2"][nz]      += (W_t ** 2).T @ var_post_t
+                terms = ps.aggregate(W[cols_t], opt_t.F_opt)
+                blk = np.ix_(terms.nz, terms.nz)
+                agg["value"][terms.nz]  += terms.value
+                agg["cov_prior"][blk]   += terms.cov_prior
+                agg["cov_post"][blk]    += terms.cov_post
+                agg["quad2"][terms.nz]  += terms.quad2
             if t_label in draws:
-                n_rows = live.size if qr_t is None else qr_t.n_rows
-                xi = rng.standard_normal((n_rows, int(draws[t_label])))
-                if qr_t is not None:
-                    Q, order = qr_t.Q, qr_t.order
-                    xi[order] -= Q @ (Q.T @ xi[order])      # (I − QQᵀ)ξ
-                d_t = np.zeros((xi.shape[1], cols_t.size))
-                d_t[:, live] = (sigma_live[:, None] * xi[:live.size]).T
-                out_draws[t_label] = d_t
+                out_draws[t_label] = ps.draws(int(draws[t_label]), rng)
 
+            sigma_a_star_t = ps.sigma_a_star
             # Year-local output (REP §8.2): store only this period's cols_t
             # posterior. F_opt is already the year-local slice from the solver.
             # Clip at the bound row's own l only: ConstraintRun.l / u carry the
@@ -517,16 +455,16 @@ class KalmanUncProp(BaseUncProp):
             # the QP. A pinned edge within bind_tol below l keeps lower ≤ a*.
             half_width_t = z * sigma_a_star_t
             lower_t = opt_t.F_opt - half_width_t
-            has_lb  = ~np.isnan(red.lower_bound)
+            has_lb  = ~np.isnan(ps.lower_bound)
             lower_t[has_lb] = np.minimum(
-                np.maximum(lower_t[has_lb], red.lower_bound[has_lb]), opt_t.F_opt[has_lb],
+                np.maximum(lower_t[has_lb], ps.lower_bound[has_lb]), opt_t.F_opt[has_lb],
             )
             upper_t = opt_t.F_opt + half_width_t
 
             # Per-t diagnostics: hard-row residual on the t-block only.
             em_t = equality_mask[rows_t]
             if em_t.any():
-                resid_t = G_t @ opt_t.F_opt - c_t
+                resid_t = rows.G @ opt_t.F_opt - rows.c
                 max_resid_hard = float(np.abs(resid_t[em_t]).max())
             else:
                 max_resid_hard = 0.0
@@ -536,12 +474,12 @@ class KalmanUncProp(BaseUncProp):
             # Traces over this year's own edges (cols_t): adding the other
             # years' untouched σ² would dilute the trace contraction ~n_t-fold.
             diagnostics = {
-                "trace_prior":    float(sigma_a2_t.sum()),
+                "trace_prior":    float(ps.sigma_a2.sum()),
                 "trace_post":     float(np.square(sigma_a_star_t).sum()),
                 "max_resid_hard": max_resid_hard,
                 "psd_min_diag":   float(sigma_a_star_t.min()),
                 "kappa_max":      kappa_max,
-                **red.counts,
+                **ps.counts,
             }
 
             per_timestep[t_label] = UncPropTimestep(
@@ -551,7 +489,7 @@ class KalmanUncProp(BaseUncProp):
                 upper        = upper_t,
                 diagnostics  = diagnostics,
                 cols_t       = cols_t,
-                bound_active = red.bound_active,
+                bound_active = ps.bound_active,
             )
 
             trace_contraction = (1.0 - diagnostics["trace_post"] / diagnostics["trace_prior"]
@@ -566,8 +504,8 @@ class KalmanUncProp(BaseUncProp):
                 float(sigma_a_star_t.max()),
                 trace_contraction,
                 time.perf_counter() - t_start,
-                live.size, G_t.shape[1], G_k.shape[0], G_t.shape[0],
-                red.counts["n_bound_active"], red.counts["n_hard_dependent"],
+                ps.n_live, rows.G.shape[1], ps.counts["n_rows_kept"], rows.G.shape[0],
+                ps.counts["n_bound_active"], ps.counts["n_hard_dependent"],
             )
 
         moments = None
@@ -588,7 +526,7 @@ class KalmanUncProp(BaseUncProp):
         )
 
     # ------------------------------------------------------------------
-    # Active set (#27)
+    # Validation
     # ------------------------------------------------------------------
 
     @staticmethod
@@ -621,153 +559,18 @@ class KalmanUncProp(BaseUncProp):
                 "ConstraintRun's partition — the two runs do not belong together"
             )
 
-    def _reduce_at_active_set(
-        self,
-        G_t:         sp.csr_matrix,
-        c_t:         np.ndarray,
-        sigma_a2_t:  np.ndarray,
-        hard:        np.ndarray,
-        sense:       np.ndarray,
-        lower_bound: np.ndarray,
-        resid:       np.ndarray,
-        left_out:    np.ndarray,
-        force_pinned: Optional[np.ndarray] = None,
-        force_free:   Optional[np.ndarray] = None,
-    ) -> _PeriodReduction:
-        """Reduce one period at the QP's active set at ``a*`` (ADR 0044).
-
-        Kept rows: hard equalities, soft rows and binding bands, minus rows left
-        without a live edge and hard rows linearly dependent on the others. A
-        binding lower bound adds no row: it pins its edge (σ_a² → 0, σ_a* = 0).
-        Rows flagged in ``left_out`` (the scale-total ablation; all ``False``
-        otherwise) are dropped too; ``n_scale_totals_left_out`` counts those that
-        would have been kept. ``force_pinned`` / ``force_free`` (per column, #81)
-        pin or free an edge whatever its bound's slack; ``n_forced_pinned`` /
-        ``n_forced_free`` count the edges they move.
-        """
-        G_t     = G_t.tocsr()
-        nonneg  = hard & (sense == SENSE_LE)
-        binding = nonneg & (resid >= -self.bind_tol)
-
-        lower = lower_bound_values(G_t, c_t, lower_bound)
-        bound_active = np.zeros(G_t.shape[1], dtype=bool)
-        bound_active[G_t[np.flatnonzero(binding & lower_bound)].tocoo().col] = True
-        n_pinned = n_freed = 0
-        if force_pinned is not None:
-            n_pinned = int((force_pinned & ~bound_active).sum())
-            bound_active |= force_pinned
-        if force_free is not None:
-            n_freed = int((force_free & bound_active).sum())
-            bound_active &= ~force_free
-        live = ~bound_active & (sigma_a2_t > 0.0)
-
-        keep = (hard & (sense == SENSE_EQ)) | ~hard | (binding & ~lower_bound)
-        keep &= np.asarray(abs(G_t) @ live.astype(float)).ravel() > 0.0
-        n_left_out = int((keep & left_out).sum())
-        keep &= ~left_out
-        dependent = self._dependent_hard_rows(G_t, live, np.flatnonzero(keep & hard))
-        keep[dependent] = False
-
-        return _PeriodReduction(
-            keep         = keep,
-            bound_active = bound_active,
-            lower_bound  = lower,
-            counts       = {
-                "n_bound_active":          int(bound_active.sum()),
-                "n_bands_binding":         int((binding & ~lower_bound).sum()),
-                "n_hard_dependent":        int(dependent.size),
-                "n_rows_kept":             int(keep.sum()),
-                "n_scale_totals_left_out": n_left_out,
-                "n_forced_pinned":         n_pinned,
-                "n_forced_free":           n_freed,
-            },
-        )
-
-    def _dependent_hard_rows(self, G_t: sp.csr_matrix, live: np.ndarray,
-                             hard_rows: np.ndarray) -> np.ndarray:
-        """Hard rows linearly dependent on the others over the live edges (closed
-        balance loops, a band's two rows at 0 = 0): the rows past the numerical
-        rank of a pivoted Cholesky of the unit-diagonal Gram ``G_h·G_hᵀ``.
-
-        The Gram is unweighted on purpose: weighted by σ_a², rows that differ
-        only on low-σ edges look parallel and an exact pin would be lost. The
-        dense Gram is m_h² floats (≈ 280 MB for copper's ≈ 5,900 hard rows).
-        Dropping the dependent rows keeps ``S_t`` non-singular with every kept
-        hard row at exactly zero σ_c."""
-        if hard_rows.size < 2:
-            return np.zeros(0, dtype=np.int64)
-        G_h  = G_t[hard_rows][:, np.flatnonzero(live)]
-        gram = (G_h @ G_h.T).toarray()
-        scale = 1.0 / np.sqrt(np.diag(gram))
-        _, piv, rank, info = dpstrf(gram * scale[:, None] * scale[None, :],
-                                    lower=1, tol=self.rank_tol)
-        if info < 0:
-            raise ValueError(f"dpstrf: argument {-info} is invalid")
-        return np.sort(hard_rows[piv[rank:] - 1])
-
-    @staticmethod
-    def _whitened_qr(G_k: sp.csr_matrix, sigma_a: np.ndarray,
-                     sigma_c: np.ndarray) -> _WhitenedQR:
-        """The QR of the whitened system ``Mᵀ = Q R``, with
-        ``M = [G_k · diag(σ_a), diag(σ_c)]`` so that ``S = M Mᵀ``.
-
-        ``Mᵀ``'s ``n_rows`` rows are the n columns of ``G_k`` followed by one row
-        per soft constraint row (σ_c > 0; hard rows add none). Householder QR of
-        its nonzero rows sorted by decreasing norm (``order``, indices into those
-        ``n_rows``) keeps the projector ``QQᵀ`` onto ``M``'s row space exact to
-        rounding; an LU of ``S`` does not, because forming ``S`` squares ``M``'s
-        condition number (#27). Rows of edges in no kept row are left out of
-        ``order``: their projector rows are zero.
-        """
-        m, n = G_k.shape
-        soft = np.flatnonzero(sigma_c > 0.0)
-        Mt = sp.vstack([
-            (G_k @ sp.diags(sigma_a)).T,
-            sp.csr_matrix((sigma_c[soft], (np.arange(soft.size), soft)),
-                          shape=(soft.size, m)),
-        ]).tocsr()
-        row_norm = np.sqrt(np.asarray(Mt.multiply(Mt).sum(axis=1)).ravel())
-        order    = np.argsort(-row_norm, kind="stable")
-        order    = order[row_norm[order] > 0.0]
-        if order.size < m:
-            # A full-row-rank M has ≥ m nonzero rows; an economic Q of a wide
-            # Mᵀ is square and would report κ = 1 on every edge.
-            raise ValueError(f"_whitened_qr: Mᵀ has {order.size} nonzero rows for {m} "
-                             f"kept constraint rows — the kept rows are dependent")
-        Q, _ = qr(Mt[order].toarray(order="F"), mode="economic", overwrite_a=True,
-                  check_finite=False)
-        return _WhitenedQR(Q=Q, order=order, n_rows=n + soft.size)
-
-    @staticmethod
-    def _leverage(qr_t: _WhitenedQR) -> np.ndarray:
-        """The projector's diagonal over ``Mᵀ``'s rows; on the first n (the
-        columns of ``G_k``) it is ``κ_i = σ²_{a,i} · g_iᵀ S⁻¹ g_i``, in [0, 1]."""
-        lev = np.zeros(qr_t.n_rows, dtype=np.float64)
-        lev[qr_t.order] = np.einsum("ij,ij->i", qr_t.Q, qr_t.Q)
-        return lev
-
-    @staticmethod
-    def _project(qr_t: Optional[_WhitenedQR], U: np.ndarray) -> np.ndarray:
-        """``Qᵀv`` for each column ``u`` of ``U`` (n × K, over ``G_k``'s columns),
-        padded to ``v = [u; 0]`` over the soft rows: ``‖Qᵀv‖² = (GΣw)ᵀS⁻¹(GΣw)``
-        for ``u = diag(σ_a)·w``. No QR (no kept row) projects to nothing."""
-        if qr_t is None:
-            return np.zeros((0, U.shape[1]))
-        V = np.zeros((qr_t.order.size, U.shape[1]))
-        on_edge = qr_t.order < U.shape[0]
-        V[on_edge] = U[qr_t.order[on_edge]]
-        return qr_t.Q.T @ V
-
     def persist(
         self,
         result:     UncPropResult,
         opt_run_id: str,
         label:      str = "",
         case:       Optional[dict] = None,
+        overrides:  Optional[dict] = None,
     ) -> str:
         """Persist *result* via :class:`UncPropRunRegistry`.
 
-        ``case`` (``CaseSpec.ref()``) is recorded in the sidecar's ``stage_config``.
+        ``case`` (``CaseSpec.ref()``) and ``overrides`` (the ``--set`` knobs) are
+        recorded in the sidecar's ``stage_config``.
 
         Both ``opt_run_id`` and the (re-discovered) ``const_run_id`` are
         stamped into ``parents.upstream`` so downstream readers don't
@@ -800,6 +603,8 @@ class KalmanUncProp(BaseUncProp):
             "exclude_scale_totals":   self.exclude_scale_totals,
             "prior_mode":             self._prior_mode,
         }
+        if overrides is not None:
+            stage_config["overrides"] = dict(overrides)
         if case is not None:
             stage_config["case"] = dict(case)
         run_id = self._uncprop_registry.register(

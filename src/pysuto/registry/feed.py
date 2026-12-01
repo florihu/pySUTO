@@ -179,7 +179,8 @@ class DataFeedRegistry(BaseOutputRegistry):
         ``parents.inputs.feed.id`` equals *input_feed_id*."""
         run_ids = self._input_feed_idx.get(input_feed_id, [])
         if not run_ids:
-            raise KeyError(f"No registered run for input feed_id '{input_feed_id}'")
+            raise KeyError(f"No registered run for input feed_id '{input_feed_id}'. "
+                           f"Known input feed_ids: {self.input_feed_ids()}")
         return self._index[run_ids[-1]]
 
     def input_feed_ids(self) -> List[str]:

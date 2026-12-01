@@ -104,7 +104,7 @@ class TestSetOverride:
 
     def test_a_set_override_reaches_the_spec_field(self):
         knobs = CASE.const.knobs()
-        ov = parse_overrides(["ANCHOR_CV=0.02", "STOCK_BOUNDS_MODE=hard"], knobs, knobs)
+        ov = parse_overrides(["ANCHOR_CV=0.02", "STOCK_BOUNDS_MODE=hard"], knobs)
         got = CASE.with_knobs("const", ov)
         assert got.const.ANCHOR_CV == 0.02 and got.const.STOCK_BOUNDS_MODE == "hard"
         assert CASE.const.ANCHOR_CV == 0.01
@@ -112,7 +112,7 @@ class TestSetOverride:
     def test_a_tuple_override_reaches_the_spec_field(self):
         knobs = CASE.imp.knobs()
         order = ("network", "trade", "conc", "ore_grade")
-        ov = parse_overrides([f"CASCADE_ORDER={order!r}"], knobs, knobs)
+        ov = parse_overrides([f"CASCADE_ORDER={order!r}"], knobs)
         assert CASE.with_knobs("imp", ov).imp.CASCADE_ORDER == order
 
     @pytest.mark.parametrize("pair", ["ANCHOR_CV='x'", "SCRAP_LEVEL_ANCHOR=1",
@@ -120,13 +120,12 @@ class TestSetOverride:
     def test_a_wrongly_typed_override_raises(self, pair):
         knobs = CASE.const.knobs()
         with pytest.raises(TypeError, match="expected"):
-            parse_overrides([pair], knobs, knobs)
+            parse_overrides([pair], knobs)
 
     def test_the_three_allowances_hold(self):
         """An int for a float knob, None for any knob, anything for a None default."""
         knobs = CASE.const.knobs()
-        ov = parse_overrides(["ANCHOR_CV=1", "SCRAP_SHARE_MODE=None", "PRIOR_BOX_K=2.5"],
-                             knobs, knobs)
+        ov = parse_overrides(["ANCHOR_CV=1", "SCRAP_SHARE_MODE=None", "PRIOR_BOX_K=2.5"], knobs)
         got = CASE.with_knobs("const", ov).const
         assert (got.ANCHOR_CV, got.SCRAP_SHARE_MODE, got.PRIOR_BOX_K) == (1, None, 2.5)
 

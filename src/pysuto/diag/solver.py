@@ -57,7 +57,6 @@ from typing import NamedTuple, Optional
 import numpy as np
 import pandas as pd
 
-from pysuto._conditioning import Conditioning
 from pysuto import acc_store
 from pysuto.acc import BoundaryRole, boundary_role_values
 from pysuto.constraints.naming import (
@@ -67,7 +66,7 @@ from pysuto.logging import get_logger
 from pysuto.optrun import OptRun, load_opt_run
 from pysuto.period import free_rows
 from pysuto.registry import (
-    DataFeedRegistry, ImputationRunRegistry, OptimRunRegistry,
+    DataFeedRegistry, ImputationRunRegistry,
 )
 
 from ._plot import _CAT8, _CAT_EXT, _INK, _STATUS, _savefig, _seq_cmap
@@ -184,12 +183,8 @@ class SolverDiag:
     def __init__(self, run: OptRun, label: str = "", acc=None) -> None:
         self.label      = label
         self._run       = run
-        self._conditioning = run.conditioning
-        self._results   = run.solution.periods
-        self._timesteps = list(self._results.keys())      # original keys (str on disk)
+        self._timesteps = list(run.solution.periods)      # original keys (str on disk)
         self._years     = [str(t) for t in self._timesteps]
-        constraint_run  = run.const_run
-        self._const_run = constraint_run
 
         # Accounting structure: injected, or loaded lazily on first use.
         self._acc          = acc
@@ -211,20 +206,20 @@ class SolverDiag:
         # fallback for the worst year when no frames are available. ε is in each soft
         # row's own unit (kt, kt CC, a ratio), so the norm is of ε/σ_c, which is
         # dimensionless and whose square is the rows' share of the objective.
-        self._row_info = self._classify_rows(constraint_run)
+        self._row_info = self._classify_rows(run.const_run)
         self._eps_norms = {t: self._eps_norm(t) for t in self._timesteps}
 
     def _eps_norm(self, t) -> float:
         """``‖ε/σ_c‖₂`` of period ``t``: the slack of each soft equality row over its
         σ_c, conditioned with the floors the solver used."""
-        rm   = self._const_run.row_meta
+        run  = self._run
+        rm   = run.const_run.row_meta
         rows = np.flatnonzero(rm["time"].astype(str).to_numpy() == str(t))
         rm_t = rm.iloc[rows]
         soft = free_rows(rm_t["sense"].to_numpy(), rm_t["is_hard"].to_numpy())
-        sc = np.asarray(self._const_run.timestep_data[t]["sigma_c"], dtype=float)[rows][soft]
-        eps = np.asarray(self._results[t].eps_opt, dtype=float)
-        return float(np.linalg.norm(
-            eps / self._conditioning.sigma_c(sc)))
+        sc = np.asarray(run.const_run.timestep_data[t]["sigma_c"], dtype=float)[rows][soft]
+        eps = np.asarray(run.solution.periods[t].eps_opt, dtype=float)
+        return float(np.linalg.norm(eps / run.conditioning.sigma_c(sc)))
 
     @property
     def run(self) -> OptRun:
@@ -232,15 +227,9 @@ class SolverDiag:
         return self._run
 
     @property
-    def conditioning(self) -> Conditioning:
-        """The σ floors the frames condition with (the opt sidecar's record, or the
-        library defaults for a live run built without them)."""
-        return self._conditioning
-
-    @property
     def constraint_run(self):
         """The ``ConstraintRun`` this diag was built from."""
-        return self._const_run
+        return self._run.const_run
 
     @property
     def acc(self):
@@ -249,11 +238,11 @@ class SolverDiag:
         if not self._acc_resolved:
             self._acc_resolved = True
             try:
-                self._acc = acc_store.load(self._const_run.acc_id)
+                self._acc = acc_store.load(self._run.const_run.acc_id)
             except (AssertionError, KeyError, OSError) as exc:
                 # a diag built from toy objects has no acc on disk: no sector labels
                 _log.warning("acc %r could not be loaded (%s: %s); the figures go "
-                             "without it", self._const_run.acc_id, type(exc).__name__, exc)
+                             "without it", self._run.const_run.acc_id, type(exc).__name__, exc)
                 self._acc = None
         return self._acc
 
@@ -294,7 +283,7 @@ class SolverDiag:
 
         # Populate provenance chain
         instance._opt_run_id = opt_run_id
-        instance._opt_entry  = OptimRunRegistry(output_dir)[opt_run_id].to_index_dict()
+        instance._opt_entry  = run.sidecar
 
         agg_id = const_run.agg_id
         if agg_id:
@@ -440,7 +429,7 @@ class SolverDiag:
         # Coerce to str: timestep keys are stored as strings on disk
         coerced = tuple(str(t) for t in timesteps)
         for t in coerced:
-            if t not in self._results:
+            if t not in self._run.solution.periods:
                 raise KeyError(f"timestep '{t}' not in results")
         return coerced
 
@@ -451,11 +440,11 @@ class SolverDiag:
     def summary(self) -> str:
         """Print and return a one-block text digest of the run."""
         n = len(self._timesteps)
-        statuses = [self._results[t].solver_status for t in self._timesteps]
+        statuses = [self._run.solution.periods[t].solver_status for t in self._timesteps]
         n_solved = sum(s == "solved" for s in statuses)
         n_almost = sum(s == "solved_inaccurate" for s in statuses)
-        total_iter = sum(self._results[t].iterations for t in self._timesteps)
-        total_time = sum(self._results[t].solve_time_s for t in self._timesteps)
+        total_iter = sum(self._run.solution.periods[t].iterations for t in self._timesteps)
+        total_time = sum(self._run.solution.periods[t].solve_time_s for t in self._timesteps)
 
         rinfo = self._row_info
         n_mb   = len(rinfo["mass_balance"])
@@ -582,7 +571,7 @@ class SolverDiag:
         out_path  = os.path.join(odir, "provenance.md")
         now       = _dt.utcnow().isoformat(timespec="seconds") + "Z"
 
-        cr = self._const_run
+        cr = self._run.const_run
 
         # ── Collect node info ──────────────────────────────────────────
         opt_id       = self._opt_run_id or "(not registered)"
@@ -746,13 +735,13 @@ class SolverDiag:
     def _conv_series(self, key: str) -> np.ndarray:
         """Pull ``OptimResult.convergence[key]`` over time."""
         return np.array(
-            [float((self._results[t].convergence or {}).get(key, np.nan))
+            [float((self._run.solution.periods[t].convergence or {}).get(key, np.nan))
              for t in self._timesteps]
         )
 
     def _scalar_series(self, attr: str) -> np.ndarray:
         return np.array(
-            [float(getattr(self._results[t], attr)) for t in self._timesteps]
+            [float(getattr(self._run.solution.periods[t], attr)) for t in self._timesteps]
         )
 
     @staticmethod
@@ -1051,7 +1040,7 @@ class SolverDiag:
 
         for k, (lbl, dg, color) in enumerate(runs):
             x = dg._ts_index()
-            statuses = [str(dg._results[t].solver_status) for t in dg._timesteps]
+            statuses = [str(dg._run.solution.periods[t].solver_status) for t in dg._timesteps]
             cols = [_STATUS_COLOR.get(s, _STATUS["critical"]) for s in statuses]
             axes[0].scatter(x, np.full(len(x), k), c=cols, s=42, marker="s", edgecolors="none")
             axes[1].plot(x, dg._scalar_series("iterations"),
@@ -1060,7 +1049,7 @@ class SolverDiag:
                          color=color, lw=1.6, marker="o", ms=3, label=lbl)
             # Final residuals are backend telemetry (res_primal, res_dual, gap_rel in
             # ``convergence``): drawn only for a run whose backend reported them.
-            if not any(dg._results[t].convergence for t in dg._timesteps):
+            if not any(dg._run.solution.periods[t].convergence for t in dg._timesteps):
                 continue
             axes[3].semilogy(x, np.maximum(dg._conv_series("res_primal"), 1e-16),
                              color=color, lw=1.4, ls="-",  label=f"{lbl}: res_primal")
@@ -1150,7 +1139,7 @@ class SolverDiag:
 
         hist = []
         for t in self._timesteps:
-            h = getattr(self._results[t], "iter_history", None)
+            h = getattr(self._run.solution.periods[t], "iter_history", None)
             if h is not None and len(h) > 0:
                 hist.append((t, h))
         if not hist:

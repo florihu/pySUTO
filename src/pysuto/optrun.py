@@ -92,7 +92,7 @@ def load_opt_run(opt_run_id: str, *, opt_dir: str, const_dir: str) -> OptRun:
     """Load opt run ``opt_run_id`` of ``opt_dir`` with its const parent from
     ``const_dir`` and the floors its sidecar recorded."""
     opt_reg = OptimRunRegistry(opt_dir)
-    if opt_run_id not in opt_reg._index:
+    if opt_run_id not in opt_reg:
         raise KeyError(f"opt_run_id '{opt_run_id}' not in {opt_reg._index_path}. "
                        f"Known: {sorted(opt_reg.run_ids())}")
     sidecar = opt_reg.load_sidecar(opt_run_id)

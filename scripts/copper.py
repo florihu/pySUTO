@@ -11,8 +11,8 @@ the copper application as one :class:`pysuto.case.CaseSpec`, ``CASE``.
   :func:`nodata_anchor_exempt` selects the no-data anchor's exemption and
   :func:`builders` builds the constraint builders ``python -m pysuto const`` registers.
 - The three copper feeds as :class:`pysuto.feedpipe.FeedSpec` (``ICSG_FEED``,
-  ``BACI_FEED``, ``CRUDE_ORE_FEED``, #143) are in ``copper_feed``, which this module
-  imports one-way (``copper_feed`` imports nothing from here).
+  ``BACI_FEED``, ``CRUDE_ORE_FEED``) are in ``copper_feed``, which ``copper_stage1``
+  runs; this module imports ``copper_labels`` one-way, for the acc id.
 
 The knob values, their notes and the construction steps moved here unchanged from the
 two drivers' ``# USER CONFIGURATION`` blocks and ``main()``s (#120), and so did the
@@ -31,7 +31,7 @@ from typing import Optional
 
 import numpy as np
 
-import copper_feed
+import copper_labels
 import copper_stage1
 from pysuto.case import CascadeStep, CaseSpec, ConstSection, FillEntry, ImpSection
 from pysuto.constraints import (
@@ -44,6 +44,7 @@ from pysuto.constraints import (
 from pysuto.impute import (
     FlatPriorImputer,
     NetworkImputer,
+    ScreenContext,
     ShareImputer,
     StockLeg,
     TimeImputer,
@@ -254,10 +255,11 @@ def pre_impute(ctx) -> None:
     plausibility screen — the screen's cv-5 inflation overrides damping on flagged
     legs. Its report is ``ctx.reports["outlier_leg_screen"]``."""
     spec, acc, agg_result, logger = ctx.case.imp, ctx.acc, ctx.agg_result, ctx.logger
-    damp_leg_sigma(acc, agg_result, spec.LEG_SIGMA_GAMMA, spec.LEG_SIGMA_CV_CAP, logger,
+    sc = ScreenContext.build(acc, agg_result)
+    damp_leg_sigma(sc, spec.LEG_SIGMA_GAMMA, spec.LEG_SIGMA_CV_CAP, logger,
                    a_ref_override=spec.LEG_SIGMA_AREF)
     ctx.reports["outlier_leg_screen"] = screen_outlier_trade_legs(
-        acc, agg_result, str(ctx.inputs.params.resolve("conc") / "params.csv"), logger,
+        sc, str(ctx.inputs.params.resolve("conc") / "params.csv"), logger,
         k=spec.OUTLIER_LEG_K, cv=spec.OUTLIER_LEG_CV)
 
 
@@ -269,8 +271,8 @@ def post_impute(ctx) -> None:
     ``ctx.reports["contradicted_node_screen"]``."""
     spec = ctx.case.imp
     ctx.reports["contradicted_node_screen"] = screen_contradicted_nodes(
-        ctx.acc, ctx.agg_result, ctx.logger, sectors=spec.UNCLOSED_SECTORS,
-        cv=spec.UNCLOSED_CV)
+        ScreenContext.build(ctx.acc, ctx.agg_result), ctx.logger,
+        sectors=spec.UNCLOSED_SECTORS, cv=spec.UNCLOSED_CV)
 
 
 def imp_extra_config(ctx) -> dict:
@@ -903,7 +905,7 @@ def stage1(data_dir: str) -> dict:
 
 CASE = CaseSpec(
     id     = "copper",
-    acc_id = copper_feed.ACC_ID,
+    acc_id = copper_labels.ACC_ID,
     imp    = CopperImp(cascade=CASCADE, terminal=terminal, pre_impute=pre_impute,
                        post_impute=post_impute, extra_config=imp_extra_config,
                        diag_year="1995"),

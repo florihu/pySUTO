@@ -35,7 +35,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 
-from copper_feed import ACC_ID, BACI_FEED, CRUDE_ORE_FEED, ICSG_SPEC
+from copper_feed import BACI_FEED, CRUDE_ORE_FEED, ICSG_SPEC
+from copper_labels import ACC_ID
 from pysuto.config import load_config
 from pysuto.feedpipe import FeedSpec, run_feed
 from pysuto.logging import get_logger, start_run_log, utf8_stdio_env

@@ -132,24 +132,22 @@ def test_stages_4_and_5_read_and_write_only_the_given_data_dir(case):
     assert (proc / "uncprop" / unc.run_ids()[0] / "diag").is_dir()
 
 
-def test_a_warm_stage_4_records_the_acc_it_loaded_from_the_data_dir(case, monkeypatch):
+def test_a_warm_stage_4_records_the_acc_it_loaded_from_the_data_dir(case):
     """#53 item 5: the warm prior's acc comes from <data-dir>/proc/acc, is checked
     against the const run's acc ref, and that ref lands in the opt sidecar."""
     from pysuto.registry import OptimRunRegistry
-    monkeypatch.setattr("pysuto.stages.N_WORKERS", 1)                 # warm is a chain
-    opt_id = find_step("opt").run(CASE, case["const_run_id"], "case", None,
+    opt_id = find_step("opt").run(CASE, case["const_run_id"], "case", {"N_WORKERS": 1},
                              data_dir=str(case["data"]), prior_mode="warm")
     sidecar = OptimRunRegistry(str(case["data"] / "proc" / "opt")).load_sidecar(opt_id)
     assert sidecar["parents"]["inputs"] == {"acc": case["entry"]}
     assert sidecar["stage_config"]["prior_mode"] == "warm"
 
 
-def test_a_warm_stage_4_refuses_an_acc_built_from_another_version(case, monkeypatch):
+def test_a_warm_stage_4_refuses_an_acc_built_from_another_version(case):
     from pysuto.acc_store import write_build_record
     write_build_record(case["acc_dir"], {**case["entry"], "version": 1})
-    monkeypatch.setattr("pysuto.stages.N_WORKERS", 1)
     with pytest.raises(ValueError, match=r"toy v1.*toy v2"):
-        find_step("opt").run(CASE, case["const_run_id"], "case", None,
+        find_step("opt").run(CASE, case["const_run_id"], "case", {"N_WORKERS": 1},
                         data_dir=str(case["data"]), prior_mode="warm")
 
 

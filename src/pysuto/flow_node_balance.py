@@ -37,13 +37,15 @@ K_CLOSE = 0.5
 MIN_INFLOW_KT = 1.0
 
 
-def flow_node_balance(acc, agg_result, valuation: str | None = None) -> pd.DataFrame:
+def flow_node_balance(acc, agg_result, valuation: str | None = None,
+                      ei: pd.DataFrame | None = None) -> pd.DataFrame:
     """Per (sector, region, time) Flow-node inflow vs outflow prior sums.
 
     Returns a frame with columns ``sector, region, time, inflow, outflow,
     ratio`` (``ratio = outflow/inflow``), one row per node with inflow > 0.
     Uses ``f_agg`` — the Stage-2 prior — not the posterior. ``valuation=None``
-    means the content valuation (``acc.valuation_roles.content``).
+    means the content valuation (``acc.valuation_roles.content``). ``ei`` is the
+    expanded edge index when the caller holds one (default: expanded here).
 
     Raises
     ------
@@ -53,7 +55,8 @@ def flow_node_balance(acc, agg_result, valuation: str | None = None) -> pd.DataF
     """
     if valuation is None:
         valuation = acc.valuation_roles.content
-    ei = expand_edge_index(acc.edge_index, acc.node_index)
+    if ei is None:
+        ei = expand_edge_index(acc.edge_index, acc.node_index)
     f = np.asarray(agg_result.f_agg, dtype=float)
     ei = ei[ei["valuation"].eq(valuation)].copy()
     n_nan = int(np.isnan(f[ei["edge_id"].to_numpy()]).sum())
@@ -82,6 +85,7 @@ def contradicted_flow_nodes(
     k: float = K_CLOSE,
     min_inflow: float = MIN_INFLOW_KT,
     valuation: str | None = None,
+    ei: pd.DataFrame | None = None,
 ) -> tuple[set, pd.DataFrame]:
     """Flow nodes whose outflow prior cannot honour their inflow prior.
 
@@ -89,9 +93,10 @@ def contradicted_flow_nodes(
     ``(sector, region, time)`` and ``report`` is the failing rows of
     :func:`flow_node_balance`. ``sectors`` restricts which flow sectors are
     judged — the test itself is sector-generic, but acting on a node is a
-    policy decision made per sector (ADR 0019 acts on Matte only).
+    policy decision made per sector (ADR 0019 acts on Matte only). ``ei`` is an
+    optional pre-expanded edge index, passed through to :func:`flow_node_balance`.
     """
-    bal = flow_node_balance(acc, agg_result, valuation=valuation)
+    bal = flow_node_balance(acc, agg_result, valuation=valuation, ei=ei)
     bad = bal[bal["sector"].isin(sectors)
               & (bal["inflow"] > min_inflow)
               & (bal["outflow"] < k * bal["inflow"])].copy()

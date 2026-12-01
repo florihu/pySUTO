@@ -10,16 +10,10 @@ universe of the accounting structure it came from. The block matrices are
 pivot *views* of that table, reindexed onto the node universe so their labels
 are identical across periods (issues #18/#19, ADR 0037).
 
-Blocks (PIOLab / ADR 0007), read off the endpoint entity kinds and, for the
-boundary blocks, the ``SB`` node's boundary role (``acc.boundary_roles``, ADR 0034)::
-
-    S  Process         → Flow                 supply (useful output)
-    U  Flow            → Process              use
-    Y  Flow            → SB·final_demand      final use
-    E  SB·nature       → Process              nature input
-    O  SB·secondary    → Process              secondary input
-    P  Process         → SB·secondary         residual output
-    W  Process         → SB·nature            discard to nature (empty in copper)
+The blocks ``S U Y E O P W`` (PIOLab / ADR 0007) are read off the endpoint
+entity kinds and, for the boundary blocks, the ``SB`` node's boundary role
+(``acc.boundary_roles``, ADR 0034); :mod:`pysuto.blocks` holds that taxonomy
+and the pivot that builds the views.
 
 Every admissible edge lands in exactly one block; an edge outside this table
 is an error, never a silent omission. The node universe carries each SB node's
@@ -58,9 +52,9 @@ import numpy as np
 import pandas as pd
 
 from . import acc_store
-from .acc import (EDGE_UNIVERSE_ROLE_KEYS, AccountingStructure, BoundaryRole,
-                  boundary_role_values)
+from .acc import EDGE_UNIVERSE_ROLE_KEYS, AccountingStructure, boundary_role_values
 from .acc_store import check_built_acc
+from .blocks import BLOCK_AXES, BLOCKS, axis_labels, classify_blocks, pivot
 from .input_registry import InputRegistry
 from .logging import get_logger
 from .registry import ConstraintRunRegistry, OptimRunRegistry
@@ -83,36 +77,6 @@ class OptimResultsLike(Protocol):
     cols_t:   Optional[np.ndarray]
 
 
-_NATURE       = BoundaryRole.NATURE.value
-_SECONDARY    = BoundaryRole.SECONDARY.value
-_FINAL_DEMAND = BoundaryRole.FINAL_DEMAND.value
-
-# block ← (from_entity, from_role, to_entity, to_role); None = any. The roles are
-# the framework's boundary roles (ADR 0034); the labels bound to them are the case's.
-_BLOCK_RULES = (
-    ("S", "Process", None,       "Flow",    None),
-    ("U", "Flow",    None,       "Process", None),
-    ("Y", "Flow",    None,       "SB",      _FINAL_DEMAND),
-    ("E", "SB",      _NATURE,    "Process", None),
-    ("O", "SB",      _SECONDARY, "Process", None),
-    ("P", "Process", None,       "SB",      _SECONDARY),
-    ("W", "Process", None,       "SB",      _NATURE),
-)
-BLOCKS = tuple(rule[0] for rule in _BLOCK_RULES)
-
-# (entity, role, level name) of each block's row and column labels. The level
-# names are the framework's role words (GLOSSARY "Role"); the labels are the
-# case's sectors.
-_ROW_COL = {
-    "S": (("Process", None, "process"),       ("Flow", None, "flow")),
-    "U": (("Flow", None, "flow"),             ("Process", None, "process")),
-    "Y": (("Flow", None, "flow"),             ("SB", _FINAL_DEMAND, "final_demand")),
-    "E": (("SB", _NATURE, "nature"),          ("Process", None, "process")),
-    "O": (("SB", _SECONDARY, "secondary"),    ("Process", None, "process")),
-    "P": (("Process", None, "process"),       ("SB", _SECONDARY, "secondary")),
-    "W": (("Process", None, "process"),       ("SB", _NATURE, "nature")),
-}
-
 _TABLE_COLUMNS = [
     "period", "valuation", "block", "edge_id",
     "from_region", "from_sector", "from_entity",
@@ -122,37 +86,6 @@ _TABLE_COLUMNS = [
 
 # ``role``: an SB node's boundary role value; None on a Process or Flow node.
 _NODE_COLUMNS = ["sector", "entity", "region", "entity_sub", "role"]
-
-
-def boundary_labels(nodes: pd.DataFrame, block: str) -> pd.MultiIndex:
-    """The ``(region, sector)`` labels of the SB nodes a boundary block
-    touches — ``Y`` → final demand, ``E``/``W`` → nature, ``O``/``P`` →
-    secondary — read from the same rules as :func:`classify_blocks`."""
-    side = 1 if block in ("Y", "P", "W") else 0
-    ent, role, name = _ROW_COL[block][side]
-    n = (nodes[(nodes["entity"] == ent) & (nodes["role"] == role)]
-         .sort_values(["region", "sector"]))
-    return pd.MultiIndex.from_arrays(
-        [n["region"].to_numpy(), n["sector"].to_numpy()], names=["region", name]
-    )
-
-
-def classify_blocks(edge_meta: pd.DataFrame, roles: dict) -> pd.Series:
-    """Block label per row of ``edge_meta``; ``None`` for an edge no rule matches.
-    ``roles`` maps an SB sector label to its boundary role (``acc.boundary_roles``)."""
-    fe = edge_meta["from_entity"].to_numpy()
-    te = edge_meta["to_entity"].to_numpy()
-    fr = boundary_role_values(roles, edge_meta["from_sector"])
-    tr = boundary_role_values(roles, edge_meta["to_sector"])
-    block = pd.Series([None] * len(edge_meta), index=edge_meta.index, dtype=object)
-    for label, f_ent, f_role, t_ent, t_role in _BLOCK_RULES:
-        m = (fe == f_ent) & (te == t_ent)
-        if f_role is not None:
-            m &= (fr == f_role)
-        if t_role is not None:
-            m &= (tr == t_role)
-        block[m] = label
-    return block
 
 
 def _unclassified_report(edge_meta: pd.DataFrame, block: pd.Series, roles: dict) -> str:
@@ -478,25 +411,14 @@ class PSUT(TidyView):
         """One block of one (period, valuation) as a labelled matrix, rows and
         columns reindexed on the node universe. ``period=None`` means
         :meth:`latest`; ``valuation=None`` means :attr:`primary`."""
-        if name not in _ROW_COL:
+        if name not in BLOCK_AXES:
             raise KeyError(f"unknown block {name!r}; blocks are {BLOCKS}")
         period, valuation = self.resolve(period, valuation)
-        (r_ent, r_role, r_name), (c_ent, c_role, c_name) = _ROW_COL[name]
-        row_idx = self._labels(r_ent, r_role, r_name)
-        col_idx = self._labels(c_ent, c_role, c_name)
+        rows, cols = (axis_labels(self.nodes, ax) for ax in BLOCK_AXES[name])
         tbl = self.table
         sub = tbl[(tbl["block"] == name) & (tbl["period"] == period)
                   & (tbl["valuation"] == valuation)]
-        if sub.empty:
-            return pd.DataFrame(0.0, index=row_idx, columns=col_idx)
-        m = sub.pivot_table(
-            index=["from_region", "from_sector"], columns=["to_region", "to_sector"],
-            values="val", aggfunc="sum", fill_value=0.0,
-        )
-        m = m.reindex(index=row_idx, columns=col_idx, fill_value=0.0)
-        m.index.names   = row_idx.names
-        m.columns.names = col_idx.names
-        return m.astype(float)
+        return pivot(sub, rows, cols)
 
     def S(self, period=None, valuation=None) -> pd.DataFrame:
         """Supply: rows ``(region, process)``, columns ``(region, flow)``."""
@@ -525,15 +447,6 @@ class PSUT(TidyView):
     def W(self, period=None, valuation=None) -> pd.DataFrame:
         """Discard to nature: rows ``(region, process)``, columns ``(region, nature)``."""
         return self.block("W", period, valuation)
-
-    def _labels(self, entity: str, role: Optional[str], name: str) -> pd.MultiIndex:
-        n = self.nodes[self.nodes["entity"] == entity]
-        if role is not None:
-            n = n[n["role"] == role]
-        n = n.sort_values(["region", "sector"])
-        return pd.MultiIndex.from_arrays(
-            [n["region"].to_numpy(), n["sector"].to_numpy()], names=["region", name]
-        )
 
     # ------------------------------------------------------------------
     # Realized concentration — the ratio of two valuations, per edge

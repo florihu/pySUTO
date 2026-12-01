@@ -105,9 +105,8 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from copper_feed import (
-    AGGREGATES_ID, BACI_ID, GROSS_VALUATION, HS_OF, HUB_EXCLUDE, ICSG_ID, NETTED_SECTORS,
-    TRADED_SECTORS, icsg_intake_production)
+from copper_inputs import icsg_intake_production
+from copper_labels import AGGREGATES_ID, BACI_ID, GROSS_VALUATION, ICSG_ID, LABELS
 from feedprep.reexport import (
     MAX_CV_SCALE, OUTLIER_K, check_icsg_baci_version, check_region_map, cv_scale,
     icsg_aggregate_members, label_row, load_root_trade, net_reexports, rebuild_values,
@@ -125,8 +124,8 @@ from feedprep.run_context import BuilderRun
 # matrix a run was built from.
 
 # The sectors, the HS codes of a new row, the hub exclusion and the knobs of the netting
-# are the copper case's (``copper_feed``) and ``feedprep.reexport``'s.
-SECTORS = NETTED_SECTORS
+# are the copper case's (``copper_labels``) and ``feedprep.reexport``'s.
+SECTORS = list(LABELS.netted_sectors)
 
 FEED_ID       = BACI_ID
 
@@ -197,7 +196,7 @@ def main(run: BuilderRun, source_version: int) -> None:
 
     conc_lookup = traded_conc_lookup(
         run.inputs().params.resolve("conc") / "params.csv", GROSS_VALUATION,
-        TRADED_SECTORS)
+        LABELS)
     _wild = {s_: v for (s_, r_), v in conc_lookup.items() if r_ == "*"}
     _reg = len(conc_lookup) - len(_wild)
     print(f"   conc       : {_wild}" + (f"  (+{_reg} region-resolved)" if _reg else ""))
@@ -217,7 +216,7 @@ def main(run: BuilderRun, source_version: int) -> None:
           f"{len(screened)} sector-region-years")
 
     volumes = reexport_volumes(legs_old, intake, production, reported, aggregate_of,
-                               HUB_EXCLUDE)
+                               LABELS)
     volumes["label"] = [label_row(r) for r in volumes.itertuples(index=False)]
 
     legs_new, events = net_reexports(legs_old, volumes, screened)
@@ -253,7 +252,7 @@ def main(run: BuilderRun, source_version: int) -> None:
           f"share>2 {(scales['cv_scale'] > 2).mean() * 100:.1f} %  "
           f"at the cap {(scales['cv_scale'] >= MAX_CV_SCALE).sum():,}")
 
-    values_new = rebuild_values(raw, legs_old, legs_new, conc_lookup, HS_OF)
+    values_new = rebuild_values(raw, legs_old, legs_new, conc_lookup, LABELS)
     print(f"   values.csv : {len(raw):,} rows → {len(values_new):,}   "
           f"mass {raw['Value'].sum():,.0f} → {values_new['Value'].sum():,.0f} kt")
 

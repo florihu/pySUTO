@@ -1,25 +1,20 @@
 """copper_feed.py
 ===============
-Copper's Stage 1: the three feeds as FeedSpecs (``ICSG_FEED``, ``BACI_FEED``,
-``CRUDE_ORE_FEED``, #143) with their loaders, the labels and registered
-inputs the feed-side algorithms of ``feedprep`` are bound to, the raw-ICSG readers
-(usage, intake, production), the observed-zero stamping of the ICSG feed (#76–#97), and the
-**complete ICSG FeedSpec**, ``ICSG_SPEC`` (#147): ``ICSG_FEED`` plus the BACI-trade-share
-weights (ADR 0002 option D; #53's refusal of stale weights) and the observed-zero hook.
+Copper's Stage 1 feed specs: the three feeds as FeedSpecs (``ICSG_FEED``, ``BACI_FEED``,
+``CRUDE_ORE_FEED``) with their loaders, and the **complete ICSG FeedSpec**,
+``ICSG_SPEC``: ``ICSG_FEED`` plus the BACI-trade-share weights (ADR 0002 option D; a
+refusal of stale weights) and the observed-zero hook with its stamping.
 The feed drivers run these specs (``scripts/copper_stage1.py``), whose ``STEPS`` table
 holds the Stage-1 build order and whose ``run_stage1`` is copper's Stage-1 hook.
 
-Every reader takes the ``InputRegistries`` it resolves from, read-only (#93); nothing here
-reads the working directory.
+The labels are ``copper_labels``' and the readers of the registered inputs that the
+trade builders share are ``copper_inputs``'; this module is the feed side only.
 
 Public API
 ----------
-ICSG_SPEC                                         The complete copper ICSG feed
-TRADED_SECTORS, SIGNED_SECTORS_TO, ...            The labels the algorithms are bound to
-ORE_GRADE_LABELS                                  The ore-grade triangle's labels
-icsg_raw_usage, icsg_intake_production, icsg_raw_production, production_recipes
-chain_inconsistent_refining                       Raw-ICSG readers
-trade_share_parents, check_trade_share_parents    #53
+ICSG_SPEC, BACI_FEED, CRUDE_ORE_FEED              The copper feed specs
+ICSG_FEED                                         The loaders' part of ICSG's spec
+load_trade_shares                                 The weights, refused when stale
 observed_zero_sigma, icsg_coverage, reported_elsewhere, raw_production,
 non_producer_mask, production_zero_mask, stamp_observed_zeros   The observed zeros
 """
@@ -32,22 +27,19 @@ import os
 import numpy as np
 import pandas as pd
 
+from copper_inputs import (check_trade_share_parents, icsg_raw_production,
+                           icsg_sector_key)
+from copper_labels import (AGGREGATES_ID, CRUDE_ORE_ID, LABELS, ORE_GRADE_ID, ROW_REGION,
+                           TRADE_SHARES_ID)
 from pysuto.conc import ConcordanceTable
 from pysuto.feedpipe import FeedSpec, check_file
-from feedprep.ore_grade import OreGradeLabels
-from feedprep.trade_shares import (check_parents_record, decoded_edges,
-                                          trade_share_parents as _trade_share_parents)
 from feedprep.reexport import MAX_CV_SCALE, icsg_aggregate_members
-from feedprep.run_context import latest_feed_run
+from feedprep.trade_shares import decoded_edges
 from pysuto.input_registry import InputRegistries
 from pysuto.logging import get_logger
 from pysuto.relation.param_relation import expand_edge_index
-from pysuto.relation.params import read_params
 
 _log = get_logger(__name__)
-
-# The acc id the copper feeds are built on (the case's, scripts/copper.py).
-ACC_ID = "copper"
 
 # =============================================================================
 # Stage 1 — the feeds (#143)
@@ -58,27 +50,8 @@ ACC_ID = "copper"
 # spec: ``ICSG_SPEC`` adds the trade-share weights and the
 # observed-zero stamping (#147).
 
-# The case's ROW region, for the ROW pedigree penalty (#119), and the
-# Supply_Use column's vocabulary: each value mapped to the endpoint its rows classify.
-ROW_REGION      = "ROW"
+# The Supply_Use column's vocabulary: each value mapped to the endpoint its rows classify.
 ICSG_AUX_SIDES  = {"Supply": "from", "Use": "to"}
-
-
-def icsg_sector_key(proc: str, typ: str, supply_use: str) -> str:
-    """Composite key for ICSG's ``sector_map``: disambiguates process+material combos."""
-    if supply_use == "Supply":
-        return proc
-    if proc == "Smelting" and typ in ("Scrap", "Srap"):
-        return "Smelting_Scrap"
-    if proc == "Smelting":
-        return "Smelting_Concentrate"
-    if proc == "Refining" and typ == "Scrap":
-        return "Refining_Scrap"
-    if proc == "Refining":
-        # ADR 0021: the refining Use row is total refined production placed on
-        # the anode entering ER, not the matte entering CFR.
-        return "Refining_Anode"
-    return proc
 
 
 def _concordance_maps(sheets: dict, sector_cols: list, var_cols: list) -> dict:
@@ -301,80 +274,6 @@ CRUDE_ORE_FEED = FeedSpec(
     row_region  = ROW_REGION,
 )
 
-
-# =============================================================================
-# Labels of the feed-side algorithms
-# =============================================================================
-
-# Traded supplier sectors whose ICSG producer fan is BACI-weighted. Scrap is NOT traded
-# and must never appear here. All are uniform producer fans (verified):
-# Cathode→FU/USC, Concentrate→Smelting, Anode→ER, Matte→CFR.
-TRADED_SECTORS    = ["Cathode", "Concentrate", "Anode", "Matte"]
-# Destinations of the signed stock-change legs (GLOSSARY "Stock-change leg"; CP→PSC is
-# not fanned). The same membership is kept in three other places, #39.
-SIGNED_SECTORS_TO = ("MESC", "USC")
-# The sector BACI books cathode trade on (sector-pair fan 100/0/0, #36): a stock fan reads
-# its import pattern on that leg.
-CATHODE_CARRIER_SECTOR_TO = "FU"
-# ADR 0024: sectors whose fan's domestic leg is bounded by the consumer region's own ICSG
-# production of the product. ADR 0027 amends it to all three: Cathode and Anode production
-# cannot be read off the ICSG F_root, so `icsg_raw_production` derives all three from the
-# raw ICSG rows.
-BOUND_DOMESTIC_SECTORS = ["Concentrate", "Cathode", "Anode"]
-# ADR 0020's withhold, retained but disabled by ADR 0021 (the ADR-0019 pattern: keep the
-# detector, drop the remedy).
-WITHHOLD_CHAIN_INCONSISTENT = False
-
-# The traded products the ADR 0027 netting handles, and the HS6 code stamped on a *new* raw
-# row (any code mapping to the root sector would do; this is the dominant one per product).
-NETTED_SECTORS = ["Concentrate", "Matte", "Anode", "Cathode"]
-HS_OF          = {"Concentrate": 260300, "Matte": 740110, "Anode": 740200,
-                  "Cathode": 740311}
-# An aggregate region has no warehouse.
-HUB_EXCLUDE = {ROW_REGION}
-# The copper acc's gross-mass valuation: the conc rows' a_valuation (#119).
-GROSS_VALUATION = "Mass"
-
-if "Scrap" in TRADED_SECTORS or "Scrap" in NETTED_SECTORS:
-    raise ValueError("Scrap is not traded: it belongs in neither TRADED_SECTORS nor "
-                     "NETTED_SECTORS")
-
-# Registered inputs.
-BACI_ID           = "baci"
-ICSG_ID           = "icsg"
-TRADE_SHARES_ID   = "trade_shares"     # params id of the BACI-trade-share producer weights
-AGGREGATES_ID     = "icsg_aggregates"  # which root regions an ICSG aggregate row holds (#67)
-CRUDE_ORE_ID      = "crude_ore"
-ORE_GRADE_ID      = "ore_grade"
-# The weights' parents (#53): the inputs their lookups resolve.
-TRADE_SHARES_PARENT_FEEDS  = (BACI_ID, ICSG_ID)
-TRADE_SHARES_PARENT_PARAMS = ("conc", "eff")
-TRADE_SHARES_REBUILD       = "python scripts/build_trade_shares.py"
-
-# The ore-grade triangle (ADR 0015): three conc-family roles, region/time-resolved, each
-# filling the a-side selectors; the b-side is "same" except b_valuation (a = the gross
-# edge, b = its content twin).
-ORE_GRADE_LABELS = OreGradeLabels(
-    roles = (
-        ("cosupply", {"a_sector_from": "CO", "a_entity_from": "SB",
-                      "region_col": "a_region_from"},
-         "Cu in-situ grade of CO (SB) — supply edges (from-node=CO/SB)"),
-        ("oreuse", {"a_sector_to": "Ore", "a_entity_to": "Flow",
-                    "region_col": "a_region_to"},
-         "Cu in-situ grade of Ore (Flow) — use edges (to-node=Ore/Flow)"),
-        ("oresupply", {"a_sector_from": "Ore", "a_entity_from": "Flow",
-                       "region_col": "a_region_from"},
-         "Cu in-situ grade of Ore (Flow) — supply edges (from-node=Ore/Flow)"),
-    ),
-    route_sector   = {"mf": "MF", "sxew": "SXEW"},
-    process_entity = "Process",
-    tail_sector    = "Tailings",
-    tail_entity    = "SB",
-    conc_edge      = ("MF", "Concentrate"),
-    sxew_edge      = ("SXEW", "CSXEW"),
-    ore_edge       = ("CO", "Mining"),
-)
-
 # =============================================================================
 # The observed zeros of the ICSG feed (#76–#97)
 # =============================================================================
@@ -386,9 +285,6 @@ ORE_GRADE_LABELS = OreGradeLabels(
 # content valuation, so the floor is in kt CC.
 OBSERVED_ZERO_CV       = 0.01
 OBSERVED_ZERO_FLOOR_KT = 0.3
-# The stock-change legs: their zero-weight domestic leg is a supply-mix share (ADR 0043)
-# whose zero the net-stock seed prices (ADR 0040), not an observed zero.
-STOCK_SECTORS_TO       = SIGNED_SECTORS_TO
 # The products whose zero-weight domestic leg is an observed zero in a region that makes
 # none of them, by its raw ICSG production (ADR 0024's bound): concentrate (#78) only.
 # Cathode (#96) and anode are not stamped: #96's Cathode legs were measured and rejected
@@ -410,253 +306,6 @@ AGGREGATE_REGIONS      = (ROW_REGION,)
 # not stamped (ADR 0019). The crude-ore feed reports mining wherever its ore mass is > 0;
 # an ore-grade row reports the product its from-sector names, by region-year.
 ORE_GRADE_ACTIVITY     = {"CO": "Concentrate", "SXEW": "CSXEW"}
-
-
-# =============================================================================
-# Registered-input readers
-# =============================================================================
-
-def eff_nominals(inputs: InputRegistries) -> dict:
-    """``{a_sector_to: nominal}`` of the live eff params' efficiency rows (ADR 0005: pooled
-    inputs); the last row of a sector wins."""
-    out = {}
-    for row in read_params(inputs.params.resolve("eff") / "params.csv", ("efficiency",)):
-        out[row.selectors["a_sector_to"]] = float(row.value_nominal)
-    return out
-
-
-def eff_smelting(inputs: InputRegistries) -> float:
-    """`effsmelting` nominal from the live eff params (ADR 0005: pooled inputs); the first
-    efficiency row into Smelting."""
-    for row in read_params(inputs.params.resolve("eff") / "params.csv", ("efficiency",)):
-        if row.selectors["a_sector_to"] == "Smelting":
-            return float(row.value_nominal)
-    raise ValueError("eff params: no efficiency row into Smelting")
-
-
-def _icsg_raw(inputs: InputRegistries):
-    """The registered ICSG input's raw rows and its concordance dir."""
-    fdir = inputs.feed.resolve(ICSG_ID)
-    return pd.read_csv(fdir / "values.csv"), fdir
-
-
-def icsg_raw_usage(inputs: InputRegistries, sectors) -> pd.DataFrame:
-    """Per-fan-group ICSG Use totals straight from the raw ICSG rows.
-
-    Group key is the fan's ``(root_sector_from, root_sector_to,
-    root_region_to, root_time)``: the input product (sector_map ``icsg_type``),
-    the consumer process/boundary (``root_sector``), the mapped consumer region
-    and the year. The builder's only source of usage (#66): a distributed fan's
-    ``F_root`` total reproduces it to 3.5e-16 relative (all 3,113 groups of
-    ``feed_icsg_20261012_130637_fa562177``, 599 of them signed stock groups),
-    but that feed run is built from these weights, so reading it after an ICSG
-    change hands back the previous data. Signed stock rows (MESC, USC) keep
-    their sign here; the caller fans them by magnitude.
-    """
-    raw, fdir = _icsg_raw(inputs)
-    smap_df = pd.read_excel(fdir / "conc.xlsx", sheet_name="sector_map")
-    rmap_df = pd.read_excel(fdir / "conc.xlsx", sheet_name="region_map")
-    regmap = dict(zip(rmap_df["src_region"], rmap_df["root_region"]))
-    smap = {r["src_sector"]: (r["icsg_type"], r["root_sector"])
-            for _, r in smap_df[smap_df["supply_use"] == "Use"].iterrows()}
-
-    u = raw[raw["Supply_Use"] == "Use"].copy()
-    key = [icsg_sector_key(p, t, su) for p, t, su
-           in zip(u["Process"], u["Type"], u["Supply_Use"])]
-    u["root_sector_from"] = [smap.get(k, (None, None))[0] for k in key]
-    u["root_sector_to"]   = [smap.get(k, (None, None))[1] for k in key]
-    u["root_region_to"]   = u["Region"].map(regmap)
-    u["root_time"]        = u["Year"].astype(str)
-    u = u[u["root_sector_from"].isin(sectors) & u["root_region_to"].notna()]
-    return (u.groupby(["root_sector_from", "root_sector_to",
-                       "root_region_to", "root_time"])["Value"]
-             .sum().rename("usage_raw").reset_index())
-
-
-def chain_inconsistent_refining(inputs: InputRegistries,
-                                k: float = 0.5) -> set[tuple[str, str]]:
-    """Region-years whose ICSG refining feed contradicts their own smelting.
-
-    A region-year's smelted matte must be refined at home or exported; ICSG
-    reports both sides, and where
-
-        refining_feed < k · eff_smelting · (smelting concentrate + scrap)
-
-    the two series cannot both be right. Restoring the refining side as a
-    covered prior there makes the Matte node's *hard* mass balance
-    unsatisfiable at the priors, and the solver resolves it by collapsing the
-    smelting chain (Russia 1995: 545.0 kt CC in vs 50.8 out; Iran 1996:
-    116.0 vs 3.8). ADR 0020 therefore withholds the ADR-0018 fallback for
-    those groups, leaving the fan undistributed as it was before.
-
-    Read straight from the raw ICSG rows — no model state, so it can gate the
-    feed build that produces that state. Returns ``{(root_region, year)}``.
-
-    **Disabled by ADR 0021** (``WITHHOLD_CHAIN_INCONSISTENT``). Since refined
-    production anchors ``Anode→ER`` rather than ``Matte→CFR``, a refining total
-    below the region's smelting no longer makes any node unsatisfiable — it is
-    the signature of an anode/blister exporter, and the matte's outlet is the
-    observed anode export leg. Kept as a diagnostic, and so the remedy can be
-    revived from one constant if the measurement calls for it.
-    """
-    raw, fdir = _icsg_raw(inputs)
-    rmap = pd.read_excel(fdir / "conc.xlsx", sheet_name="region_map")
-    raw["reg"] = raw["Region"].map(dict(zip(rmap["src_region"],
-                                            rmap["root_region"])))
-    raw["yr"] = raw["Year"].astype(str)
-    raw = raw[raw["reg"].notna()]
-    smelt = raw[raw["Process"] == "Smelting"].groupby(["reg", "yr"])["Value"].sum()
-    refine = (raw[(raw["Process"] == "Refining") & (raw["Type"] == "Anode")]
-              .groupby(["reg", "yr"])["Value"].sum())
-    d = pd.concat([(smelt * eff_smelting(inputs)).rename("matte_in"),
-                   refine.rename("matte_out")], axis=1).fillna(0.0)
-    d = d[d["matte_in"] > 1.0]
-    return set(d.index[d["matte_out"] < k * d["matte_in"]])
-
-
-def production_recipes(mining, conc_in, scrap_sm, anode_in, scrap_cfr, sxew,
-                       cathode_use, eff) -> tuple:
-    """``(prod, use)`` per sector from the ICSG input series, all keyed (region, year).
-
-        Concentrate  U = Smelting/Concentrate use       P = Mining/Concentrate supply
-        Anode        U = Refining/Anode use (ADR 0021)  P = (matte + scrap into CFR) · eff_CFR
-        Cathode      U = Semi + USC + MESC use          P = Refining/Anode use · eff_ER
-                                                          + SXEW/Cathode supply
-        Matte        U = max(P_matte, anode use ÷ eff_CFR − scrap into CFR)
-                     — no ICSG series; a converter consumes at least its own
-                     smelter's matte, and its anode output nets off the scrap it
-                     also pools.       P = smelter intake · eff_Smelting
-        CSXEW        no intake         P = SXEW/Cathode supply (the ICSG feed's
-                                           non-producer test, #97)
-
-    CFR pools matte **and** scrap (ADR 0005), so anode production must count both:
-    Belgium 2015 smelts 146 kt of scrap but feeds its converter a further 155 kt
-    of scrap directly, and a matte-only reading puts its anode output at 139 kt
-    against the 380 kt its own refinery consumes — a secondary refiner made to
-    look like a pure importer.
-
-    Cathode production carries NO second scrap term: ``anode_in`` is the total
-    refined output ÷ eff_ER (ADR 0021), so the secondary refined copper is
-    already inside it. The former ``+ Refining/Scrap · eff_CFR · eff_ER`` was
-    right only while the Anode row was primary-only, and counted secondary
-    refined twice — 17 % of world cathode production in 2024 (ADR 0030).
-    """
-    smelt_in = conc_in.add(scrap_sm, fill_value=0.0)
-    matte_p  = smelt_in * eff["Smelting"]
-    prod = {
-        "Concentrate": mining,
-        "Matte":       matte_p,
-        "Anode":       matte_p.add(scrap_cfr, fill_value=0.0) * eff["CFR"],
-        "Cathode":     (anode_in * eff["ER"]).add(sxew, fill_value=0.0),
-        "CSXEW":       sxew,
-    }
-    use = {
-        "Concentrate": conc_in,
-        "Anode":       anode_in,
-        "Cathode":     cathode_use,
-        "Matte":       pd.concat(
-            [matte_p,
-             (anode_in / eff["CFR"]).subtract(scrap_cfr, fill_value=0.0).clip(lower=0.0)],
-            axis=1).max(axis=1),
-    }
-    return prod, use
-
-
-def icsg_intake_production(inputs: InputRegistries, sectors=NETTED_SECTORS) -> tuple:
-    """ICSG intake ``U``, production ``P`` and the reported ``(sector, region)`` set.
-
-    Read straight from the raw ICSG rows — no model state — so this can gate a
-    feed build that produces that state, and so the trade-share builder can reuse
-    the same definitions (ADR 0024's bound needs exactly this ``P``). The
-    arithmetic lives in ``production_recipes``.
-    """
-    raw, fdir = _icsg_raw(inputs)
-    rmap = pd.read_excel(fdir / "conc.xlsx", sheet_name="region_map")
-    raw["reg"] = raw["Region"].map(dict(zip(rmap["src_region"], rmap["root_region"])))
-    raw = raw[raw["reg"].notna()].copy()
-    raw["yr"] = raw["Year"].astype(str)
-    eff = eff_nominals(inputs)
-
-    def ser(process, typ, supply_use):
-        x = raw[(raw["Process"] == process) & (raw["Type"] == typ)
-                & (raw["Supply_Use"] == supply_use)]
-        return x.groupby(["reg", "yr"])["Value"].sum()
-
-    prod, use = production_recipes(
-        mining=ser("Mining", "Concentrate", "Supply"),
-        conc_in=ser("Smelting", "Concentrate", "Use"),
-        scrap_sm=ser("Smelting", "Scrap", "Use"),
-        anode_in=ser("Refining", "Anode", "Use"),
-        scrap_cfr=ser("Refining", "Scrap", "Use"),     # ADR 0021: scrap enters CFR
-        sxew=ser("SXEW", "Cathode", "Supply"),
-        cathode_use=ser("Semi", "Cathode", "Use")
-                    .add(ser("USC", "Cathode", "Use"), fill_value=0.0)
-                    .add(ser("MESC", "Cathode", "Use"), fill_value=0.0),
-        eff=eff)
-
-    intake, production, reported = {}, {}, set()
-    for s in sectors:
-        for (reg, yr), v in use.get(s, pd.Series(dtype=float)).items():
-            intake[(s, reg, yr)] = float(v)
-            reported.add((s, reg))
-        for (reg, yr), v in prod[s].items():
-            production[(s, reg, yr)] = float(v)
-            reported.add((s, reg))
-    return intake, production, reported
-
-
-def icsg_raw_production(inputs: InputRegistries, sectors,
-                        edges: pd.DataFrame) -> pd.DataFrame:
-    """Per (product, consumer region, year) that region's own ICSG production, CC.
-
-    The ICSG ``F_root`` carries a producing-process → product edge only where ICSG
-    anchors one: there is no ICSG-anchored ``CP→Cathode`` edge, so cathode production
-    is invisible to it (the ICSG feed's non-producer test reads this frame too, #96).
-    This reads the raw ICSG rows instead, through the definitions ADR 0027 states
-    (cathode = refined + SX-EW; anode = smelter intake · eff_Smelting · eff_CFR),
-    and is the *same* helper the re-export netting uses for its ``P`` — one function,
-    so the two can never drift apart.
-
-    **A region ICSG does not report is a region that produces none, and the row
-    must say so explicitly.** ADR 0024's guard reads a *missing* row as "unknown"
-    and declines to bound; a raw-ICSG lookup returns nothing at all for Germany
-    or Korea, which mine no concentrate — so emitting only the rows ICSG carries
-    silently un-bounds exactly the phantom-mine regions the bound exists for
-    (measured: Concentrate/Germany 0 → 38,731 z², Korea's phantom mine 149 →
-    2,173 kt). The frame therefore spans every group the fan covers, defaulting
-    to 0.0, which is what the `F_root` reading did implicitly.
-    """
-    _, production, _ = icsg_intake_production(inputs, sectors)
-    grid = (edges.loc[edges["root_sector_from"].isin(sectors),
-                      ["root_sector_from", "root_region_to", "root_time"]]
-            .drop_duplicates().copy())
-    grid["root_time"] = grid["root_time"].astype(str)
-    grid["production_cc"] = [
-        max(0.0, float(production.get((s, r, t), 0.0)))
-        for s, r, t in zip(grid["root_sector_from"], grid["root_region_to"],
-                           grid["root_time"])]
-    cols = ["root_sector_from", "root_region_to", "root_time", "production_cc"]
-    return grid[cols].reset_index(drop=True)
-
-
-# =============================================================================
-# The trade-share weights' parents (#53)
-# =============================================================================
-
-def trade_share_parents(inputs: InputRegistries, registry_dir: str) -> dict:
-    """The parents the trade-share weights are built from, as they stand now: the newest
-    BACI feed run under ``registry_dir`` and the input versions in force."""
-    run = latest_feed_run(registry_dir, BACI_ID)
-    return _trade_share_parents(os.path.basename(run), inputs,
-                                TRADE_SHARES_PARENT_FEEDS, TRADE_SHARES_PARENT_PARAMS)
-
-
-def check_trade_share_parents(version_dir, inputs: InputRegistries,
-                              registry_dir: str) -> None:
-    """Raise unless the weights at *version_dir* were built from the BACI feed run and
-    input versions now in force (#53)."""
-    check_parents_record(version_dir, lambda: trade_share_parents(inputs, registry_dir),
-                         TRADE_SHARES_REBUILD)
 
 
 # =============================================================================
@@ -812,7 +461,9 @@ def stamp_observed_zeros(ct: ConcordanceTable, F_src: np.ndarray, result,
     ``result.observed_zero`` and overwrites ``result.sigma_root`` there, after
     propagation, so no per-edge CV multiplier reaches them. Returns their count.
     """
-    legs = ct.zero_weight_domestic_legs(STOCK_SECTORS_TO)
+    # The stock-change legs are not observed zeros: their zero-weight domestic leg is a
+    # supply-mix share (ADR 0043) that the net-stock seed prices (ADR 0040).
+    legs = ct.zero_weight_domestic_legs(LABELS.signed_sectors_to)
     legs = legs[non_producer[legs["edge_id"].to_numpy()]]
     sigma0 = observed_zero_sigma(legs, F_src, result.sigma_root)
     sigma0[production_zero & ~(result.sigma_root > 0)] = OBSERVED_ZERO_FLOOR_KT
@@ -894,7 +545,7 @@ ICSG_SPEC = dataclasses.replace(
     post_propagate=_stamp_feed_observed_zeros,
     knobs={"OBSERVED_ZERO_CV":       OBSERVED_ZERO_CV,
            "OBSERVED_ZERO_FLOOR_KT": OBSERVED_ZERO_FLOOR_KT,
-           "STOCK_SECTORS_TO":       STOCK_SECTORS_TO,
+           "STOCK_SECTORS_TO":       LABELS.signed_sectors_to,
            "OBSERVED_ZERO_SECTORS":  OBSERVED_ZERO_SECTORS,
            "PRODUCTION_EDGES":       PRODUCTION_EDGES,
            "AGGREGATE_REGIONS":      AGGREGATE_REGIONS,

@@ -824,11 +824,11 @@ def _bi_run(imp, acc, seeds):
 def test_bilateral_import_classification(bi_imputer):
     imp, acc = bi_imputer
     prod = acc.eid("Sm", "A", "Matte", "A", "CC")
-    rec = next(r for r in imp._recipes if r.products == (prod,))
+    rec = next(r for r in imp._recipes if r.legs.products == (prod,))
     dom = acc.eid("Conc", "A", "Sm", "A", "CC")
     imp_leg = acc.eid("Conc", "B", "Sm", "A", "CC")
-    assert dom in rec.primary and dom not in rec.bilateral_import
-    assert imp_leg in rec.bilateral_import and imp_leg not in rec.primary
+    assert dom in rec.legs.primary and dom not in rec.legs.imports
+    assert imp_leg in rec.legs.imports and imp_leg not in rec.legs.primary
 
 
 def test_gate_opens_with_missing_import(bi_imputer):
