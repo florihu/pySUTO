@@ -2,18 +2,17 @@
 engine.py
 =========
 ``ConstraintEngine`` — orchestrator that runs a registered list of
-:class:`BaseConstraintBuilder` instances, assembles the static G matrix
-once, and produces per-timestep (c, σ_c) overlays. Each job it orchestrates has its
+:class:`BaseConstraintBuilder` instances, stacks their blocks into one G matrix
+once, and reads each year's (c, σ_c) from it. Each job it orchestrates has its
 own module and its own tests:
 
 * :mod:`pysuto._sigma_lift`        — the Lp lift of σ_a and σ_c.
+* :mod:`pysuto.constraints.activation` — the rows of one year: which are active, their c, σ_c.
 * :mod:`pysuto.constraints.anchors` — the no-data σ_a anchor and the pin's edges.
 * :mod:`pysuto.constraints.bounds`  — the prior box and the pin of the flow bounds.
 * :mod:`pysuto.constraints.partition` — the per-year blocks of G.
 * :mod:`pysuto.constraints.validate` — the raising validator and the logging report.
 
-Includes the engine-local helper :func:`_concat_blocks` — vstack a list of
-:class:`ConstraintBlock` into one.
 """
 
 from __future__ import annotations
@@ -23,8 +22,6 @@ from datetime import datetime, timezone
 from typing import Optional
 
 import numpy as np
-import pandas as pd
-import scipy.sparse as sp
 
 from pysuto._sigma_lift import SigmaLift
 from pysuto.logging import get_logger
@@ -32,7 +29,8 @@ from pysuto.lp import P_DEFAULT
 from pysuto.registry import ConstraintRunRegistry, make_run_id
 
 from .anchors import NodataAnchor, pin_mask, require_flat_prior
-from .base import BaseConstraintBuilder, ConstraintBlock, _empty_block
+from .activation import rows_at
+from .base import BaseConstraintBuilder, concat_blocks
 from .bounds import apply_prior_box, pin_to_zero
 from .naming import soft_row_mask
 from .partition import partition_G_by_time
@@ -40,18 +38,6 @@ from .run  import ConstraintRun
 from .validate import report, validate, validate_ratio_bounds
 
 _log = get_logger(__name__)
-
-
-def _concat_blocks(blocks: list[ConstraintBlock], n_edges: int) -> ConstraintBlock:
-    non_empty = [b for b in blocks if b.G_rows.shape[0] > 0]
-    if not non_empty:
-        return _empty_block(n_edges)
-    return ConstraintBlock(
-        G_rows   = sp.vstack([b.G_rows for b in non_empty], format="csr"),
-        c        = np.concatenate([b.c for b in non_empty]),
-        sigma_c  = np.concatenate([b.sigma_c for b in non_empty]),
-        row_meta = pd.concat([b.row_meta for b in non_empty], ignore_index=True),
-    )
 
 
 class ConstraintEngine:
@@ -73,9 +59,9 @@ class ConstraintEngine:
 
         run = engine.run(agg_result, timesteps=["2010", "2011", ...])
 
-    run.G is built once from all static blocks.
-    run.timestep_data[t] = {"c": ..., "sigma_c": ...} is assembled per timestep
-    by overlaying dynamic blocks onto the static c / sigma_c.
+    run.G is built once from the builders' blocks.
+    run.timestep_data[t] = {"c": ..., "sigma_c": ...} is read per timestep from the
+    stacked block (:func:`pysuto.constraints.activation.rows_at`).
     """
 
     def __init__(
@@ -115,37 +101,6 @@ class ConstraintEngine:
 
     def register(self, builder: BaseConstraintBuilder) -> None:
         self._builders.append(builder)
-
-    def _overlay_timesteps(self, static_blocks, c_static, sc_static, f_agg, sigma_agg,
-                           timesteps) -> dict:
-        """``{t: {"c", "sigma_c"}}``: the static c / σ_c with each builder's dynamic block
-        laid over its own static rows (matched by position)."""
-        acc = self.acc_struct
-        timestep_data: dict[str, dict] = {}
-        for t in timesteps:
-            t_label = str(t)
-            c_t       = c_static.copy()
-            sigma_c_t = sc_static.copy()
-
-            # Track which static rows each dynamic block covers
-            row_offset = 0
-            for b, sb in zip(self._builders, static_blocks):
-                dyn = b.build_dynamic(acc, f_agg, sigma_agg, t_label)
-                bM  = sb.G_rows.shape[0]
-                # an empty dynamic block means "nothing varies": the static c / σ_c stay
-                if dyn.G_rows.shape[0] > 0 and dyn.G_rows.shape[0] != bM:
-                    raise ValueError(
-                        f"{type(b).__name__}.build_dynamic returned "
-                        f"{dyn.G_rows.shape[0]} rows at t={t_label}, its static block "
-                        f"has {bM}: the dynamic overlay is matched to the static rows "
-                        f"by position")
-                if dyn.G_rows.shape[0] == bM and bM > 0:
-                    c_t[row_offset: row_offset + bM]       = dyn.c
-                    sigma_c_t[row_offset: row_offset + bM] = dyn.sigma_c
-                row_offset += bM
-
-            timestep_data[t_label] = {"c": c_t, "sigma_c": sigma_c_t}
-        return timestep_data
 
     def run(
         self,
@@ -213,7 +168,7 @@ class ConstraintEngine:
 
         # ── 0b. σ_a prior Lp regularization ───────────────────────────
         # Lifts unphysically tight σ on edges via the same Lp recipe used
-        # in impute.py. Operates on sigma_agg BEFORE build_dynamic, so the
+        # in impute.py. Operates on sigma_agg BEFORE rows_at reads it, so the
         # regularized σ also flows into p_mean-mode σ_c propagation.
         #
         # This ordering is deliberate (see REP 2026-05-13 §7 and the
@@ -234,22 +189,21 @@ class ConstraintEngine:
         # and p_mean-mode σ_c propagation.
         sigma_agg = self._nodata_anchor.apply(f_agg, sigma_agg, acc, flat_prior)
 
-        # ── 1. Build static G (time-invariant) ────────────────────────
-        static_blocks = [b.build_static(acc) for b in self._builders]
-        static_full   = _concat_blocks(static_blocks, n_edges)
-        G_static      = static_full.G_rows
-        c_static      = static_full.c.copy()
-        sc_static     = static_full.sigma_c.copy()
-        row_meta      = static_full.row_meta.copy()
-        M             = G_static.shape[0]
+        # ── 1. Build G (time-invariant) ───────────────────────────────
+        block    = concat_blocks([b.build(acc) for b in self._builders], n_edges)
+        G_static = block.G_rows
+        row_meta = block.row_meta.copy()
+        M        = G_static.shape[0]
 
         validate_ratio_bounds(G_static, row_meta)
 
         _log.info("ConstraintEngine: G shape (%d, %d)", M, n_edges)
 
         # ── 2. Per-timestep c and sigma_c ─────────────────────────────
-        timestep_data = self._overlay_timesteps(
-            static_blocks, c_static, sc_static, f_agg, sigma_agg, timesteps)
+        timestep_data = {}
+        for t in timesteps:
+            c_t, sigma_c_t = rows_at(block, str(t), f_agg, sigma_agg)
+            timestep_data[str(t)] = {"c": c_t, "sigma_c": sigma_c_t}
 
         # ── 2b. σ_c prior Lp regularization (soft rows only) ───────────
         # Lifts unphysically tight σ on soft constraint rows via the same

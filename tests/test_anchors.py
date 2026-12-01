@@ -17,13 +17,13 @@ import pandas as pd
 import pytest
 
 import pysuto.constraints as constraints_pkg
-from pysuto.tutorial import toy
+from pysuto.tutorial import toy, toy_world
 from pysuto.constraints import ConstraintEngine, anchors
 
 
 @pytest.fixture(scope="module")
 def toy_acc(tmp_path_factory):
-    return toy.build_acc(tmp_path_factory.mktemp("anchors_acc"))
+    return toy_world.build_acc(tmp_path_factory.mktemp("anchors_acc"))
 
 
 @pytest.fixture
@@ -87,8 +87,9 @@ def test_scale_total_anchors_pin_each_group_to_its_prior(toy_acc, f_agg):
     assert len(builders) == 2
     em = toy_acc.edge_meta
     for builder, prefix, entity in zip(builders, ("sup", "use"), ("Process", "Flow")):
-        block = builder.build_static(toy_acc)
-        sectors = {s["name"] for s in toy.ACC_SPEC["sectors"] if s["entity"] == entity}
+        block = builder.build(toy_acc)
+        sectors = {s["name"] for s in toy_world.ACC_SPEC["sectors"]
+                   if s["entity"] == entity}
         assert set(block.row_meta["variant"]) == {prefix}
         assert set(block.row_meta["sector"]) <= sectors
         # the target of every row is the prior's group sum; sigma_c = anchor_cv·|c|
@@ -106,7 +107,7 @@ def test_scale_total_anchors_pin_each_group_to_its_prior(toy_acc, f_agg):
 def test_scale_total_anchors_use_the_resolvers_cv(toy_acc, f_agg):
     builders = anchors.scale_total_anchors(toy_acc, f_agg, lambda key, ids: 0.25,
                                            anchor_cv=0.01, p=1.3)
-    block = builders[0].build_static(toy_acc)
+    block = builders[0].build(toy_acc)
     np.testing.assert_allclose(block.sigma_c, 0.25 * np.abs(block.c), rtol=1e-12)
 
 
@@ -121,14 +122,14 @@ def test_scrap_level_anchors_cover_covered_content_edges_of_the_source_only(toy_
         toy_acc, f_agg, cov, None, source_sector="Scrap",
         consumers={"lvlsmelt": "Smelting"}, anchor_cv=0.01, p=1.3)
     assert len(builders) == 1
-    block = builders[0].build_static(toy_acc)
+    block = builders[0].build(toy_acc)
     meta = block.row_meta
     assert set(meta["variant"]) == {"lvlsmelt"}
     assert set(meta["sector"]) == {"Smelting"}                  # the consuming node
-    assert set(meta["valuation"]) == {toy.CONTENT}              # the content role only
+    assert set(meta["valuation"]) == {toy_world.CONTENT}        # the content role only
     em = toy_acc.edge_meta
     scope = (em["from_sector"].eq("Scrap") & em["to_sector"].eq("Smelting")
-             & em["valuation"].eq(toy.CONTENT)).to_numpy() & cov
+             & em["valuation"].eq(toy_world.CONTENT)).to_numpy() & cov
     assert scope.any()
     assert scope[np.unique(block.G_rows.tocsr().indices)].all()
     expected = pd.Series(f_agg[scope]).groupby(
@@ -141,7 +142,7 @@ def test_scrap_level_anchors_keep_each_route_apart(toy_acc, f_agg):
     builders = anchors.scrap_level_anchors(
         toy_acc, f_agg, cov, None, source_sector="Metal",
         consumers={"a": "Use", "b": "Stock"}, anchor_cv=0.01, p=1.3)
-    assert [set(b.build_static(toy_acc).row_meta["sector"]) for b in builders] == \
+    assert [set(b.build(toy_acc).row_meta["sector"]) for b in builders] == \
            [{"Use"}, {"Stock"}]
 
 

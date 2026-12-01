@@ -1020,6 +1020,12 @@ see **Sense**): a **constraint row** is a relation *emitted* into `G`; an imputa
 *solved* for its lone unknown. **Scale totals** and hard bounds are *emit-only* relations — never solved
 for a prior. _Avoid_: "constraint row" for the pre-stage object; "recipe" for a single relation.
 
+**Gated row** — a constraint row that is switched off in every year but its own `row_meta["time"]`
+(`activation.rows_at`): a soft row takes `c = 0` and `σ_c = SIGMA_C_INACTIVE`, a hard `le` band row
+`c = BOUND_C_INACTIVE`. Sum rows, soft ratio rows and ratio bands are gated; mass balances, flow
+bounds and hard ratio equalities are active in every year's solve. `G` never changes with the year.
+_Avoid_: "static / dynamic row", "deactivated row" as a row kind.
+
 **Writer scope** — the set of edges a relation source is *permitted* to write. Scopes may overlap;
 **cascade order** decides precedence among sources whose scope contains an edge; a write outside
 scope is rejected (`PriorLedger`: an error in tests, logged and dropped in production). _Avoid_:

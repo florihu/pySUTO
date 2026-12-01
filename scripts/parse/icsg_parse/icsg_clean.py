@@ -1,6 +1,16 @@
 """icsg_clean.py
 =============
-ICSG flows -> the input each series consumed, for the icsg feed (ADR 0021, 0030, 0032).
+ICSG yearbooks -> the input each series consumed, for the icsg feed (ADR 0021, 0030, 0032).
+
+The one command line of the ICSG parse: it reads the yearbooks (``icsg_yearbooks.py``),
+cleans their combined flows (``clean_icsg_flows``) and writes ``icsg_flows_clean.csv``, the
+file the icsg feed registers, with ``icsg_flows_clean_parents.json`` beside it::
+
+    python scripts/parse/icsg_parse/icsg_clean.py --baci-version N [--to-feed] \\
+        [--data-dir D] [--yearbook-dir DIR]
+
+The yearbooks default to ``<data-dir>/input/raw/ICSG_Yearbooks``; the registered gross
+BACI version ``N`` is the one ``build_baci_reexport.py --source-version`` nets next.
 """
 import argparse
 import os
@@ -17,11 +27,13 @@ from pysuto.input_registry import InputRegistries
 from feedprep.run_context import BuilderRun
 from pysuto.relation.param_relation import conc_for, conc_nominal_lookup
 from pysuto.relation.params import read_params
+from icsg_labels import VINTAGE_LABELS
+from icsg_yearbooks import parse_yearbooks
 
-# What the parse read beyond its own yearbooks — the BACI and conc versions behind
-# the imported-anode subtraction (#63) — in a sidecar's vocabulary.  Beside the
-# feed's values.csv the input registry hashes it, so a parse against another
-# BACI version is another icsg version.
+# What the parse read: the BACI and conc versions behind the imported-anode subtraction
+# in a sidecar's vocabulary, and the yearbook workbooks with their sha256.  Beside
+# the feed's values.csv the input registry hashes it, so a parse against another BACI
+# version or another yearbook is another icsg version.
 CLEAN_PARENTS = 'icsg_flows_clean_parents.json'
 # build_baci_reexport writes this beside every version it nets (ADR 0027)
 NETTING_LEDGER = 'reexport_ledger.csv'
@@ -32,12 +44,6 @@ FLOW_KEY = ['Region', 'Type', 'Process', 'Supply_Use', 'Year']
 EFF_ID = 'eff'
 EFF_PROCESS_OF = {'effsmelting': 'Smelting', 'effcfr': 'CFR', 'effer': 'ER'}
 ROW_BUCKET = ROW_REGION
-# A label one vintage uses for another territory → that territory's own label
-# (#85).  The 2005 yearbook's "Congo" is DR Congo: its mining footnote 3/ says
-# the ore "is exported to Zambia for treatment".  The parse maps it to
-# "Congo Rep.", which every later vintage uses for Brazzaville.
-VINTAGE_LABELS = {('Congo Rep.', 2005): 'Congo, D.R.'}
-
 
 RENAME_TOT = {'Smelting': 'Primary',
           'Refining': 'Primary',
@@ -511,7 +517,7 @@ def clean_dir_of(run):
     return os.path.join(run.proc_root, 'feedprep', 'icsg_clean')
 
 
-def clean_icsg_flows(raw, baci_version, run):
+def clean_icsg_flows(raw, baci_version, run, yearbooks=None):
     """The combined ICSG flows -> ``icsg_flows_clean.csv`` and its side files in
     ``clean_dir_of(run)``.
 
@@ -521,7 +527,8 @@ def clean_icsg_flows(raw, baci_version, run):
     inputs read from ``run``'s input root are recorded in
     ``icsg_flows_clean_parents.json`` (#63):
     the BACI version the anode trade is netted against, and the conc, eff and
-    ``icsg_aggregates`` versions in force.  Returns the clean file's path.
+    ``icsg_aggregates`` versions in force.  ``yearbooks`` (``IcsgParse.yearbooks``), when
+    given, is recorded there under ``yearbooks``.  Returns the clean file's path.
     """
     root, clean_dir = run.input_root, clean_dir_of(run)
     conc_path = os.path.join(root, 'feed', 'icsg', 'current', 'conc.xlsx')
@@ -553,6 +560,8 @@ def clean_icsg_flows(raw, baci_version, run):
     params = InputRegistries.load(root=root).params
     for pid in (EFF_ID, AGGREGATES_ID):
         parents['inputs']['params'][pid] = params.entry(pid)['version']
+    if yearbooks is not None:
+        parents['yearbooks'] = {str(v): rec for v, rec in sorted(yearbooks.items())}
     routes = secondary_routes(df, eff, imports)
     df = apply_input_divisors(df, eff, imports)
 
@@ -613,6 +622,19 @@ def clean_icsg_flows(raw, baci_version, run):
     return out
 
 
+def build_icsg_input(yearbook_dir, baci_version, run):
+    """The ICSG yearbooks in ``yearbook_dir`` -> ``icsg_flows_clean.csv``; returns its path.
+
+    Parses the yearbooks in memory (``parse_yearbooks``) and cleans them against the
+    registered gross BACI version ``baci_version`` (``clean_icsg_flows``). The files read
+    are recorded in ``icsg_flows_clean_parents.json``.
+    """
+    parse = parse_yearbooks(yearbook_dir)
+    print("Read yearbooks: " + ", ".join(f"{v} {rec['file']} ({rec['sha256'][:12]})"
+                                         for v, rec in sorted(parse.yearbooks.items())))
+    return clean_icsg_flows(parse.flows, baci_version, run, yearbooks=parse.yearbooks)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--baci-version", type=int, required=True,
@@ -625,12 +647,15 @@ if __name__ == "__main__":
                          "InputRegistries.initialize())")
     ap.add_argument("--data-dir", default="data",
                     help="data root holding input/ and proc/ (default: %(default)s)")
+    ap.add_argument("--yearbook-dir", default=None,
+                    help="directory of the ICSG yearbook workbooks (default: "
+                         "<data-dir>/input/raw/ICSG_Yearbooks)")
     args = ap.parse_args()
 
     run = BuilderRun(args.data_dir)
-    path = os.path.join(clean_dir_of(run), 'icsg_flows_comb.csv')
+    yearbook_dir = args.yearbook_dir or os.path.join(run.input_root, "raw", "ICSG_Yearbooks")
     with run.lock("icsg_clean"):   # --to-feed registers inputs; registries have no locking
-        clean = clean_icsg_flows(pd.read_csv(path), args.baci_version, run)
+        clean = build_icsg_input(yearbook_dir, args.baci_version, run)
         if args.to_feed:
             feed_values = os.path.join(run.current_dir("feed", "icsg"), "values.csv")
             feed_parents = os.path.join(run.current_dir("feed", "icsg"), "parents.json")

@@ -1,0 +1,362 @@
+"""
+toy_score.py
+============
+The toy case scored against its truth, and the tutorial's exercise hooks (#60):
+:func:`scoreboard` and :func:`soft_residuals` read the runs of a
+:class:`~pysuto.tutorial.toy.ToyRun`; ``check_<chapter>_<n>`` and :func:`solution` take a
+run tree (the notebooks' ``RUNS``). Tutorial-only: a case of your own has no ground truth.
+
+A check computes the answer from the run tree, raises ``AssertionError`` on a wrong one
+and returns a tick line for the notebook to show. ``solution`` returns the source of the
+reference function, for the notebook to print.
+
+Public API
+----------
+:func:`scoreboard` — the estimates of every stage scored against the truth
+(:class:`pysuto.diag.truth.TruthDiag`); :func:`soft_residuals` — the solver's soft terms
+as z-scores; :func:`global_vector` — a year-local attribute scattered onto the edge ids.
+"""
+
+from __future__ import annotations
+
+import inspect
+import os
+from pathlib import Path
+from typing import Optional, Union
+
+import numpy as np
+import pandas as pd
+
+from pysuto._conditioning import condition_prior, condition_sigma_c
+from pysuto import acc_store
+from pysuto.conc import WeightMatrix
+from pysuto.diag.truth import TruthDiag, prior_z
+from pysuto.logging import get_logger
+from pysuto.registry import (
+    ConstraintRunRegistry,
+    DataFeedRegistry,
+    ImputationRunRegistry,
+    OptimRunRegistry,
+    PsutRunRegistry,
+    UncPropRunRegistry,
+)
+
+from pysuto.tutorial.toy import ALPHA, ToyRun, latest_run_id, upstream_run_id
+from pysuto.tutorial.toy_world import (
+    ACC_ID, CONTENT, ENTITY, UNITS, edge_id, is_coproduct, load_acc, planted_edge_id,
+    run_tree, truth, truth_vector, world_totals)
+
+_log = get_logger("pysuto.tutorial.toy_score")
+
+PathLike = Union[str, os.PathLike]
+
+
+# =============================================================================
+# Scoring against the truth
+# =============================================================================
+
+def global_vector(per_t: dict, attr: str, n_edges: int) -> np.ndarray:
+    """Scatter a year-local attribute of every period onto the global edge ids.
+
+    Parameters
+    ----------
+    per_t : dict
+        Period to result, each with ``cols_t`` (the period's global edge ids).
+    attr : str
+        The result attribute to scatter, one value per ``cols_t`` entry.
+    n_edges : int
+        The length of the global vector.
+
+    Returns
+    -------
+    ndarray
+        ``float64``; NaN on an edge no period covers.
+    """
+    out = np.full(n_edges, np.nan)
+    for res in per_t.values():
+        out[np.asarray(res.cols_t)] = np.asarray(getattr(res, attr), dtype=float)
+    return out
+
+
+def soft_residuals(run: ToyRun, opt_run_id: Optional[str] = None) -> pd.DataFrame:
+    """Every soft term of the solved QP of ``run`` as a z-score, largest ``|z|`` first.
+
+    An edge's prior term is :func:`pysuto.diag.truth.prior_z`, ``(a* − a_prior) / σ_a``
+    with σ_a conditioned as the solver conditions it; a soft row's (``~is_hard``) is
+    ``(G·a* − c) / σ_c``.
+
+    Returns
+    -------
+    DataFrame
+        Columns ``kind`` (``"edge"`` / ``"row"``), ``edge_id`` (nullable ``Int64``, an
+        edge's), ``constraint_id`` (``str``, a row's), ``time``, ``z``.
+    """
+    opt    = OptimRunRegistry(str(run.tree["opt"]))
+    opt_run_id = opt_run_id or run.latest("opt")
+    const  = run.const_of(opt_run_id)
+    _, sigma_a = condition_prior(const.a_prior_global, const.sigma_a)
+    soft   = ~const.row_meta["is_hard"].to_numpy().astype(bool)
+    cids   = const.row_meta["constraint_id"].to_numpy()
+    frames = []
+    for t, res in opt.load(opt_run_id).items():
+        cols, rows = np.asarray(res.cols_t), np.asarray(res.rows_t)
+        frames.append(pd.DataFrame({
+            "kind": "edge", "edge_id": pd.array(cols, dtype="Int64"),
+            "constraint_id": None, "time": t,
+            "z": prior_z(res.F_opt, res.a_prior, sigma_a[cols])}))
+        sc = condition_sigma_c(np.asarray(const.timestep_data[t]["sigma_c"])[rows])
+        keep = soft[rows]
+        frames.append(pd.DataFrame({
+            "kind": "row", "edge_id": pd.array([pd.NA] * int(keep.sum()), dtype="Int64"),
+            "constraint_id": cids[rows][keep], "time": t,
+            "z": (res.residuals / sc)[keep]}))
+    out = pd.concat(frames, ignore_index=True)
+    return out.iloc[np.argsort(-np.abs(out["z"].to_numpy()), kind="stable")
+                    ].reset_index(drop=True)
+
+
+def _recorded_seed(tree: dict, imp_run_id: str) -> int:
+    """The one seed the feed runs upstream of ``imp_run_id`` were drawn with."""
+    feeds = DataFeedRegistry(odir=str(tree["feed"]))
+    feeds.load_index()
+    upstream = ImputationRunRegistry(str(tree["imp"])).load_sidecar(imp_run_id)
+    seeds = {feeds.load_sidecar(rid).get("stage_config", {}).get("seed")
+             for rid in upstream_run_id(upstream, "feed_run_ids")}
+    if len(seeds) != 1 or None in seeds:
+        raise ValueError(f"the feed runs upstream of {imp_run_id} record seeds {seeds}, "
+                         f"not one seed")
+    return int(seeds.pop())
+
+
+def scoreboard(run: ToyRun, run_ids: dict, seed: Optional[int] = None) -> TruthDiag:
+    """Every stage's estimate of the edges of ``run`` scored against the ground truth.
+
+    ``run_ids`` names the ``imp``, ``opt`` and ``uncprop`` runs. The truth is drawn with
+    the seed the feed runs recorded; an explicit ``seed`` that differs raises. The
+    estimates are ``feed`` (the feeds' root values), ``aggregate`` (the aggregation,
+    before imputation), ``prior`` (after imputation) and ``reconciled`` (``a*``); the
+    posterior σ comes from the uncprop run and the prior σ is the one the QP used.
+    """
+    tree     = run.tree
+    recorded = _recorded_seed(tree, run_ids["imp"])
+    if seed is not None and seed != recorded:
+        raise ValueError(f"scoreboard: seed={seed}, but the run tree's feeds were drawn "
+                         f"with seed {recorded}")
+    acc   = run.acc
+    agg   = ImputationRunRegistry(str(tree["imp"])).load(run_ids["imp"])
+    opt   = OptimRunRegistry(str(tree["opt"]))
+    const = run.const_of(run_ids["opt"])
+    post  = UncPropRunRegistry(str(tree["uncprop"])).load(run_ids["uncprop"])
+    a_prior, sigma_prior = condition_prior(const.a_prior_global, const.sigma_a)
+
+    observed = np.isfinite(agg.F)
+    feed     = np.where(observed.any(axis=0),
+                        np.nansum(np.where(observed, agg.F, 0.0), axis=0)
+                        / np.maximum(observed.sum(axis=0), 1), np.nan)
+    estimates = {
+        "feed":       feed,
+        "aggregate":  np.where(agg.coverage, agg.f_agg, np.nan),
+        "prior":      a_prior,
+        "reconciled": global_vector(opt.load(run_ids["opt"]), "F_opt", acc.n_edges),
+    }
+    return TruthDiag(
+        estimates,
+        truth_vector(truth(recorded, is_coproduct(tree)), acc),
+        global_vector(post.per_timestep, "sigma_a_star", acc.n_edges),
+        acc.edge_meta,
+        sigma_prior = sigma_prior,
+        planted     = [planted_edge_id(acc)],
+        alpha       = ALPHA,
+        units       = UNITS,
+        label       = run.label,
+    )
+
+
+# =============================================================================
+# Exercise hooks (#60): check_<chapter>_<n> and solution("<chapter>.<n>")
+# =============================================================================
+# A check computes the answer from the run tree, raises AssertionError on a wrong one
+# and returns a tick line for the notebook to show. ``solution`` returns the source of
+# the reference function, for the notebook to print.
+
+def assert_close(given, expected, what: str, rtol: float = 1e-6,
+                 atol: float = 1e-9) -> None:
+    """Raise ``AssertionError`` unless ``given`` is within ``rtol`` and ``atol`` of
+    ``expected``; ``what`` names the quantity in the message."""
+    if not np.allclose(np.asarray(given, dtype=float), np.asarray(expected, dtype=float),
+                       rtol=rtol, atol=atol):
+        raise AssertionError(f"{what}: expected {expected!r}, got {given!r}")
+
+
+def _ref_0_1(sector="Smelting", year="2003", valuation=CONTENT) -> tuple:
+    """Σ inflow and Σ outflow of one node at world level, from :func:`world_totals`."""
+    if ENTITY.get(sector) not in ("Process", "Flow") or sector == "Mining":
+        raise ValueError(f"{sector!r} is not a node whose world balance closes: pick a "
+                         f"Process or Flow sector other than 'Mining' (its WasteRock "
+                         f"satellite is outside the balance, ADR 0038)")
+    wt   = world_totals()
+    rows = wt[(wt["time"] == year) & (wt["valuation"] == valuation)]
+    return (float(rows.loc[rows["to_sector"] == sector, "value"].sum()),
+            float(rows.loc[rows["from_sector"] == sector, "value"].sum()))
+
+
+def check_0_1(inflow: float, outflow: float, sector: str = "Smelting",
+              year: str = "2003", valuation: str = CONTENT) -> str:
+    """Exercise 0.1: Σ inflow and Σ outflow of one node, summed over the three regions,
+    read off :func:`world_totals` and closed by hand.
+
+    The check is at world level on purpose: a region's balance would unseal the truth,
+    which chapters 00-06 never read (:func:`reveal`, chapter 07). It reads no run tree.
+    """
+    expected = _ref_0_1(sector, year, valuation)
+    assert_close((inflow, outflow), expected, f"(inflow, outflow) of {sector} {year}")
+    assert_close(expected[0], expected[1], "inflow and outflow of one node", rtol=0.0,
+           atol=1e-9)
+    return (f"✓ 0.1  {sector}, world, {year}: in {expected[0]:.4f} = out "
+            f"{expected[1]:.4f} {UNITS[valuation]}")
+
+
+def _ref_1_1(run_root, region="Portua", year="2003") -> float:
+    """CV of the Bureau's refined-output edge, by hand: two series pooled on one edge."""
+    acc   = acc_store.load(ACC_ID, storage_dir=str(run_tree(run_root)["acc"]))
+    feeds = DataFeedRegistry(odir=str(run_tree(run_root)["feed"]))
+    feeds.load_index()
+    W     = feeds.load_feed("bureau", WeightMatrix, acc).weight_matrix
+    F_src = np.load(Path(feeds.resolve("bureau").run_dir) / "F_src.npy")
+    cv    = feeds.load_metadata("bureau").to_pedigree_scores().total_cv()
+    edge  = edge_id(acc, "Smelting", region, "Metal", region, year, CONTENT)
+    part  = np.abs(W[:, edge].toarray().ravel() * F_src)    # each series' contribution
+    omega = part[part > 0] / part.sum()                     # its value share
+    return float(cv * (omega ** 1.3).sum() ** (1 / 1.3))   # Eq. (1), p = 1.3
+
+
+def check_1_1(run_root: PathLike, cv: float, region: str = "Portua",
+              year: str = "2003") -> str:
+    """Exercise 1.1: the CV of the refined-output edge of ``region`` in ``year``."""
+    acc   = load_acc(run_tree(run_root))
+    feeds = DataFeedRegistry(odir=str(run_tree(run_root)["feed"]))
+    feeds.load_index()
+    edge     = edge_id(acc, "Smelting", region, "Metal", region, year, CONTENT)
+    expected = float(feeds.load_result("bureau")["cv_root"][edge])
+    assert_close(cv, expected, f"CV of Smelting → Metal, {region} {year}")
+    return f"✓ 1.1  the fan-in CV is {expected:.4f}, below the Bureau's own CV"
+
+
+def _ref_2_1(run_root) -> set:
+    """The region-years the time imputer filled, read off the imputation log."""
+    acc = acc_store.load(ACC_ID, storage_dir=str(run_tree(run_root)["acc"]))
+    imp = ImputationRunRegistry(storage_dir=str(run_tree(run_root)["imp"]))
+    log = imp.load(latest_run_id(imp)).imputation_log.as_dataframe()
+    filled = log.loc[log["imputer_id"] == "time_interp", "edge_id"].astype(int)
+    em = acc.edge_meta.set_index("edge_id").loc[filled]
+    return set(zip(em["from_region"], em["time"]))
+
+
+def check_2_1(run_root: PathLike, region_years) -> str:
+    """Exercise 2.1: the ``(region, year)`` pairs the time imputer filled."""
+    expected = _ref_2_1(run_root)
+    given    = {(str(r), str(t)) for r, t in region_years}
+    if given != expected:
+        raise AssertionError(f"time-imputed region-years: expected {sorted(expected)}, "
+                             f"got {sorted(given)}")
+    return f"✓ 2.1  the time imputer filled {sorted(expected)}"
+
+
+def _ref_3_1(run_root, year="2003") -> tuple:
+    """Hard and soft rows of one year, counted from row_meta."""
+    const = ConstraintRunRegistry(str(run_tree(run_root)["const"]))
+    rm    = const.load(latest_run_id(const)).row_meta
+    hard  = rm.loc[rm["time"].astype(str) == year, "is_hard"].astype(bool)
+    return int(hard.sum()), int((~hard).sum())
+
+
+def check_3_1(run_root: PathLike, n_hard: int, n_soft: int, year: str = "2003") -> str:
+    """Exercise 3.1: how many hard and how many soft rows ``year`` has."""
+    expected = _ref_3_1(run_root, year)
+    if (int(n_hard), int(n_soft)) != expected:
+        raise AssertionError(f"rows of {year} (hard, soft): expected {expected}, got "
+                             f"{(n_hard, n_soft)}")
+    return f"✓ 3.1  {year} has {expected[0]} hard and {expected[1]} soft rows"
+
+
+def _ref_4_1(run_root, constraint_id) -> float:
+    """One soft row's z, recomputed: (G·a* − c) / σ_c in its own year."""
+    const_reg = ConstraintRunRegistry(str(run_tree(run_root)["const"]))
+    opt_reg   = OptimRunRegistry(str(run_tree(run_root)["opt"]))
+    const  = const_reg.load(latest_run_id(const_reg))
+    ids    = const.row_meta["constraint_id"].to_numpy()
+    row    = int(np.flatnonzero(ids == constraint_id)[0])
+    year   = str(const.row_meta["time"].iloc[row])
+    res    = opt_reg.load(latest_run_id(opt_reg))[year]
+    a_star = np.zeros(const.G.shape[1])
+    a_star[res.cols_t] = res.F_opt
+    c, sigma_c = (const.timestep_data[year][k][row] for k in ("c", "sigma_c"))
+    return float((const.G[row] @ a_star - c)[0] / sigma_c)
+
+
+def check_4_1(run_root: PathLike, constraint_id: str, z: float) -> str:
+    """Exercise 4.1: the z-score of the soft row ``constraint_id``."""
+    rows = soft_residuals(ToyRun(run_root))
+    hit  = rows[rows["constraint_id"] == constraint_id]
+    if len(hit) != 1:
+        raise AssertionError(f"{constraint_id!r} is not one soft row of the opt run")
+    expected = float(hit["z"].iloc[0])
+    assert_close(z, expected, f"z of {constraint_id}", rtol=1e-6, atol=1e-6)
+    return f"✓ 4.1  z = {expected:+.3f}"
+
+
+def _ref_5_1(run_root) -> float:
+    """The largest posterior-over-prior σ ratio of any edge (it never exceeds 1)."""
+    const = ConstraintRunRegistry(str(run_tree(run_root)["const"]))
+    post  = UncPropRunRegistry(str(run_tree(run_root)["uncprop"]))
+    run   = const.load(latest_run_id(const))
+    _, sigma_a = condition_prior(run.a_prior_global, run.sigma_a)
+    ratios = [ts.sigma_a_star / sigma_a[ts.cols_t]
+              for ts in post.load(latest_run_id(post)).per_timestep.values()]
+    return float(np.max(np.concatenate(ratios)))
+
+
+def check_5_1(run_root: PathLike, max_ratio: float) -> str:
+    """Exercise 5.1: the largest ``σ_a* / σ_a`` over every edge and year."""
+    expected = _ref_5_1(run_root)
+    assert_close(max_ratio, expected, "max σ_a*/σ_a")
+    if expected > 1.0 + 1e-9:
+        raise AssertionError(f"a posterior σ exceeds its prior σ (ratio {expected:.6f})")
+    return f"✓ 5.1  max σ_a*/σ_a = {expected:.4f} ≤ 1"
+
+
+def _ref_6_1(run_root, region="Portua", sector="Metal", year="2005",
+             valuation=CONTENT) -> tuple:
+    """Σ supply into and Σ use out of one commodity node, from the PSUT table."""
+    reg   = PsutRunRegistry(str(run_tree(run_root)["psut"]))
+    table = reg.load(latest_run_id(reg)).table
+    rows  = table[(table["period"] == year) & (table["valuation"] == valuation)]
+    into  = (rows["to_region"] == region) & (rows["to_sector"] == sector)
+    outof = (rows["from_region"] == region) & (rows["from_sector"] == sector)
+    return float(rows.loc[into, "val"].sum()), float(rows.loc[outof, "val"].sum())
+
+
+def check_6_1(run_root: PathLike, supply: float, use: float, region: str = "Portua",
+              sector: str = "Metal", year: str = "2005",
+              valuation: str = CONTENT) -> str:
+    """Exercise 6.1: Σ supply into and Σ use out of a commodity (``Flow``) node."""
+    if ENTITY.get(sector) != "Flow":
+        raise ValueError(f"{sector!r} is not a commodity (Flow) sector of the toy")
+    expected = _ref_6_1(run_root, region, sector, year, valuation)
+    assert_close((supply, use), expected, f"(supply, use) of {sector}[{region}] {year}")
+    assert_close(expected[0], expected[1], "supply and use of one node", rtol=0.0,
+                 atol=1e-8)
+    return (f"✓ 6.1  {sector}[{region}] {year}: supply {expected[0]:.4f} = use "
+            f"{expected[1]:.4f} {UNITS[valuation]}")
+
+
+_REFERENCES = {"0.1": _ref_0_1, "1.1": _ref_1_1, "2.1": _ref_2_1, "3.1": _ref_3_1,
+               "4.1": _ref_4_1, "5.1": _ref_5_1, "6.1": _ref_6_1}
+
+
+def solution(key: str) -> str:
+    """The source of exercise ``key``'s reference function (``"0.1"`` … ``"6.1"``), for
+    the notebook to print."""
+    if key not in _REFERENCES:
+        raise KeyError(f"no exercise {key!r}; known: {sorted(_REFERENCES)}")
+    return inspect.getsource(_REFERENCES[key])
