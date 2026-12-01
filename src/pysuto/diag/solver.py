@@ -52,7 +52,6 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import replace
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -65,11 +64,11 @@ from pysuto.constraints.naming import (
     SENSE_EQ, SENSE_LE, TYPE_MASSBAL, TYPE_RATIO, TYPE_SUM,
 )
 from pysuto.logging import get_logger
+from pysuto.optrun import OptRun, load_opt_run
 from pysuto.period import free_rows
 from pysuto.registry import (
-    ConstraintRunRegistry, DataFeedRegistry, ImputationRunRegistry, OptimRunRegistry,
+    DataFeedRegistry, ImputationRunRegistry, OptimRunRegistry,
 )
-from pysuto.registry.optim import warn_if_prefix_block_run
 
 from ._plot import _CAT8, _CAT_EXT, _INK, _STATUS, _savefig, _seq_cmap
 from .stats._core import boundary_edges, filter_regions, sector_totals
@@ -136,11 +135,12 @@ class SolverDiag:
 
     Two construction modes:
 
-    * **Live**: pass the ``results`` dict + ``ConstraintRun`` directly
+    * **Live**: pass ``OptRun.from_results(results, constraint_run, conditioning)``
       (typical inside a solver script, before/after ``persist()``).
-    * **Persisted**: ``SolverDiag.from_opt_id(opt_run_id)`` reconstructs
-      the run from ``{output_dir}/registry.json`` and per-timestep ``.npz``
-      files, plus the matching ``ConstraintRun`` from ``ConstraintRunRegistry``.
+    * **Persisted**: ``SolverDiag.from_opt_id(opt_run_id)`` loads the run through
+      :func:`pysuto.optrun.load_opt_run` (the opt run, its const parent and its
+      recorded conditioning), then follows the const run to the imputation run and
+      the feeds for ``provenance.md``.
 
     Plot portfolio: see :attr:`PLOTS` — the canonical registry mapping every
     plot id → its ``_fig_*`` method, PNG stem, one-line description, and
@@ -149,17 +149,16 @@ class SolverDiag:
 
     Parameters
     ----------
-    results : dict[str, OptimResult]
-        Output of ``Solver.solve_all()``.
-    constraint_run : ConstraintRun
-        The ConstraintRun the solver consumed — supplies G, row_meta,
-        a0, sigma_a, u, l, and per-timestep c / sigma_c.
+    run : OptRun
+        The opt run: its year-local ``OptimResult`` per period, the assembled
+        solution, the ``ConstraintRun`` the solver consumed (G, row_meta, a0,
+        sigma_a, u, l, per-timestep c / sigma_c) and the σ conditioning it used.
     label : str
         Optional label for figure titles and output filenames.
     acc : AccountingStructure | None
         The accounting structure (edge labels, edge templates). Pass it when
         the caller already holds it — loading ``copper`` costs several GB —
-        otherwise it is loaded lazily from ``constraint_run.acc_id``; when that
+        otherwise it is loaded lazily from ``run.const_run.acc_id``; when that
         fails the edge-based figures render placeholders.
     """
 
@@ -182,13 +181,14 @@ class SolverDiag:
         "SD-T-07":  PlotSpec("_fig_rocket",                  "sd_t_07_rocket",                   "Rocket: c-space (G·a_prior(t) vs c*, sum rows) and a-space (a_prior(t) vs a*) at first / worst-Σz² / last year, colour |z|"),
     }
 
-    def __init__(self, results, constraint_run, label: str = "", acc=None,
-                 conditioning=None) -> None:
+    def __init__(self, run: OptRun, label: str = "", acc=None) -> None:
         self.label      = label
-        self._conditioning = conditioning
-        self._results   = self._reassemble_if_year_local(dict(results), constraint_run)
+        self._run       = run
+        self._conditioning = run.conditioning
+        self._results   = run.solution.periods
         self._timesteps = list(self._results.keys())      # original keys (str on disk)
         self._years     = [str(t) for t in self._timesteps]
+        constraint_run  = run.const_run
         self._const_run = constraint_run
 
         # Accounting structure: injected, or loaded lazily on first use.
@@ -222,20 +222,19 @@ class SolverDiag:
         rm_t = rm.iloc[rows]
         soft = free_rows(rm_t["sense"].to_numpy(), rm_t["is_hard"].to_numpy())
         sc = np.asarray(self._const_run.timestep_data[t]["sigma_c"], dtype=float)[rows][soft]
-        cond = self._conditioning or Conditioning()
         eps = np.asarray(self._results[t].eps_opt, dtype=float)
         return float(np.linalg.norm(
-            eps / cond.sigma_c(sc)))
+            eps / self._conditioning.sigma_c(sc)))
 
     @property
-    def results(self) -> dict:
-        """The (reassembled) per-timestep ``OptimResult`` dict."""
-        return self._results
+    def run(self) -> OptRun:
+        """The ``OptRun`` this diag was built from."""
+        return self._run
 
     @property
-    def conditioning(self):
-        """The σ floors the frames condition with (the opt sidecar's record, or
-        ``None`` for the library defaults)."""
+    def conditioning(self) -> Conditioning:
+        """The σ floors the frames condition with (the opt sidecar's record, or the
+        library defaults for a live run built without them)."""
         return self._conditioning
 
     @property
@@ -262,45 +261,8 @@ class SolverDiag:
     def stats(self) -> SolverStatsDiagnostic:
         """The stats object owning the all-years frames (built once)."""
         if self._stats_obj is None:
-            self._stats_obj = SolverStatsDiagnostic(
-                self._results, self._const_run, self.acc, years="all",
-                conditioning=self._conditioning,
-            )
+            self._stats_obj = SolverStatsDiagnostic(self._run, self.acc, years="all")
         return self._stats_obj
-
-    @staticmethod
-    def _reassemble_if_year_local(results: dict, constraint_run) -> dict:
-        """Block-path (year-local) results store only each period's solved
-        slice (F_opt over cols_t, residuals/c_star over rows_t). Scatter the
-        pieces back into one complete F (E,) and one complete residuals/c_star
-        (M,) — each edge/row belongs to exactly one period, so the assembled
-        vectors are the true, placeholder-free solution. Legacy (full-vector)
-        results are returned untouched. cols_t/rows_t are retained so the
-        per-period prior can be re-sliced."""
-        if not any(getattr(r, "cols_t", None) is not None for r in results.values()):
-            return results
-
-        E = constraint_run.G.shape[1]
-        M = constraint_run.G.shape[0]
-        F_complete     = np.zeros(E)
-        resid_complete = np.zeros(M)
-        cstar_complete = np.zeros(M)
-        for r in results.values():
-            if r.cols_t is None:
-                continue
-            F_complete[r.cols_t]     = r.F_opt
-            resid_complete[r.rows_t] = r.residuals
-            cstar_complete[r.rows_t] = r.c_star
-
-        return {
-            t: replace(
-                r,
-                F_opt     = F_complete,
-                residuals = resid_complete,
-                c_star    = cstar_complete,
-            )
-            for t, r in results.items()
-        }
 
     # ------------------------------------------------------------------
     # Construction from persisted run
@@ -322,31 +284,17 @@ class SolverDiag:
         the σ conditioned with the floors the opt sidecar recorded. ``acc_dir``, when
         given and ``acc`` is not, is where the const run's structure is loaded from (it
         must exist); otherwise the structure loads lazily from ``acc_store``'s default."""
-        opt_reg = OptimRunRegistry(output_dir)
-        if opt_run_id not in opt_reg._index:
-            raise KeyError(
-                f"opt_run_id '{opt_run_id}' not in {opt_reg._index_path}. "
-                f"Known: {sorted(opt_reg.run_ids())}"
-            )
-        sidecar = opt_reg.load_sidecar(opt_run_id)
-        results = opt_reg.load(opt_run_id)
-        const_run_id = (sidecar.get("parents", {})
-                                .get("upstream", {})
-                                .get("const_run_id"))
-
-        const_run = ConstraintRunRegistry(const_dir).load(const_run_id)
-        warn_if_prefix_block_run(results, const_run)
+        run = load_opt_run(opt_run_id, opt_dir=output_dir, const_dir=const_dir)
+        const_run = run.const_run
         if acc is None and acc_dir is not None:
             acc = acc_store.load(const_run.acc_id, storage_dir=acc_dir)
 
-        instance = cls(results, const_run, label=label or opt_run_id, acc=acc,
-                       conditioning=Conditioning.from_stage_config(
-                           sidecar.get("stage_config"), opt_run_id))
+        instance = cls(run, label=label or opt_run_id, acc=acc)
         instance._default_odir = os.path.join(output_dir, opt_run_id, "diag")
 
         # Populate provenance chain
         instance._opt_run_id = opt_run_id
-        instance._opt_entry  = opt_reg[opt_run_id].to_index_dict()
+        instance._opt_entry  = OptimRunRegistry(output_dir)[opt_run_id].to_index_dict()
 
         agg_id = const_run.agg_id
         if agg_id:
@@ -516,10 +464,8 @@ class SolverDiag:
 
         # Max hard-row residual across timesteps (mass-balance only)
         if n_mb:
-            mb_max = max(
-                float(np.max(np.abs(self._results[t].residuals[rinfo["mass_balance"]])))
-                for t in self._timesteps
-            )
+            mb_max = float(np.max(np.abs(
+                self._run.solution.residuals[rinfo["mass_balance"]])))
         else:
             mb_max = 0.0
 
