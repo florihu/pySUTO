@@ -138,12 +138,12 @@ class PeriodProblem:
     """One period's neutral QP for one prior, and what reads its answer back.
 
     ``a_shift`` is what the backend's variables ``x = [a − a_shift; ε]`` are measured
-    from (0 for ``flows``, ``a_prior`` for ``defects``, #33); ``objective_offset`` moves
+    from (0 for ``flows``, ``a_prior`` for ``defects``); ``objective_offset`` moves
     the backend's cost back to the flows convention.
     """
     qp:               QPProblem
     a_prior:          np.ndarray
-    period:           "PeriodQP"
+    period:           PeriodQP
     a_shift:          np.ndarray
     objective_offset: float
 
@@ -188,7 +188,7 @@ class PeriodQP:
         conditions it here.
     qp_variables:
         ``"flows"`` solves for ``a``; ``"defects"`` for ``d = a − a_prior`` (same P and
-        A, ``q = 0``, ``b = c − G·a_prior``, #33).
+        A, ``q = 0``, ``b = c − G·a_prior``).
 
     Attributes (year-local, read-only)
     ----------------------------------
@@ -217,24 +217,29 @@ class PeriodQP:
         self._run          = run
         a_0, sigma_a = (conditioning.prior(run.a_prior_global, run.sigma_a)
                         if prior is None else prior)
-        self.cols    = run.edge_cols_by_t[label]
-        self.rows    = np.where(run.row_meta["time"].astype(str).to_numpy() == label)[0]
-        self.rm      = run.row_meta.iloc[self.rows]
-        self.G       = run.G_blocks[label].tocsr()
-        data         = run.timestep_data[label]
-        self.c       = np.asarray(data["c"], dtype=float)[self.rows]
+        self.cols     = run.edge_cols_by_t[label]
+        self.rows     = np.where(run.row_meta["time"].astype(str).to_numpy() == label)[0]
+        self.row_meta = run.row_meta.iloc[self.rows]
+        self.G        = run.G_blocks[label].tocsr()
+        data          = run.timestep_data[label]
+        self.c        = np.asarray(data["c"], dtype=float)[self.rows]
         self._sigma_c_raw = np.asarray(data["sigma_c"], dtype=float)[self.rows]
-        self.sigma_a = sigma_a[self.cols]
-        self.a_seed  = a_0[self.cols]
-        self._inv_sa = 1.0 / (self.sigma_a ** 2)
+        self.sigma_a  = sigma_a[self.cols]
+        self.a_seed   = a_0[self.cols]
+        self._inv_sa  = 1.0 / (self.sigma_a ** 2)
 
     @cached_property
     def layout(self) -> RowLayout:
-        return row_layout(self.rm["sense"].to_numpy(), self.rm["is_hard"].to_numpy())
+        return row_layout(self.row_meta["sense"].to_numpy(),
+                          self.row_meta["is_hard"].to_numpy())
+
+    @cached_property
+    def _hard(self) -> np.ndarray:
+        return self.row_meta["is_hard"].to_numpy().astype(bool)
 
     @cached_property
     def _free(self) -> np.ndarray:
-        return free_rows(self.rm["sense"].to_numpy(), self.rm["is_hard"].to_numpy())
+        return free_rows(self.row_meta["sense"].to_numpy(), self._hard)
 
     @cached_property
     def _sigma_c(self) -> np.ndarray:
@@ -270,11 +275,11 @@ class PeriodQP:
         # P is built CSC here, where the diagonal is assembled; the backend converts it
         # to the triangle its solver wants.
         P = sp.diags(2.0 * np.concatenate([inv_sa_t, inv_scf]), format="csc")
-        # Prior offset (#33): the backend solves for x = a − a_shift. "flows": a_shift = 0;
+        # Prior offset: the backend solves for x = a − a_shift. "flows": a_shift = 0;
         # "defects": a_shift = a_prior, so q = 0 and the backend's cost is J itself rather
-        # than J − Σ(a_prior/σ_a)² (2015 of const_20261019_170151_13460e94: 1,288,065
-        # against an optimal J of 117,282). objective_offset moves the reported objective back
-        # to the flows convention.
+        # than J − Σ(a_prior/σ_a)², a constant that dwarfs J on copper and costs the
+        # solver its relative gap. objective_offset moves the reported objective back to
+        # the flows convention.
         a_shift = a_prior_t if self.qp_variables == "defects" else np.zeros(n_a)
         q       = np.concatenate([-2.0 * inv_sa_t * (a_prior_t - a_shift),
                                   np.zeros(n_slack)])
@@ -328,11 +333,10 @@ class PeriodQP:
             n_a = self.G.shape[1]
             if x.size >= n_a:
                 resid = self.G @ x[:n_a] - self.c
-                hard = self.rm["is_hard"].to_numpy().astype(bool)
-                hard_resid = np.where(hard, np.abs(resid), 0.0)
+                hard_resid = np.where(self._hard, np.abs(resid), 0.0)
                 worst = np.argsort(-hard_resid)[:5]
                 return "; ".join(
-                    f"row={int(i)} cid={self.rm.iloc[int(i)]['constraint_id']!r} "
+                    f"row={int(i)} cid={self.row_meta.iloc[int(i)]['constraint_id']!r} "
                     f"|residual|={hard_resid[i]:.3e}"
                     for i in worst
                 )
@@ -362,23 +366,26 @@ class PeriodQP:
         F = np.asarray(F, dtype=float)
         if F.shape != self.cols.shape:
             raise ValueError(
-                f"period {self.label!r} has {self.cols.size} edges, F has shape {F.shape}")
+                f"period {self.label!r} has {self.cols.size} edges, "
+                f"F has shape {F.shape}")
         prior = self.a_seed if a_prior is None else np.asarray(a_prior, dtype=float)
         edges = float((((F - prior) / self.sigma_a) ** 2).sum())
 
-        sense = self.rm["sense"].to_numpy()
-        hard  = self.rm["is_hard"].to_numpy().astype(bool)
+        sense = self.row_meta["sense"].to_numpy()
+        hard  = self._hard
         free  = self._free
-        typ   = self.rm["type"].astype(str).to_numpy()
+        typ   = self.row_meta["type"].astype(str).to_numpy()
         resid = self.G @ F - self.c
         zsq   = np.where(free, (resid / self._sigma_c) ** 2, 0.0)
-        breach = np.concatenate([np.abs(resid[hard & (sense == SENSE_EQ)]),
-                                 np.maximum(resid[hard & (sense == SENSE_LE)], 0.0), [0.0]])
+        breach = np.concatenate([
+            np.abs(resid[hard & (sense == SENSE_EQ)]),
+            np.maximum(resid[hard & (sense == SENSE_LE)], 0.0), [0.0]])
         out = {
             "edges":       edges,
             "sum_rows":    float(zsq[free & (typ == TYPE_SUM)].sum()),
             "soft_ratios": float(zsq[free & (typ == TYPE_RATIO)].sum()),
-            "other_soft":  float(zsq[free & (typ != TYPE_SUM) & (typ != TYPE_RATIO)].sum()),
+            "other_soft":  float(
+                zsq[free & (typ != TYPE_SUM) & (typ != TYPE_RATIO)].sum()),
         }
         out["total"] = edges + out["sum_rows"] + out["soft_ratios"] + out["other_soft"]
         out["max_hard_violation"] = float(breach.max())

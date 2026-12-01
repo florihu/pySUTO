@@ -362,22 +362,24 @@ class Solver:
         the backend is asked to ``reuse`` its factorisation (it does so only for
         structurally identical consecutive periods)."""
         prior = self.conditioning.prior(run.a_prior_global, run.sigma_a)
-        periods = {t: PeriodQP(run, t, self.conditioning, prior=prior,
-                               qp_variables=self.qp_variables)
-                   for t in ts_labels}
+
+        def period_of(t: str) -> PeriodQP:
+            # Built in the worker that probes or solves the year and freed with it.
+            return PeriodQP(run, t, self.conditioning, prior=prior,
+                            qp_variables=self.qp_variables)
 
         if check_labels:
             logger.info("Feasibility pre-check on %d/%d timesteps…",
                         len(check_labels), len(ts_labels))
             t0 = time.perf_counter()
             self._map_periods(check_labels,
-                              lambda t: self.feasibility_check(periods[t]),
+                              lambda t: self.feasibility_check(period_of(t)),
                               "Parallel feasibility check")
             logger.info("Feasibility pre-check passed (%.1f s).", time.perf_counter() - t0)
 
         if self.n_workers > 1:
             return self._map_periods(
-                ts_labels, lambda t: self._solve_period(periods[t]), "Parallel solve")
+                ts_labels, lambda t: self._solve_period(period_of(t)), "Parallel solve")
 
         # Edge-template map for the warm-start carry-forward: a_prior(t)=a_post(t-1)
         # aligned by (from_id,to_id,valuation), since cols_t are disjoint per year.
@@ -391,7 +393,7 @@ class Solver:
         prev_F:    Optional[np.ndarray] = None
 
         for k, t in enumerate(ts_labels):
-            period = periods[t]
+            period = period_of(t)
             # Per-period prior mean a_prior(t): warm → a_post(t-1) aligned by
             # template; cold seed (t0, or every year in cold mode) → conditioned
             # f_agg slice.
@@ -453,10 +455,10 @@ class Solver:
         keep its factorisation from the previous period (serial path only); a ``failed``
         status raises."""
         t       = period.label
-        pp      = period.formulate(a_prior)
-        n_a, m_t = pp.qp.n_a, period.G.shape[0]
+        formulated = period.formulate(a_prior)
+        n_a, m_t = formulated.qp.n_a, period.G.shape[0]
 
-        res = self.backend.solve(pp.qp, reuse=reuse, verbose=verbose)
+        res = self.backend.solve(formulated.qp, reuse=reuse, verbose=verbose)
         if res.status not in (SOLVED, SOLVED_INACCURATE):
             raise RuntimeError(
                 f"Timestep {t!r}: {self.backend.name} status={res.raw_status}; halting "
@@ -466,7 +468,7 @@ class Solver:
         # Year-local persistence (REP §8.2): store only this period's solved values.
         # F_opt over cols_t, residuals/c_star over rows_t — no cross-year prior
         # placeholders.
-        sol = pp.read_back(res.x, res.objective)
+        sol = formulated.read_back(res.x, res.objective)
 
         result = OptimResult(
             timestep       = t,
@@ -482,7 +484,7 @@ class Solver:
             iter_history   = res.iter_history,
             cols_t         = period.cols,
             rows_t         = period.rows,
-            a_prior        = pp.a_prior,
+            a_prior        = formulated.a_prior,
             backend        = self.backend.name,
             backend_status = res.raw_status,
         )
@@ -505,8 +507,7 @@ class Solver:
         period ``t``'s QP, conditioned exactly as :meth:`_solve_period` conditions it
         (:meth:`PeriodQP.score`, which documents the keys of the result). ``a_prior``
         defaults to the cold seed; pass ``OptimResult.a_prior`` to score under a warm
-        run's prior. Lets a sweep score each point's answer under the base chain's σ
-        (#102)."""
+        run's prior. Lets a sweep score each point's answer under the base chain's σ."""
         return PeriodQP(run, t, self.conditioning).score(F, a_prior)
 
     # ------------------------------------------------------------------
