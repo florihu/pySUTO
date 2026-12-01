@@ -7,10 +7,10 @@ imported, never edited.
 
 Break it
 --------
-Each ``break_*`` takes the run tree ``run_root`` of a finished toy chain plus its knobs
-as arguments, runs the stages it must into the same tree under a **registry label other
-than** ``"toy"`` (``toy.latest_run_id`` selects by label, so an experiment never becomes "the
-latest run" of the core chapters), and returns what it ran: the run ids, and a small
+Each ``break_*`` takes the :class:`~pysuto.tutorial.toy.ToyRun` of a finished toy chain
+plus its knobs as arguments, runs the stages it must into the same tree under a
+**registry label other than** ``"toy"`` (``ToyRun.latest`` selects by label, so an
+experiment never becomes "the latest run" of the core chapters), and returns what it ran: the run ids, and a small
 frame the notebook displays. The base chain's runs are reused wherever nothing changed.
 
 :func:`break_contradiction`
@@ -41,7 +41,6 @@ registered spec, the feeds run through ``run_feed``) and :func:`run_case`
 
 from __future__ import annotations
 
-import contextlib
 import csv
 import dataclasses
 import subprocess
@@ -57,7 +56,7 @@ from pysuto._conditioning import condition_prior
 from pysuto import acc_store
 from pysuto.acc import AccountingStructure, read_acc_spec_dir
 from pysuto.acc_store import write_build_record
-from pysuto.tutorial import toy
+from pysuto.tutorial import toy, toy_score, toy_world
 from pysuto.clarabel_backend import ClarabelBackend
 from pysuto.constraints import (BaseConstraintBuilder, ConstraintBlock, FlowBoundsBuilder,
                                 anchors)
@@ -66,13 +65,7 @@ from pysuto.impute import BaseImputer
 from pysuto.input_registry import InputRegistries
 from pysuto.feedpipe import FeedSpec, run_feed
 from pysuto.pipeline import ALL_STEPS
-from pysuto.registry import (
-    ConstraintRunRegistry,
-    DataFeedRegistry,
-    ImputationRunRegistry,
-    OptimRunRegistry,
-    UncPropRunRegistry,
-)
+from pysuto.registry import ConstraintRunRegistry, ImputationRunRegistry, OptimRunRegistry
 from pysuto.solver import Solver
 
 
@@ -80,84 +73,33 @@ from pysuto.solver import Solver
 # Plumbing: a labelled variant of the toy chain
 # =============================================================================
 
-@contextlib.contextmanager
-def _variant(label: str, case=None):
-    """Run the ``toy.run_stage*`` functions under ``label`` (and, optionally, another
-    :class:`~pysuto.case.CaseSpec`): they read ``toy.LABEL`` and ``toy.CASE`` at call
-    time, so the experiment reuses them instead of copying them. Not thread-safe."""
-    if label == toy.LABEL:
-        raise ValueError(f"an experiment must not use the core label {toy.LABEL!r}")
-    saved = toy.LABEL, toy.CASE
-    toy.LABEL, toy.CASE = label, (case if case is not None else toy.CASE)
-    try:
-        yield
-    finally:
-        toy.LABEL, toy.CASE = saved
-
-
 def _with_builders(builders: Callable):
     """``toy.CASE`` with its Stage 3 builders replaced."""
     return dataclasses.replace(
         toy.CASE, const=dataclasses.replace(toy.CASE.const, builders=builders))
 
 
-def base_ids(run_root) -> dict:
-    """The latest ``"toy"``-labelled ``imp``, ``const``, ``opt`` and ``uncprop`` runs of
-    the tree: the core chain the experiments start from."""
-    tree = toy.run_tree(run_root)
-    return {"imp":     toy.latest_run_id(ImputationRunRegistry(str(tree["imp"]))),
-            "const":   toy.latest_run_id(ConstraintRunRegistry(str(tree["const"]))),
-            "opt":     toy.latest_run_id(OptimRunRegistry(str(tree["opt"]))),
-            "uncprop": toy.latest_run_id(UncPropRunRegistry(str(tree["uncprop"])))}
+def base_ids(run: toy.ToyRun) -> dict:
+    """The latest ``imp``, ``const``, ``opt`` and ``uncprop`` runs of ``run``'s label:
+    the core chain the experiments start from."""
+    return {stage: run.latest(stage) for stage in ("imp", "const", "opt", "uncprop")}
 
 
-def _feed_run_ids(run_root, imp_run_id: str) -> "dict[str, str]":
-    """The feed runs an imp run aggregated, by feed id (the label they were registered
-    under)."""
-    tree = toy.run_tree(run_root)
-    feeds = DataFeedRegistry(odir=str(tree["feed"]))
-    feeds.load_index()
-    ids = toy.upstream_run_id(ImputationRunRegistry(str(tree["imp"])).load_sidecar(imp_run_id),
-                        "feed_run_ids")
-    return {feeds.load_sidecar(r)["label"]: r for r in ids}
-
-
-def _register_feed(run_root, feed: toy.SyntheticFeed, label: str,
-                   seed: int = toy.SEED) -> str:
-    """Stage 1 for one synthetic feed, under ``label`` (a feed registered as
-    ``"customs"`` would become the latest Customs feed of the core chapters)."""
-    tree      = toy.run_tree(run_root)
-    acc_entry = InputRegistries.initialize(root=str(tree["input"])).acc.entry(toy.ACC_ID)
-    registry  = DataFeedRegistry(odir=str(tree["feed"]))
-    registry.load_index()
-    entry, _ = toy._register_synthetic_feed(feed, toy.load_acc(tree), acc_entry,
-                                            registry, label, seed)
-    return entry.run_id
-
-
-def _const_of(run_root, opt_run_id: str):
-    """The loaded const run an opt run solved (the opt sidecar's ``const_run_id``)."""
-    tree = toy.run_tree(run_root)
-    return ConstraintRunRegistry(str(tree["const"])).load(
-        toy.upstream_run_id(OptimRunRegistry(str(tree["opt"])).load_sidecar(opt_run_id),
-                      "const_run_id"))
-
-
-def _run_stages(run_root, imp_run_id: str, uncprop: bool = False) -> dict:
-    """Stages 3–4 (and 5 with ``uncprop``) from an imp run, under the current
-    :func:`_variant`: ``{"imp", "const", "opt"[, "uncprop"]}``."""
-    const = toy.run_stage3(run_root, imp_run_id)
-    opt   = toy.run_stage4(run_root, const)
+def _run_stages(run: toy.ToyRun, imp_run_id: str, uncprop: bool = False) -> dict:
+    """Stages 3–4 (and 5 with ``uncprop``) of ``run`` from an imp run:
+    ``{"imp", "const", "opt"[, "uncprop"]}``."""
+    const = run.stage3(imp_run_id)
+    opt   = run.stage4(const)
     ids   = {"imp": imp_run_id, "const": const, "opt": opt}
     if uncprop:
-        ids["uncprop"] = toy.run_stage5(run_root, opt)
+        ids["uncprop"] = run.stage5(opt)
     return ids
 
 
-def _row_z(run_root, opt_run_id: str, soft: pd.DataFrame, **match) -> float:
+def _row_z(run: toy.ToyRun, opt_run_id: str, soft: pd.DataFrame, **match) -> float:
     """The signed z of the soft rows whose ``row_meta`` columns equal ``match`` (the
     largest ``|z|`` of them; ``row_meta``, never a parsed ``constraint_id``)."""
-    meta = _const_of(run_root, opt_run_id).row_meta
+    meta = run.const_of(opt_run_id).row_meta
     keep = np.ones(len(meta), dtype=bool)
     for col, value in match.items():
         keep &= (meta[col] == value).to_numpy()
@@ -165,18 +107,16 @@ def _row_z(run_root, opt_run_id: str, soft: pd.DataFrame, **match) -> float:
     return float(z.iloc[z.abs().argmax()]) if len(z) else float("nan")
 
 
-def _score(run_root, ids: dict, seed: int = toy.SEED) -> dict:
+def _score(run: toy.ToyRun, ids: dict, seed: int = toy_world.SEED) -> dict:
     """What the experiments tabulate about one chain: the reconciled estimate against
-    the truth (:func:`toy.scoreboard`) and the largest soft residual."""
-    tree = toy.run_tree(run_root)
-    diag = toy.scoreboard(run_root, ids, seed)
-    acc  = toy.load_acc(tree)
-    planted = toy.reveal()
-    edge = toy._edge_id(acc, *(planted[k] for k in toy._PLANTED_EDGE))
+    the truth (:func:`toy_score.scoreboard`) and the largest soft residual."""
+    diag = toy_score.scoreboard(run, ids, seed)
+    planted = toy_world.reveal()
+    edge = toy_world.planted_edge_id(run.acc)
     rel  = diag.error_by_stage().loc["reconciled"]
-    soft = toy.soft_residuals(run_root, ids["opt"])
+    soft = toy_score.soft_residuals(run, ids["opt"])
     rows = soft[soft["kind"] == "row"]
-    return {"planted_row_z": _row_z(run_root, ids["opt"], soft, variant="usetotout",
+    return {"planted_row_z": _row_z(run, ids["opt"], soft, variant="usetotout",
                                     sector=planted["from_sector"],
                                     region=planted["from_region"], time=planted["time"]),
             "top_row_z":      float(rows["z"].abs().max()),
@@ -206,15 +146,15 @@ def _anchored_builders(row: Optional[tuple], row_cv: float, anchor_cv: float):
     return builders
 
 
-def break_contradiction(run_root, row_cvs=(0.01, 0.1, 1.0, 10.0), anchor_cv: float = 0.01,
-                        base: Optional[dict] = None, label: str = "toy_contradiction"
+def break_contradiction(run: toy.ToyRun, row_cvs=(0.01, 0.1, 1.0, 10.0),
+                        anchor_cv: float = 0.01, base: Optional[dict] = None, label: str = "toy_contradiction"
                         ) -> dict:
     """Restate the planted prior at ``anchor_cv`` and loosen the row it contradicts.
 
     The toy's builders gain copper's supply/use scale totals (``anchors.
     scale_total_anchors``, ``Σ edges = Σ prior`` at σ_c = ``anchor_cv·|c|``, ADR 0006),
-    which restate the Customs leg planted by :func:`toy.reveal` (``Montara → Portua``
-    concentrate, 2003, ×1000) at ``anchor_cv``. For each ``row_cvs`` the σ of the row it
+    which restate the Customs leg planted by :func:`toy_world.reveal`
+    (``Montara → Portua`` concentrate, 2003, ×1000) at ``anchor_cv``. For each ``row_cvs`` the σ of the row it
     contradicts, the use total of Montara's Concentrate flow in 2003, is set to that cv
     and Stages 3–5 run. A last chain keeps the anchors at ``anchor_cv`` everywhere and
     rebuilds the Customs feed *without* the planted error (``label + "_fixed"``).
@@ -228,40 +168,34 @@ def break_contradiction(run_root, row_cvs=(0.01, 0.1, 1.0, 10.0), anchor_cv: flo
         interval holds the truth, the planted edge's ``a*`` against its truth and the
         median and p90 relative error of ``a*`` against the truth over all edges.
     """
-    base = base or base_ids(run_root)
-    planted = toy.reveal()
+    base = base or base_ids(run)
+    planted = toy_world.reveal()
     row  = (planted["from_sector"], planted["from_region"], planted["time"])
     rows, runs = [], {"base": dict(base)}
-    rows.append({"variant": "base", "row_cv": np.nan, **_score(run_root, base)})
+    rows.append({"variant": "base", "row_cv": np.nan, **_score(run, base)})
 
     def chain(name, imp_id, builders, tag):
-        with _variant(f"{label}_{tag}", _with_builders(builders)):
-            runs[name] = _run_stages(run_root, imp_id, uncprop=True)
+        runs[name] = _run_stages(run.variant(f"{label}_{tag}", _with_builders(builders)),
+                                 imp_id, uncprop=True)
         return runs[name]
 
     for cv in row_cvs:
         ids = chain(f"cv={cv:g}", base["imp"], _anchored_builders(row, cv, anchor_cv),
                     f"cv{cv:g}")
-        rows.append({"variant": f"cv={cv:g}", "row_cv": cv, **_score(run_root, ids)})
+        rows.append({"variant": f"cv={cv:g}", "row_cv": cv, **_score(run, ids)})
 
     # The input fixed: the Customs feed without the planted error, aggregated with the
     # base chain's other two feeds.
-    feeds = _feed_run_ids(run_root, base["imp"])
-    saved = dict(toy._PLANTED)
-    toy._PLANTED["factor"] = 1.0
-    try:
-        customs = toy.make_feeds(toy.truth(toy.SEED), toy.SEED)["customs"]
-    finally:
-        toy._PLANTED.clear()
-        toy._PLANTED.update(saved)
-    feeds["customs"] = _register_feed(run_root, customs, f"{label}_fixed_customs")
-    with _variant(f"{label}_fixed", _with_builders(
-            _anchored_builders(row, anchor_cv, anchor_cv))):
-        runs["fixed"] = _run_stages(run_root, toy.run_stage2(run_root, feeds),
-                                    uncprop=True)
+    feeds = run.feed_run_ids(base["imp"])
+    customs = toy_world.make_feeds(toy_world.truth(toy_world.SEED), toy_world.SEED,
+                                   planted_factor=1.0)["customs"]
+    feeds["customs"] = run.register_feed(customs, f"{label}_fixed_customs")
+    fixed = run.variant(f"{label}_fixed", _with_builders(
+        _anchored_builders(row, anchor_cv, anchor_cv)))
+    runs["fixed"] = _run_stages(fixed, fixed.stage2(feeds), uncprop=True)
     runs["fixed"]["feed"] = feeds
     rows.append({"variant": "fixed", "row_cv": anchor_cv,
-                 **_score(run_root, runs["fixed"])})
+                 **_score(run, runs["fixed"])})
     return {"table": pd.DataFrame(rows).set_index("variant"), "runs": runs}
 
 
@@ -289,18 +223,18 @@ def check_8_1(table: pd.DataFrame, factor: float) -> str:
 _PHANTOM_CODE = ("Isla", "Portua")      # the phantom leg's exporter and importer
 
 
-def _edge_values(run_root, opt_run_id: str, edge_id: int
+def _edge_values(run: toy.ToyRun, opt_run_id: str, edge_id: int
                  ) -> "tuple[float, float, float]":
     """``(a_prior, a*, σ_prior)`` of one edge: the prior the QP started from, its
     solution and the conditioned prior σ the solver used."""
-    const = _const_of(run_root, opt_run_id)
+    const = run.const_of(opt_run_id)
     a_prior, sigma = condition_prior(const.a_prior_global, const.sigma_a)
-    opt = OptimRunRegistry(str(toy.run_tree(run_root)["opt"]))
-    a_star = toy._global(opt.load(opt_run_id), "F_opt", a_prior.size)
+    opt = OptimRunRegistry(str(run.tree["opt"]))
+    a_star = toy_score.global_vector(opt.load(opt_run_id), "F_opt", a_prior.size)
     return float(a_prior[edge_id]), float(a_star[edge_id]), float(sigma[edge_id])
 
 
-def break_phantom(run_root, year: str = "2003", factor: float = 3.0,
+def break_phantom(run: toy.ToyRun, year: str = "2003", factor: float = 3.0,
                   base: Optional[dict] = None, label: str = "toy_phantom") -> dict:
     """Plant a second Customs leg, Isla → Portua concentrate, of ``factor`` times Isla's
     whole concentrate output in ``year``, and run Stages 2–4 on it.
@@ -317,33 +251,32 @@ def break_phantom(run_root, year: str = "2003", factor: float = 3.0,
         ``a_star`` (kt, gross mass), ``posterior_over_prior`` and ``z``, the leg's
         edge-term z ``(a* − prior) / σ_prior`` (the conditioned prior σ the solver used).
     """
-    base = base or base_ids(run_root)
-    tree = toy.run_tree(run_root)
-    acc  = toy.load_acc(tree)
+    base = base or base_ids(run)
+    acc  = run.acc
     exporter, importer = _PHANTOM_CODE
-    truth = toy.truth(toy.SEED)
-    output = float(truth[(truth["time"] == year) & (truth["valuation"] == toy.GROSS)
+    truth = toy_world.truth(toy_world.SEED)
+    output = float(truth[(truth["time"] == year) & (truth["valuation"] == toy_world.GROSS)
                          & (truth["from_sector"] == "Milling")
                          & (truth["from_region"] == exporter)
                          & (truth["to_sector"] == "Concentrate")]["value"].iloc[0])
-    leg = toy._edge_id(acc, "Concentrate", exporter, "Smelting", importer, year,
-                       toy.GROSS)
+    leg = toy_world.edge_id(acc, "Concentrate", exporter, "Smelting", importer, year,
+                      toy_world.GROSS)
 
-    customs = toy.make_feeds(truth, toy.SEED)["customs"]
+    customs = toy_world.make_feeds(truth, toy_world.SEED)["customs"]
     row = pd.DataFrame([{"Year": year, "Process": "261790",
-                         "Region": toy._CUSTOMS_CODE[exporter],
-                         "Partner": toy._CUSTOMS_CODE[importer],
+                         "Region": toy_world.CUSTOMS_CODE[exporter],
+                         "Partner": toy_world.CUSTOMS_CODE[importer],
                          "Unit": "kt", "Value": factor * output}])
     customs.raw = pd.concat([customs.raw, row], ignore_index=True)
 
-    feeds = _feed_run_ids(run_root, base["imp"])
-    feeds["customs"] = _register_feed(run_root, customs, f"{label}_customs")
-    with _variant(label):
-        runs = _run_stages(run_root, toy.run_stage2(run_root, feeds))
-    prior, a_star, sigma = _edge_values(run_root, runs["opt"], leg)
+    feeds = run.feed_run_ids(base["imp"])
+    feeds["customs"] = run.register_feed(customs, f"{label}_customs")
+    exp  = run.variant(label)
+    runs = _run_stages(exp, exp.stage2(feeds))
+    prior, a_star, sigma = _edge_values(run, runs["opt"], leg)
     table = pd.DataFrame([{
-        "leg": f"Concentrate[{exporter}] → Smelting[{importer}] {year} {toy.GROSS}",
-        "output": output, "truth": float(toy.truth_vector(truth, acc)[leg]),
+        "leg": f"Concentrate[{exporter}] → Smelting[{importer}] {year} {toy_world.GROSS}",
+        "output": output, "truth": float(toy_world.truth_vector(truth, acc)[leg]),
         "prior": prior, "a_star": a_star, "posterior_over_prior": a_star / prior,
         "z": (a_star - prior) / sigma}])
     return {"table": table, "runs": {"feed": feeds, **runs}}
@@ -353,10 +286,10 @@ def break_phantom(run_root, year: str = "2003", factor: float = 3.0,
 # Break it 3: a loose solver tolerance
 # =============================================================================
 
-def _solve_year(run_root, const_run_id: str, year: str, gap_rel: float):
+def _solve_year(run: toy.ToyRun, const_run_id: str, year: str, gap_rel: float):
     """One year of ``const_run_id`` solved at relative gap ``gap_rel``, the other
-    tolerances those of :func:`toy.run_stage4`; nothing is persisted."""
-    tree = toy.run_tree(run_root)
+    tolerances those of :meth:`~pysuto.tutorial.toy.ToyRun.stage4`; nothing is persisted."""
+    tree = run.tree
     backend = ClarabelBackend(
         tol_feas            = toy.TOL_FEAS,
         tol_gap_rel         = gap_rel,
@@ -372,7 +305,7 @@ def _solve_year(run_root, const_run_id: str, year: str, gap_rel: float):
                             feasibility_check="none")[year]
 
 
-def break_tolerance(run_root, year: str = "2003", gap_rel: float = 1e-3,
+def break_tolerance(run: toy.ToyRun, year: str = "2003", gap_rel: float = 1e-3,
                     tight_gap_rel: float = 1e-6, bands: bool = True, top: int = 6,
                     base: Optional[dict] = None, label: str = "toy_tolerance") -> dict:
     """Solve ``year`` at relative gap ``gap_rel`` and at ``tight_gap_rel`` (ADR 0039) and
@@ -393,15 +326,15 @@ def break_tolerance(run_root, year: str = "2003", gap_rel: float = 1e-3,
         solves, ``max_abs_diff``, ``max_diff_over_sigma`` and ``n_over_sigma`` (edges
         differing by more than their σ); ``runs`` the const run solved.
     """
-    base = base or base_ids(run_root)
-    tree = toy.run_tree(run_root)
+    base = base or base_ids(run)
+    tree = run.tree
     const_id = base["const"]
     if bands:
         def builders(ctx) -> list:
             return toy.builders(ctx) + [FlowBoundsBuilder()]
-        with _variant(label, _with_builders(builders)):
-            const_id = toy.run_stage3(run_root, base["imp"])
-    loose, tight = (_solve_year(run_root, const_id, year, g)
+        exp = run.variant(label, _with_builders(builders))
+        const_id = exp.stage3(base["imp"])
+    loose, tight = (_solve_year(run, const_id, year, g)
                     for g in (gap_rel, tight_gap_rel))
     const = ConstraintRunRegistry(str(tree["const"])).load(const_id)
     _, sigma = condition_prior(const.a_prior_global, const.sigma_a)
@@ -410,7 +343,7 @@ def break_tolerance(run_root, year: str = "2003", gap_rel: float = 1e-3,
     ratio = diff / sigma[cols]
     order = np.argsort(-ratio, kind="stable")[:top]
     table = pd.DataFrame({
-        "edge":            toy.load_acc(tree).edge_meta.loc[cols[order]].apply(
+        "edge":            toy_world.load_acc(tree).edge_meta.loc[cols[order]].apply(
             lambda r: f"{r.from_sector}[{r.from_region}] → {r.to_sector}[{r.to_region}]"
                       f" {r.valuation}", axis=1).to_numpy(),
         "a_loose":         loose.F_opt[order],
@@ -470,7 +403,7 @@ class NetStockRow(BaseConstraintBuilder):
     def __init__(self, sigma: float = 0.1):
         self.sigma = sigma
 
-    def build_static(self, acc) -> ConstraintBlock:
+    def build(self, acc) -> ConstraintBlock:
         em, content = acc.edge_meta, acc.valuation_roles.content
         hit = em[(em["to_sector"] == "Stock") & (em["valuation"] == content)]
         m, meta = len(hit), pd.DataFrame({c: [None] * len(hit) for c in ROW_META_COLS})
@@ -485,46 +418,47 @@ class NetStockRow(BaseConstraintBuilder):
         return ConstraintBlock(G, np.zeros(m), np.full(m, self.sigma), meta)
 
 
-def fourth_feed(run_root, label: str = "toy_ministry", seed: int = toy.SEED) -> str:
+def fourth_feed(run: toy.ToyRun, label: str = "toy_ministry",
+                seed: int = toy_world.SEED) -> str:
     """Seam 3: a synthetic fourth feed through the Stage 1 API. The *Ministry* reports
     the smelters' refined output (content) in exactly the two region-years the Bureau did
     not publish, noisy at the Bureau's pedigree. Returns its feed run id."""
-    truth = toy.truth(seed).set_index(toy._EDGE_KEY)["value"]
+    truth = toy_world.truth(seed).set_index(toy_world.EDGE_KEY)["value"]
     rows = [(t, r, "smelter", "refined",
-             float(truth.loc[(t, toy.CONTENT, "Smelting", r, "Metal", r)]))
-            for r, t in toy._BUREAU_GAPS]
+             float(truth.loc[(t, toy_world.CONTENT, "Smelting", r, "Metal", r)]))
+            for r, t in toy_world.BUREAU_GAPS]
     raw = pd.DataFrame(rows, columns=["Year", "Region", "Process", "Item", "_truth"]
-                       ).assign(Unit=toy._BUREAU_UNIT)
-    meta = dataclasses.replace(toy._metadata("bureau"), feed_name="ministry")
+                       ).assign(Unit=toy_world.BUREAU_UNIT)
+    meta = dataclasses.replace(toy_world.feed_metadata("bureau"), feed_name="ministry")
     eps = np.random.default_rng([seed, 4]).standard_normal(len(raw))
     cv  = meta.to_pedigree_scores().total_cv()
     raw = raw.assign(Value=raw.pop("_truth") * (1 + cv * eps))
-    feed = toy.SyntheticFeed("ministry", raw, toy._maps(
-        {"smelter": "Smelting", "refined": "Metal"}, {r: r for r in toy.REGIONS},
-        {toy._BUREAU_UNIT: toy.CONTENT},
+    feed = toy_world.SyntheticFeed("ministry", raw, toy_world.concordance_maps(
+        {"smelter": "Smelting", "refined": "Metal"}, {r: r for r in toy_world.REGIONS},
+        {toy_world.BUREAU_UNIT: toy_world.CONTENT},
         [("Year", "src_time"), ("Unit", "src_valuation"), ("Region", "src_region_from"),
          ("Region", "src_region_to"), ("Process", "src_sector_from"),
          ("Item", "src_sector_to")]), meta)
-    return _register_feed(run_root, feed, label, seed)
+    return run.register_feed(feed, label, seed)
 
 
-def run_seams(run_root, base: Optional[dict] = None, label: str = "toy_seams") -> dict:
+def run_seams(run: toy.ToyRun, base: Optional[dict] = None,
+              label: str = "toy_seams") -> dict:
     """Stages 2–4 of the toy with the three seams in: the Ministry joins the feeds, the
     ``ScrapShareSeed`` joins the terminal imputers (before the ``TimeImputer``) and the
     ``NetStockRow`` joins the builders. Returns ``{"runs": {...}, "n_seeded": int}``,
     ``n_seeded`` the edges the seed wrote."""
-    base  = base or base_ids(run_root)
-    feeds = _feed_run_ids(run_root, base["imp"])
-    feeds["ministry"] = fourth_feed(run_root, f"{label}_ministry")
+    base  = base or base_ids(run)
+    feeds = run.feed_run_ids(base["imp"])
+    feeds["ministry"] = fourth_feed(run, f"{label}_ministry")
     spec = dataclasses.replace(
         toy.CASE.imp, terminal=lambda ctx: [ScrapShareSeed()] + toy.terminal(ctx))
     case = dataclasses.replace(
         toy.CASE, imp=spec, const=dataclasses.replace(
             toy.CASE.const, builders=lambda ctx: toy.builders(ctx) + [NetStockRow()]))
-    with _variant(label, case):
-        runs = _run_stages(run_root, toy.run_stage2(run_root, feeds))
-    tree = toy.run_tree(run_root)
-    log  = ImputationRunRegistry(str(tree["imp"])).load(
+    exp  = run.variant(label, case)
+    runs = _run_stages(exp, exp.stage2(feeds))
+    log  = ImputationRunRegistry(str(run.tree["imp"])).load(
         runs["imp"]).imputation_log.as_dataframe()
     return {"runs": {"feed": feeds, **runs},
             "n_seeded": int((log["imputer_id"] == "scrap_seed").sum())}
@@ -613,10 +547,11 @@ def run_case(case: str, data_dir, *args: str) -> "dict[str, str]":
 def check_10_1(table: pd.DataFrame, tailings: float, year: str = "2002") -> str:
     """Exercise 10.1: the ``Content`` the Mill books into ``Tailings`` in ``year``, read
     from a PSUT table, to 1 %."""
-    rows = table[(table["period"] == year) & (table["valuation"] == toy.CONTENT)
+    rows = table[(table["period"] == year) & (table["valuation"] == toy_world.CONTENT)
                  & (table["to_sector"] == "Tailings")]
     if len(rows) != 1:
         raise ValueError(f"expected one Mill → Tailings row in {year}, found {len(rows)}")
     expected = float(rows["val"].iloc[0])
-    toy._close(tailings, expected, f"Mill → Tailings {year}", rtol=1e-2)
-    return f"✓ 10.1  Mill → Tailings {year}: {expected:.3f} {toy.UNITS[toy.CONTENT]}"
+    toy_score.assert_close(tailings, expected, f"Mill → Tailings {year}", rtol=1e-2)
+    unit = toy_world.UNITS[toy_world.CONTENT]
+    return f"✓ 10.1  Mill → Tailings {year}: {expected:.3f} {unit}"

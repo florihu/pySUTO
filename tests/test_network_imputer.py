@@ -879,7 +879,7 @@ def test_region_resolved_grade_overlay_twin_map(tmp_path):
     per edge (most-specific wins), leaving un-overlaid sectors on the global
     value — the mechanism that makes CO/Ore Mass twins region×year-aware."""
     from pysuto.relation.param_relation import (
-        ParamRelationResolver, conc_twin_map, get_edge_cache,
+        ParamRelationResolver, conc_twin_map,
     )
 
     acc = _BiAcc()
@@ -901,7 +901,6 @@ def test_region_resolved_grade_overlay_twin_map(tmp_path):
     _write(og, [_og_row("oregradeconcsupplya2020", "A", 0.2),
                 _og_row("oregradeconcsupplyb2020", "B", 0.4)])
 
-    get_edge_cache(acc)
     resolver = ParamRelationResolver(acc)
     m = conc_twin_map(str(conc), resolver)
     conc_twin_map(str(og), resolver, m)

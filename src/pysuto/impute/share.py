@@ -53,7 +53,7 @@ import numpy as np
 
 from pysuto.logging import get_logger
 from pysuto.lp import P_DEFAULT
-from pysuto.relation.param_relation import expand_edge_index
+from pysuto.relation.edge_catalog import edge_catalog
 from pysuto.relation.params import WILDCARD, read_params
 
 from .base import BaseImputer
@@ -169,17 +169,18 @@ class ShareImputer(BaseImputer):
     # ------------------------------------------------------------------
     def writer_scope(self, acc) -> np.ndarray:
         """The stock-change legs: every declared net-change edge."""
-        ei = expand_edge_index(acc.edge_index, acc.node_index)
+        ei = edge_catalog(acc).frame
         scope = np.zeros(acc.n_edges, dtype=bool)
         for leg in self.legs:
             scope[self._sel(ei, leg.net)["edge_id"].to_numpy(dtype=np.int64)] = True
         return scope
 
     def impute(self, ledger, step, acc_struct) -> None:
-        ei = expand_edge_index(acc_struct.edge_index, acc_struct.node_index)
+        cat = edge_catalog(acc_struct)
+        ei = cat.frame
         for leg in self.legs:
             if leg.mode == "transfer":
-                self._transfer(leg, ledger, ei, step)
+                self._transfer(leg, ledger, cat, step)
             else:
                 self._seed(leg, ledger, ei, step)
 
@@ -196,25 +197,28 @@ class ShareImputer(BaseImputer):
         return max(k * abs(base_val), k * self.scale_abs_floor)
 
     # ---- transfer: share = net/base carried across the region's years ----
-    def _transfer(self, leg, ledger, ei, step) -> None:
+    def _transfer(self, leg, ledger, cat, step) -> None:
         f = ledger.f
         ind  = leg.sector
+        ei   = cat.frame
         net  = self._sel(ei, leg.net)
-        base_sel = [self._sel(ei, s) for s in leg.base]
         base_txt = "+".join(s[0] for s in leg.base)
 
-        for (region, val), grp in net.groupby(["region_to", "valuation"]):
+        # base[time] = list of edge_ids (the base selectors, in selector order) per
+        # (region, val); net[time] = the edge_id (the last when a time holds several)
+        by = ("region_to", "valuation")
+        base_ids = np.concatenate(
+            [self._sel(ei, b)["edge_id"].to_numpy(dtype=np.int64) for b in leg.base])
+        base_by_key = {s.key: s.by_time() for s in cat.series(base_ids, by=by)}
+
+        net_ids = net["edge_id"].to_numpy(dtype=np.int64)
+        for s in cat.series(net_ids, by=by, sort_keys=True):
+            region = s.value("region_to")
             p95 = self._p95.get((ind, region))
             if p95 is None:
                 continue
-            net_ser = {str(t): int(e) for t, e in zip(grp["time"], grp["edge_id"])}
-
-            # base[time] = list of edge_ids (the base selectors) for this (region, val)
-            base_ser: dict[str, list[int]] = {}
-            for bsel in base_sel:
-                b = bsel[(bsel["region_to"] == region) & (bsel["valuation"] == val)]
-                for t, e in zip(b["time"], b["edge_id"]):
-                    base_ser.setdefault(str(t), []).append(int(e))
+            net_ser = {t: ids[-1] for t, ids in s.by_time().items()}
+            base_ser = base_by_key.get(s.key, {})
 
             def base_of(t):
                 ids = base_ser.get(t)

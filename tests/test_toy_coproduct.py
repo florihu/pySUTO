@@ -23,7 +23,7 @@ import pytest
 
 from pysuto import acc_store
 from pysuto.case import resolve_case
-from pysuto.tutorial import toy, toy_coproduct
+from pysuto.tutorial import toy, toy_coproduct, toy_world
 from pysuto.registry import ConstraintRunRegistry, OptimRunRegistry
 
 REPO = Path(__file__).resolve().parents[1]
@@ -40,7 +40,7 @@ def chain(tmp_path_factory):
     assert proc.returncode == 0, f"{proc.stdout[-1500:]}\n{proc.stderr[-3000:]}"
     printed = {line.split()[0]: line.split()[1:] for line in proc.stdout.splitlines()}
     ids = {s: printed[s][0] for s in ("imp", "const", "opt", "uncprop", "psut")}
-    acc = acc_store.load(toy.ACC_ID_COPRODUCT,
+    acc = acc_store.load(toy_world.ACC_ID_COPRODUCT,
                                    storage_dir=str(root / "proc" / "acc"))
     return {"root": root, "ids": ids, "acc": acc}
 
@@ -49,14 +49,14 @@ def test_the_case_is_the_toy_under_its_own_id():
     case = resolve_case("toy_coproduct")
     assert case == dataclasses.replace(toy_coproduct.CASE, case_source="alias:toy_coproduct",
                                        case_sha256=case.case_sha256)
-    assert (case.id, case.acc_id) == ("toy_coproduct", toy.ACC_ID_COPRODUCT)
+    assert (case.id, case.acc_id) == ("toy_coproduct", toy_world.ACC_ID_COPRODUCT)
     assert case.imp is toy.CASE.imp and case.const is toy.CASE.const
 
 
 def test_the_truth_balances_every_node_with_dust_and_leaves_the_toy_alone():
-    frame = toy.truth(coproduct=True)
-    assert len(frame) == 480 and len(toy.truth()) == 420
-    entity = {s["name"]: s["entity"] for s in toy.acc_spec(True)["sectors"]}
+    frame = toy_world.truth(coproduct=True)
+    assert len(frame) == 480 and len(toy_world.truth()) == 420
+    entity = {s["name"]: s["entity"] for s in toy_world.acc_spec(True)["sectors"]}
     for valuation, sub in frame.groupby("valuation"):
         inflow  = sub.groupby(["time", "to_region", "to_sector"])["value"].sum()
         outflow = sub.groupby(["time", "from_region", "from_sector"])["value"].sum()
@@ -68,9 +68,9 @@ def test_the_truth_balances_every_node_with_dust_and_leaves_the_toy_alone():
         assert np.allclose(both.iloc[:, 3], both.iloc[:, 4], rtol=1e-12), valuation
     pooled = frame[(frame["from_sector"] == "Smelting")
                    & frame["to_sector"].isin(["Metal", "Dust"])
-                   & (frame["valuation"] == toy.CONTENT)]
+                   & (frame["valuation"] == toy_world.CONTENT)]
     inputs = frame[(frame["to_sector"] == "Smelting")
-                   & (frame["valuation"] == toy.CONTENT)]
+                   & (frame["valuation"] == toy_world.CONTENT)]
     ratio = (pooled.groupby(["time", "from_region"])["value"].sum()
              / inputs.groupby(["time", "to_region"])["value"].sum().rename_axis(
                  ["time", "from_region"]))
@@ -107,7 +107,7 @@ def test_one_unknown_product_is_filled_by_the_sum_and_two_unknown_stay_open(chai
     log = pd.read_parquet(root / "proc" / "imp" / ids["imp"] / "imputation_log.parquet")
     em = acc.edge_meta.set_index("edge_id")
     dust = em.index[(em["from_sector"] == "Smelting") & (em["to_sector"] == "Dust")
-                    & (em["valuation"] == toy.CONTENT)]
+                    & (em["valuation"] == toy_world.CONTENT)]
     rows = log[log["edge_id"].isin(dust)]
     by_year = {(em.loc[e, "from_region"], em.loc[e, "time"]): m
                for e, m in zip(rows["edge_id"], rows["method"])}
