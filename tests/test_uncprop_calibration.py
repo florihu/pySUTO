@@ -193,6 +193,7 @@ def _birge_stub(**counts):
                                "sense": ["eq", "eq", "eq", "le"],
                                "time": "2020"}),
         a0=np.array([10.0, 5.0, 2.0]), sigma_a=np.array([2.0, 1.0, 4.0]),
+        a_prior_global=np.array([10.0, 5.0, 2.0]),
         l=np.zeros(3), u=np.full(3, 100.0),
         timestep_data={"2020": {"c": np.zeros(4),
                                 "sigma_c": np.array([0.0, 1.5, 0.5, 0.0])}},
@@ -336,7 +337,8 @@ def _interval_stub(config=None):
         G=G, G_blocks={"2020": G},
         row_meta=pd.DataFrame({"type": ["bound", "bound"], "variant": ["lower", "lower"],
                                "sense": ["le", "le"], "time": "2020"}),
-        a0=a.copy(), sigma_a=np.full(3, 2.0), l=np.zeros(3), u=np.full(3, 100.0),
+        a0=a.copy(), a_prior_global=a.copy(), sigma_a=np.full(3, 2.0),
+        l=np.zeros(3), u=np.full(3, 100.0),
         timestep_data={"2020": {"c": np.array([-2.0, 0.0]), "sigma_c": np.zeros(2)}},
     )
     unc = SimpleNamespace(alpha=0.05, per_timestep={"2020": SimpleNamespace(

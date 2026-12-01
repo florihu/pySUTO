@@ -8,7 +8,7 @@ One row per edge × year of a persisted ``UncPropResult``, joined to the opt run
 ``a*`` and prior and to the const run's σ_a. Vocabulary follows GLOSSARY.md:
 
 * ``sigma_a``      — the prior σ **conditioned** with the rules Stage 5 (and the
-  QP) applied (:meth:`pysuto._conditioning.Conditioning.prior`), so ``kappa`` and
+  QP) applied (:meth:`pysuto._conditioning.Conditioning.prior_of`), so ``kappa`` and
   ``z`` are the numbers the posterior was computed from;
 * ``kappa``        — **posterior contraction** ``1 − σ_a*² / σ_a²``;
 * ``z``            — the standardised **defect** ``(a* − a_prior) / σ_a``;
@@ -184,7 +184,7 @@ class UncPropStatsDiagnostic:
     # ------------------------------------------------------------------
 
     def _sigma_a(self) -> np.ndarray:
-        _, s = self._cfg.conditioning.prior(self._cr.a0, self._cr.sigma_a)
+        _, s = self._cfg.conditioning.prior_of(self._cr)
         return s
 
     def _prior_classes(self):

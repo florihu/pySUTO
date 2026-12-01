@@ -170,9 +170,8 @@ class SolverStatsDiagnostic:
         return self._lhs_prior
 
     def _cold_prior(self) -> np.ndarray:
-        """Global cold prior (``a_prior_global`` when available, else legacy ``a0``)."""
-        cold = getattr(self._cr, "a_prior_global", None)
-        return np.asarray(cold if cold is not None else self._cr.a0, dtype=float)
+        """Global cold prior (``a_prior_global``)."""
+        return np.asarray(self._cr.a_prior_global, dtype=float)
 
     def _prior_vector(self, year: str) -> np.ndarray:
         """The prior the objective used for ``year``, as a global ``(E,)`` vector.
@@ -214,7 +213,7 @@ class SolverStatsDiagnostic:
                 continue
             a_post[m]  = np.asarray(self._sol.F, dtype=float)[m]
             a_prior[m] = self._prior_vector(y)[m]
-        _, sigma_a = self._cond.prior(self._cold_prior(), self._cr.sigma_a)
+        _, sigma_a = self._cond.prior_of(self._cr)
         defect = a_post - a_prior
         with np.errstate(divide="ignore", invalid="ignore"):
             z = np.where(sigma_a > 0, defect / sigma_a, np.nan)

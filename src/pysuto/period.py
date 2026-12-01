@@ -183,9 +183,8 @@ class PeriodQP:
     conditioning:
         The σ floors; conditions σ_a here and σ_c of the soft rows on first use.
     prior:
-        ``conditioning.prior(run.a_prior_global, run.sigma_a)``, when the caller has
-        conditioned it once for every period (the ceiling is a global maximum). ``None``
-        conditions it here.
+        ``conditioning.prior_of(run)``, when the caller has conditioned it once for
+        every period (the ceiling is a global maximum). ``None`` conditions it here.
     qp_variables:
         ``"flows"`` solves for ``a``; ``"defects"`` for ``d = a − a_prior`` (same P and
         A, ``q = 0``, ``b = c − G·a_prior``).
@@ -215,7 +214,7 @@ class PeriodQP:
         self.qp_variables = qp_variables
         self._conditioning = conditioning
         self._run          = run
-        a_0, sigma_a = (conditioning.prior(run.a_prior_global, run.sigma_a)
+        a_0, sigma_a = (conditioning.prior_of(run)
                         if prior is None else prior)
         self.cols     = run.edge_cols_by_t[label]
         self.rows     = np.where(run.row_meta["time"].astype(str).to_numpy() == label)[0]

@@ -77,6 +77,17 @@ class TestConditioning:
                          hard_mask=np.array([True, False, False])),
             [0.0, 4.0, 9.0])
 
+    def test_prior_of_conditions_the_cold_prior_and_sigma_a_of_a_run(self):
+        class _Run:
+            a_prior_global = np.array([0.0, 1e6])
+            sigma_a        = np.array([1e-12, 1e-12])
+            a0             = np.array([7.0, 7.0])       # never the source
+        cond = Conditioning()
+        a, s = cond.prior_of(_Run())
+        a_ref, s_ref = cond.prior(_Run.a_prior_global, _Run.sigma_a)
+        np.testing.assert_array_equal(a, a_ref)
+        np.testing.assert_array_equal(s, s_ref)
+
     def test_from_stage_config_reads_the_record_and_fills_the_defaults(self, caplog):
         rec = {**DEFAULT_CONDITIONING, "sigma_c_floor": 5e-9, "prior_mode": "cold"}
         assert Conditioning.from_stage_config(rec).sigma_c_floor == 5e-9
