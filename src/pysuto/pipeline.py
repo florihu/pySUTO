@@ -17,14 +17,14 @@ holds the stage lock of the data dir around each child. The module never imports
 resolve the case reference with the one resolver of :mod:`pysuto.case`.
 
     base  = Chain.from_opt_run("opt_20261020_112726_2f451f31")
-    chain = Pipeline(steps=("imp", "const", "opt"), base=base, case="scripts/copper.py").run(
-        {"imp.P_PROP": 1.5, "const.P_PROP": 1.5}, label="p = 1.5")
+    pipe  = Pipeline(steps=("imp", "const", "opt"), base=base, case="scripts/copper.py")
+    chain = pipe.run({"imp.P_PROP": 1.5, "const.P_PROP": 1.5}, label="p = 1.5")
 
 A chain can also start at Stage 1 and end at Stage 6: the steps are
 :data:`ALL_STEPS`, ``python -m pysuto run --case <id> --from <stage> --to <stage>`` runs
 them (:mod:`pysuto.__main__`), and a step past ``feed`` reads its upstream from the base
 chain. The ``feed`` step is the case's Stage 1 hook (``CaseSpec.stage1``), run in its
-child like every step; ``uncprop`` and ``psut`` take no knobs.
+child like every step; the ``feed`` step takes no knobs.
 
 Override keys are ``<stage>.<KNOB>``, after scikit-learn's ``step__param``. Knobs that
 must share one value across stages are listed in :data:`TIED`.
@@ -71,9 +71,11 @@ from pysuto.steps import ALL_STEPS, STEP_TABLE, DataLayout, find_step
 
 _log = get_logger("pysuto.pipeline")
 
-# The stages a pipeline sweeps by default, in order (a sweep varies the knobs of the
-# stages that take any), and every step a pipeline can run (:mod:`pysuto.steps`).
-STEPS = tuple(s.name for s in STEP_TABLE if s.knobs is not None)
+# The stages a pipeline sweeps by default, in order: the stages whose knobs a sweep
+# varies, Stages 2–4. Stage 5 and 6 have knobs too (``Pipeline(steps=...)`` takes them) but
+# a sweep keeps no posterior or PSUT per point; every step a pipeline can run is
+# :data:`~pysuto.steps.ALL_STEPS`.
+STEPS = ("imp", "const", "opt")
 
 # Knobs that must share one value whenever both stages run (the cross-stage Lp
 # exponent: "P_PROP must match", the copper case's Stage 2 and Stage 3 sections).
@@ -209,7 +211,7 @@ class Pipeline:
             if stage not in by_stage:
                 raise KeyError(f"override {key!r}: stage {stage!r} is not among the "
                                f"pipeline's steps {self.steps}")
-            if stage not in STEPS:
+            if not find_step(stage).knobs:
                 raise KeyError(f"override {key!r}: the {stage} step takes no knobs")
             by_stage[stage][knob] = value
         for tie in TIED:

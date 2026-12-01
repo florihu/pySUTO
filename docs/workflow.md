@@ -4,7 +4,7 @@ How a run is made and recorded: the driver walk-through, the run ids, the sideca
 
 > Contributors / LLM assistants: see [CLAUDE.md](../CLAUDE.md) for behavioural rules.
 
-> **Tuning knobs are UPPER_CASE names**: the Stage 2 and 3 knobs (`P_PROP`, `Q_REG`, `ALPHA_MIN_REG`, `FLAT_DEFAULT_CV`, time-imputer settings, Stage 3 σ floors) are fields of the copper case spec ([scripts/copper.py](../scripts/copper.py), #120), the others constants in the `# USER CONFIGURATION` block of [stages.py](../src/pysuto/stages.py) (solver tolerances, #186). [`config/config.yaml`](../config/config.yaml) holds only `pipeline.acc_id`; `load_config()` parses nothing else. Modules keep their existing kwarg signatures, so library use (tests, REPL) still works with module defaults.
+> **Tuning knobs are UPPER_CASE names**: the Stage 2 and 3 knobs (`P_PROP`, `Q_REG`, `ALPHA_MIN_REG`, `FLAT_DEFAULT_CV`, time-imputer settings, Stage 3 σ floors) are fields of the copper case spec ([scripts/copper.py](../scripts/copper.py), #120), the others fields of the knob sets `OptKnobs`, `UncpropKnobs` and `PsutKnobs` in the `# USER CONFIGURATION` block of [knobs.py](../src/pysuto/knobs.py) (solver tolerances). [`config/config.yaml`](../config/config.yaml) holds only `pipeline.acc_id`; `load_config()` parses nothing else. Modules keep their existing kwarg signatures, so library use (tests, REPL) still works with module defaults.
 
 ```python
 from pysuto.acc import AccountingStructure
@@ -294,16 +294,18 @@ input-bytes that produced it.
 
 ## Pipeline and knobs
 
-A **knob** is an UPPER_CASE name of a stage: for Stages 2 and 3 a field of the case spec's section, which `--set` replaces
-([case.py](../src/pysuto/case.py), #120), for Stage 4 a constant of the `# USER CONFIGURATION` block of
-[stages.py](../src/pysuto/stages.py) (`OPT_KNOBS`, #186). Every stage is a subcommand of the package command, built from the one
-table of [steps.py](../src/pysuto/steps.py) (`STEP_TABLE`, #244). The Stage 2–4 subcommands take `--set KNOB=VALUE`
-(repeatable; VALUE a Python literal, type-checked against the constant before the stage
+A **knob** is an UPPER_CASE field of a stage's `KnobSet` ([knobs.py](../src/pysuto/knobs.py)): the case spec's
+section for Stages 2 and 3 ([case.py](../src/pysuto/case.py), #120), `OptKnobs`, `UncpropKnobs` and `PsutKnobs` for
+Stages 4–6 (their defaults are the `# USER CONFIGURATION` block of `knobs.py`). `CaseSpec.knobs_for(stage, overrides)` is
+the one place a stage's knobs are resolved: the defaults, then the case's `driver_knobs`, then the overrides, each
+checked against the type of the default. Every stage is a subcommand of the package command, built from the one
+table of [steps.py](../src/pysuto/steps.py) (`STEP_TABLE`, #244). The Stage 2–6 subcommands take `--set KNOB=VALUE`
+(repeatable; VALUE a Python literal, type-checked against the default before the stage
 loads anything) and `--run-id-file PATH`; the applied pairs land in the sidecar's
-`stage_config["overrides"]` beside the effective values, which the existing keys keep
-recording ([knobs.py](../src/pysuto/knobs.py), #100). The Stage 2 and Stage 3 `stage_config`
-records every knob of the case's section (`Section.recorded`, under the lower-case name of
-the knob) plus the values of the section's optional `extra_config` hook. For example:
+`stage_config["overrides"]` of Stages 2–6, beside the effective values (Stage 5 records its four
+knobs under their lower-case names, Stage 6 its `primary`). The `stage_config`
+of Stages 2–4 records every knob of the `KnobSet` (`KnobSet.recorded`, under the lower-case name of
+the knob) plus, for Stages 2 and 3, the values of the section's optional `extra_config` hook. For example:
 
 ```bash
 python -m pysuto opt --case scripts/copper.py --data-dir data --const-run-id <id> \
@@ -315,7 +317,7 @@ Every stage subcommand takes `--case` (required), `--data-dir` (required), `--la
 | Option | `feed` | `imp` (2) | `const` (3) | `opt` (4) | `uncprop` (5) | `psut` (6) |
 |---|---|---|---|---|---|---|
 | upstream run | none | `--feed-run-id` (repeatable) | `--imp-run-id` | `--const-run-id` | `--opt-run-id` | `--opt-run-id` |
-| `--set` (knobs) | no | yes | yes | yes | no: no knobs (constants of `stages`) | no: its one knob is `--primary` |
+| `--set` (knobs) | no | yes | yes | yes | yes (`ALPHA`, `BIND_TOL`, `RANK_TOL`, `EXCLUDE_SCALE_TOTALS`) | yes (`PRIMARY`; the flag `--primary` wins over it) |
 | `--config` | no | yes | yes | no: Stage 4 reads the acc id from the const sidecar | no | no |
 | run directories | none | `--imp-dir` (output) | `--imp-dir` (input), `--const-dir` (output) | `--const-dir` (input) | none | none |
 | own flags | none | `--pin-inputs-from` | none | `--prior-mode cold\|warm` | none | `--primary`, `--timesteps`, `--sankey`, `--figs-dir`, `--no-png` |
