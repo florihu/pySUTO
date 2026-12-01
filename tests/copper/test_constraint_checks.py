@@ -11,6 +11,9 @@ Fixtures are the toy accounting structures of ``test_constraints.py``.
 
 from __future__ import annotations
 
+import os
+import sys
+
 import csv
 import types
 
@@ -19,6 +22,8 @@ import pandas as pd
 import pytest
 import scipy.sparse as sp
 
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))   # _engine_knobs
+from _engine_knobs import engine_knobs  # noqa: E402
 from test_constraints import _make_toy_acc, _make_toy_agg_result, _make_two_valuation_acc
 
 from pysuto.constraints import (
@@ -41,7 +46,7 @@ def _engine(acc, tmp_path, **kw):
     args = dict(sigma_a_cv_min=0.0, sigma_a_abs_floor=0.0, sigma_c_cv_min=0.0,
                 sigma_c_abs_floor=0.0, nodata_anchor_cv=0.0)
     args.update(kw)
-    return ConstraintEngine(acc, storage_dir=str(tmp_path), **args)
+    return ConstraintEngine(acc, storage_dir=str(tmp_path), knobs=engine_knobs(**args))
 
 
 class _StubBuilder(BaseConstraintBuilder):

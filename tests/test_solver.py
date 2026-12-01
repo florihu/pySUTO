@@ -30,6 +30,8 @@ import re
 import numpy as np
 import pandas as pd
 import pytest
+
+from _engine_knobs import engine_knobs
 import scipy.sparse as sp
 
 # The keyword arguments that belong to the ClarabelBackend rather than the Solver.
@@ -287,7 +289,7 @@ class TestPersist:
 
         acc = _make_toy_acc()
         agg = _make_toy_agg_result(acc)
-        engine = ConstraintEngine(acc, storage_dir=str(tmp_path / "const"), sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(acc, storage_dir=str(tmp_path / "const"), knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         cr = engine.run(agg, timesteps=["2020", "2021"], persist=False)
 
@@ -383,7 +385,7 @@ class TestLowerBoundsEnforced:
             flat_prior = np.zeros(3, dtype=bool)
 
         storage_dir = str(tmp_path / "const")
-        engine = ConstraintEngine(acc, storage_dir=storage_dir, sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(acc, storage_dir=storage_dir, knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         engine.register(FlowBoundsBuilder(enforce_lower=enforce))
         cr = engine.run(_Agg(), timesteps=["2020"], persist=False)
@@ -423,7 +425,7 @@ class TestEngineToSolverIntegration:
         acc = _make_toy_acc()
         agg = _make_toy_agg_result(acc)
         storage_dir = str(tmp_path / "const")
-        engine = ConstraintEngine(acc, storage_dir=storage_dir, sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(acc, storage_dir=storage_dir, knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         cr = engine.run(agg, timesteps=["2020", "2021"], persist=False)
         return acc, cr, storage_dir
@@ -545,7 +547,7 @@ class TestEngineToSolverIntegration:
         acc = _make_toy_acc()
         agg = _make_toy_agg_result(acc)
         storage_dir = str(tmp_path / "const")
-        engine = ConstraintEngine(acc, storage_dir=storage_dir, sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(acc, storage_dir=storage_dir, knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         engine.register(RatioConstraintBuilder.from_csv(csv_path, acc, sigma_rel_floor=0.02, scale_abs_floor=1.0))
         cr = engine.run(agg, timesteps=["2020", "2021"], persist=False)

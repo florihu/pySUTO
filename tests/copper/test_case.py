@@ -7,6 +7,9 @@ the toy sections below are built in this module.
 """
 from __future__ import annotations
 
+import os
+import sys
+
 import ast
 import dataclasses
 import json
@@ -16,6 +19,8 @@ from typing import Optional
 
 import pytest
 
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))   # _engine_knobs
+from _engine_knobs import EngineKnobFields  # noqa: E402
 from pysuto.case import (Cascade, CascadeStep, CaseContext, CaseSpec, ConstSection,
                          FillEntry, ImpSection)
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
@@ -43,7 +48,7 @@ class _ToyImp(ImpSection):
 
 
 @dataclass(frozen=True)
-class _ToyConst(ConstSection):
+class _ToyConst(EngineKnobFields, ConstSection):
     ANCHOR_CV: float = 0.01
     MODE:      str   = "soft"
 
@@ -59,7 +64,8 @@ class TestSection:
         assert _toy().imp.knobs() == {"CASCADE_ORDER": (), "CASCADE_MAX_ITER": 10,
                                       "MIN_FLOW_KT": 0.01, "P_PROP": 1.3, "Q_REG": 3.0,
                                       "ALPHA_MIN_REG": 0.05, "TIME_WINDOW": 3, "AREF": None}
-        assert _toy().const.knobs() == {"P_PROP": 1.3, "ANCHOR_CV": 0.01, "MODE": "soft"}
+        assert list(_toy().const.knobs())[-2:] == ["ANCHOR_CV", "MODE"]
+        assert _toy().const.knobs()["P_PROP"] == 1.3
 
     def test_with_knobs_replaces_the_fields_and_leaves_the_case_alone(self):
         toy = _toy()

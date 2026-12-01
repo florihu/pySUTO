@@ -109,11 +109,7 @@ imp_run_id = imp_registry.register(
 )
 
 # ── Stage 3: build the constraint system ──────────────────────────────────
-const_engine = ConstraintEngine(
-    acc_struct=acc, p=P_PROP,
-    sigma_a_cv_min=SIGMA_A_CV_MIN, sigma_a_abs_floor=SIGMA_A_ABS_FLOOR,
-    sigma_c_cv_min=SIGMA_C_CV_MIN, sigma_c_abs_floor=SIGMA_C_ABS_FLOOR,
-    nodata_anchor_cv=NODATA_ANCHOR_CV)
+const_engine = ConstraintEngine(acc_struct=acc, knobs=CASE.const.engine_knobs())
 const_engine.register(MassBalanceBuilder())
 const_engine.register(SumConstraintBuilder.from_mask_anchor(
     acc, mask="supply", anchor_values=agg_result.f_agg, sigma_cv=0.05, p=P_PROP))

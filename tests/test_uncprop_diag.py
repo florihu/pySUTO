@@ -23,6 +23,8 @@ matplotlib.use("Agg")  # headless backend before any pyplot import
 
 import numpy as np
 import pytest
+
+from _engine_knobs import engine_knobs
 from test_solver import make_solver  # type: ignore
 from test_uncprop import _stub_runs  # type: ignore
 
@@ -44,7 +46,7 @@ def _block_run(tmp_path, monkeypatch, agg_id=""):
     from pysuto.constraints import ConstraintEngine, MassBalanceBuilder
 
     acc = _make_toy_acc()
-    engine = ConstraintEngine(acc, storage_dir=str(tmp_path / "const"), sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+    engine = ConstraintEngine(acc, storage_dir=str(tmp_path / "const"), knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
     engine.register(MassBalanceBuilder())
     cr = engine.run(_make_toy_agg_result(acc), timesteps=["2020", "2021"], persist=False)
 

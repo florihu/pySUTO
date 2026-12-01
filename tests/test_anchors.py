@@ -18,7 +18,7 @@ import pytest
 
 import pysuto.constraints as constraints_pkg
 from pysuto.tutorial import toy, toy_world
-from pysuto.constraints import ConstraintEngine, anchors
+from pysuto.constraints import anchors
 
 
 @pytest.fixture(scope="module")
@@ -175,10 +175,11 @@ def test_nodata_anchor_exempt_spares_data_aware_sectors_in_listed_region_years(
 # the library keeps no case's sector list
 # =============================================================================
 
-def test_engine_spares_no_sector_from_the_pin_unless_the_case_names_them(toy_acc):
-    import inspect
-    assert inspect.signature(ConstraintEngine).parameters[
-        "pin_exclude_sectors"].default == ()
+def test_engine_knobs_spare_no_sector_from_the_pin_unless_the_case_names_them(toy_acc):
+    from dataclasses import MISSING, fields
+    from pysuto.constraints.engine import EngineKnobs
+    assert {f.name: f.default for f in fields(EngineKnobs)}[
+        "pin_exclude_sectors"] is MISSING
     flat = np.ones(toy_acc.n_edges, dtype=bool)
     assert anchors.pin_mask(flat, toy_acc, ()).all()
     named = anchors.pin_mask(flat, toy_acc, ("Ore",))

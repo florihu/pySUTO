@@ -9,6 +9,8 @@ working directory would show up there.
 """
 from __future__ import annotations
 
+import sys
+
 import os
 from pathlib import Path
 
@@ -21,6 +23,8 @@ import pytest
 
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
 from copper_case import copper
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))   # _engine_knobs
+from _engine_knobs import engine_knobs  # noqa: E402
 from pysuto.steps import find_step
 
 CASE = copper.CASE
@@ -86,9 +90,7 @@ def _make_case(root: Path) -> dict:
         sigma_agg = np.ones(acc.n_edges)
         flat_prior = np.zeros(acc.n_edges, dtype=bool)
 
-    engine = ConstraintEngine(acc_store.load("toy", storage_dir=acc_dir),
-                              storage_dir=str(data / "proc" / "const"),
-                              sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+    engine = ConstraintEngine(acc_store.load("toy", storage_dir=acc_dir), storage_dir=str(data / "proc" / "const"), knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
     engine.register(MassBalanceBuilder())
     cr = engine.run(_Agg(), timesteps=["2020", "2021"], persist=True, label="case",
                     parents={"inputs": {"acc": entry}, "upstream": {}})
