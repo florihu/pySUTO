@@ -30,6 +30,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+
+from _engine_knobs import engine_knobs
 import scipy.sparse as sp
 
 # ---------------------------------------------------------------------------
@@ -625,15 +627,7 @@ class TestUnitMixingCheck:
 
         # Build the engine + a minimal agg_result for toy_acc_2val.
         agg = _make_toy_agg_result(toy_acc_2val, seed=42)
-        engine = ConstraintEngine(
-            acc_struct=toy_acc_2val,
-            storage_dir=str("/tmp/test_const_runs"),
-            sigma_a_cv_min=0.0,
-            sigma_a_abs_floor=0.0,
-            sigma_c_cv_min=0.0,
-            sigma_c_abs_floor=0.0,
-            nodata_anchor_cv=0.3
-        )
+        engine = ConstraintEngine(acc_struct=toy_acc_2val, storage_dir=str("/tmp/test_const_runs"), knobs=engine_knobs(sigma_a_cv_min=0.0, sigma_a_abs_floor=0.0, sigma_c_cv_min=0.0, sigma_c_abs_floor=0.0, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
 
         # Run once to obtain a valid baseline run, then mutate G + row_meta
@@ -675,15 +669,7 @@ class TestUnitMixingCheck:
         from pysuto.constraints.validate import validate
 
         agg = _make_toy_agg_result(toy_acc_2val, seed=7)
-        engine = ConstraintEngine(
-            acc_struct=toy_acc_2val,
-            storage_dir=str("/tmp/test_const_runs"),
-            sigma_a_cv_min=0.0,
-            sigma_a_abs_floor=0.0,
-            sigma_c_cv_min=0.0,
-            sigma_c_abs_floor=0.0,
-            nodata_anchor_cv=0.3
-        )
+        engine = ConstraintEngine(acc_struct=toy_acc_2val, storage_dir=str("/tmp/test_const_runs"), knobs=engine_knobs(sigma_a_cv_min=0.0, sigma_a_abs_floor=0.0, sigma_c_cv_min=0.0, sigma_c_abs_floor=0.0, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         cr = engine.run(
             agg_result=agg,
@@ -1531,7 +1517,7 @@ class TestFlowBoundsBuilder:
     def test_flow_bounds_carried_in_run(self, toy_acc, toy_agg_result):
         """ConstraintEngine.run() carries non-default bounds in cr.u / cr.l."""
         from pysuto.constraints import ConstraintEngine, FlowBoundsBuilder
-        engine = ConstraintEngine(toy_acc, storage_dir="/tmp/test_fbb_run", sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(toy_acc, storage_dir="/tmp/test_fbb_run", knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(FlowBoundsBuilder())
         run = engine.run(toy_agg_result, timesteps=["2020"], persist=False)
         # toy_acc has edge 0 with upper=100
@@ -1548,7 +1534,7 @@ class TestConstraintEngine:
         """G.shape=(M, E), c.shape=(M,), sigma_c.shape=(M,); u/l.shape=(E,)."""
         from pysuto.constraints import ConstraintEngine, MassBalanceBuilder
 
-        engine = ConstraintEngine(toy_acc, storage_dir="/tmp/test_const_engine", sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(toy_acc, storage_dir="/tmp/test_const_engine", knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         run = engine.run(toy_agg_result, timesteps=["2020"], persist=False)
 
@@ -1572,7 +1558,7 @@ class TestConstraintEngine:
         from pysuto.lp import lp_combine
 
         cv_min, floor, p = 0.05, 1e-6, 1.3
-        engine = ConstraintEngine(toy_acc, storage_dir="/tmp/test_const_eq_s7", sigma_a_cv_min=cv_min, sigma_a_abs_floor=floor, sigma_c_cv_min=0.0, sigma_c_abs_floor=0.0, nodata_anchor_cv=0.0, p=p)
+        engine = ConstraintEngine(toy_acc, storage_dir="/tmp/test_const_eq_s7", knobs=engine_knobs(sigma_a_cv_min=cv_min, sigma_a_abs_floor=floor, sigma_c_cv_min=0.0, sigma_c_abs_floor=0.0, nodata_anchor_cv=0.0, p=p))
         engine.register(MassBalanceBuilder())
         run = engine.run(toy_agg_result, timesteps=["2020"], persist=False)
 
@@ -1586,7 +1572,7 @@ class TestConstraintEngine:
         """G matrix is identical for two different timesteps."""
         from pysuto.constraints import ConstraintEngine, MassBalanceBuilder
 
-        engine = ConstraintEngine(toy_acc, storage_dir="/tmp/test_const_tiv", sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(toy_acc, storage_dir="/tmp/test_const_tiv", knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         run = engine.run(toy_agg_result, timesteps=["2020", "2021"], persist=False)
 
@@ -1600,7 +1586,7 @@ class TestConstraintEngine:
         """row_meta has one row per G row; required columns present."""
         from pysuto.constraints import ConstraintEngine, MassBalanceBuilder
 
-        engine = ConstraintEngine(toy_acc, storage_dir="/tmp/test_const_meta", sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(toy_acc, storage_dir="/tmp/test_const_meta", knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         run = engine.run(toy_agg_result, timesteps=["2020"], persist=False)
 
@@ -1612,7 +1598,7 @@ class TestConstraintEngine:
         """Engine with no builders produces an empty G but valid ConstraintRun."""
         from pysuto.constraints import ConstraintEngine
 
-        engine = ConstraintEngine(toy_acc, storage_dir="/tmp/test_const_empty", sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(toy_acc, storage_dir="/tmp/test_const_empty", knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         run    = engine.run(toy_agg_result, timesteps=["2020"], persist=False)
         assert run.G.shape == (0, toy_acc.n_edges)
 
@@ -1648,7 +1634,7 @@ class TestConstraintEngine:
                 "value_min": "0.5", "value_max": "2.0", "bound_lower": "", "bound_upper": "",
             })
 
-        engine = ConstraintEngine(toy_acc, storage_dir="/tmp/test_const_multi", sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(toy_acc, storage_dir="/tmp/test_const_multi", knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         engine.register(RatioBoundBuilder.from_csv(csv_path, toy_acc))
         run = engine.run(toy_agg_result, timesteps=["2020"], persist=False)
@@ -1672,7 +1658,7 @@ class TestConstraintRunRegistry:
         from pysuto.constraints import ConstraintEngine, MassBalanceBuilder
         from pysuto.registry import ConstraintRunRegistry
         storage = str(tmp_path / "const")
-        engine  = ConstraintEngine(toy_acc, storage_dir=storage, sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine  = ConstraintEngine(toy_acc, storage_dir=storage, knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         run = engine.run(toy_agg_result, timesteps=["2020"], persist=True)
 
@@ -1696,7 +1682,7 @@ class TestConstraintRunRegistry:
         from pysuto.registry import ConstraintRunRegistry
         storage = str(tmp_path / "const2")
         for _ in range(2):
-            engine = ConstraintEngine(toy_acc, storage_dir=storage, sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+            engine = ConstraintEngine(toy_acc, storage_dir=storage, knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
             engine.register(MassBalanceBuilder())
             engine.run(toy_agg_result, timesteps=["2020"], persist=True)
 
@@ -1824,7 +1810,7 @@ class TestRatioPerTimestepDeactivation:
             RatioConstraintBuilder, RatioBoundBuilder,
             SIGMA_C_INACTIVE, BOUND_C_INACTIVE,
         )
-        engine = ConstraintEngine(toy_acc, storage_dir=str(tmp_path / "const"), sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(toy_acc, storage_dir=str(tmp_path / "const"), knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         engine.register(RatioConstraintBuilder.from_csv(
             self._write_wildcard_params_csv(tmp_path, name="re.csv"), toy_acc,
@@ -1876,7 +1862,7 @@ class TestRatioPerTimestepDeactivation:
         path_str = TestRatioConstraintBuilder()._write_params_csv(
             tmp_path, nominal=0.5,
         )
-        engine = ConstraintEngine(toy_acc, storage_dir=str(tmp_path / "const"), sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(toy_acc, storage_dir=str(tmp_path / "const"), knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         engine.register(RatioConstraintBuilder.from_csv(path_str, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0))
         with caplog.at_level(logging.WARNING):
@@ -1902,7 +1888,7 @@ class TestEnginePerTPartition:
         """For each t, G_blocks[t] @ x[edge_cols_by_t[t]] equals the slice of
         legacy_G @ x at rows tagged with t. Partition is lossless."""
         from pysuto.constraints import ConstraintEngine, MassBalanceBuilder
-        engine = ConstraintEngine(toy_acc, storage_dir=str(tmp_path / "const"), sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(toy_acc, storage_dir=str(tmp_path / "const"), knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         cr = engine.run(toy_agg_result, timesteps=["2020", "2021"], persist=False)
 
@@ -1925,7 +1911,7 @@ class TestEnginePerTPartition:
         from pysuto.constraints import ConstraintEngine, MassBalanceBuilder
         from pysuto.registry   import ConstraintRunRegistry
         storage = str(tmp_path / "const")
-        engine = ConstraintEngine(toy_acc, storage_dir=storage, sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(toy_acc, storage_dir=storage, knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         run = engine.run(toy_agg_result, timesteps=["2020", "2021"], persist=True)
 
@@ -1953,7 +1939,7 @@ class TestEnginePerTPartition:
         params_csv = TestRatioPerTimestepDeactivation()._write_wildcard_params_csv(
             tmp_path, nominal=0.5, bl=0.1, bu=2.0,
         )
-        engine = ConstraintEngine(toy_acc, storage_dir=str(tmp_path / "const"), sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(toy_acc, storage_dir=str(tmp_path / "const"), knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         engine.register(RatioConstraintBuilder.from_csv(params_csv, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0))
         engine.register(RatioBoundBuilder.from_csv(params_csv, toy_acc))
@@ -2010,7 +1996,7 @@ class TestEnginePerTPartition:
         builder = SumConstraintBuilder.from_csv(str(csv_path), toy_acc)
         assert builder.build(toy_acc).row_meta["time"].isna().all()
 
-        engine = ConstraintEngine(toy_acc, storage_dir=str(tmp_path / "const"), sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(toy_acc, storage_dir=str(tmp_path / "const"), knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(builder)
         with pytest.raises(ValueError, match="no year of the accounting structure") as ei:
             engine.run(toy_agg_result, timesteps=["2020", "2021"], persist=False)
@@ -2100,7 +2086,7 @@ class TestConstraintIdGrammar:
         params = TestRatioPerTimestepDeactivation()._write_wildcard_params_csv(
             tmp_path, nominal=0.5, bl=0.1, bu=2.0,
         )
-        engine = ConstraintEngine(toy_acc, storage_dir=str(tmp_path / "const"), sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
+        engine = ConstraintEngine(toy_acc, storage_dir=str(tmp_path / "const"), knobs=engine_knobs(sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         engine.register(SumConstraintBuilder.from_acc_struct(toy_acc, sigma_fraction=0.05))
         engine.register(RatioConstraintBuilder.from_csv(params, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0))
@@ -2705,12 +2691,7 @@ class TestSigmaCAbsFloor:
             group_keys=("region_to", "time", "valuation"),
             sigma_cv=cv, id_prefix="anchor",
         )
-        engine = ConstraintEngine(
-            acc_struct=toy_acc, storage_dir="/tmp/test_const_runs", p=p,
-            sigma_a_cv_min=0.0, sigma_a_abs_floor=0.0,
-            sigma_c_cv_min=cv, sigma_c_abs_floor=floor,
-            nodata_anchor_cv=0.3
-        )
+        engine = ConstraintEngine(acc_struct=toy_acc, storage_dir="/tmp/test_const_runs", knobs=engine_knobs(p=p, sigma_a_cv_min=0.0, sigma_a_abs_floor=0.0, sigma_c_cv_min=cv, sigma_c_abs_floor=floor, nodata_anchor_cv=0.3))
         engine.register(MassBalanceBuilder())
         engine.register(builder)
         cr = engine.run(agg_result=agg,

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from _engine_knobs import EngineKnobFields
 from pysuto.case import ConstSection, ImpSection
 from pysuto.tutorial import toy, toy_coproduct
 
@@ -22,6 +23,12 @@ TOY_IMP = {
     "stock_sectors": ["Stock"],
     "time": {"window": 3, "min_obs": 2, "gap_inflation": 1.05, "method": "linear",
              "interpolate_only": True},
+}
+ENGINE_RECORDED = {      # what EngineKnobFields records beside the generic keys
+    "sigma_a_cv_min": 0.05, "sigma_a_abs_floor": 1e-6, "sigma_c_cv_min": 0.05,
+    "sigma_c_abs_floor": 1e-3, "prior_box_k": None, "nodata_anchor_cv": 0.3,
+    "nodata_anchor_exclude": [], "pin_flat_prior_zeros": False,
+    "pin_exclude_sectors": [], "diag_plot": False,
 }
 TOY_CONST = {
     "sigma_a_cv_min": 0.001, "sigma_a_abs_floor": 1e-06, "sigma_c_cv_min": 0.01,
@@ -72,17 +79,17 @@ def test_a_new_knob_is_recorded_under_its_lower_case_name():
 
 def test_a_renamed_knob_nests():
     @dataclass(frozen=True)
-    class Const(ConstSection):
+    class Const(EngineKnobFields, ConstSection):
         A: int = 1
         B: int = 2
         RECORDS = {"A": "grp.a", "B": "grp.b"}
 
-    assert Const(builders=None).recorded() == {"p": 1.3, "grp": {"a": 1, "b": 2}}
+    assert Const(builders=None).recorded() == {**ENGINE_RECORDED, "p": 1.3, "grp": {"a": 1, "b": 2}}
 
 
 def test_a_records_name_that_is_no_knob_raises():
     @dataclass(frozen=True)
-    class Const(ConstSection):
+    class Const(EngineKnobFields, ConstSection):
         RECORDS = {"TYPO": "a"}
 
     with pytest.raises(ValueError, match="TYPO"):
@@ -91,7 +98,7 @@ def test_a_records_name_that_is_no_knob_raises():
 
 def test_two_knobs_that_record_as_one_key_raise():
     @dataclass(frozen=True)
-    class Const(ConstSection):
+    class Const(EngineKnobFields, ConstSection):
         A: int = 1
         RECORDS = {"A": "p"}
 
@@ -101,8 +108,8 @@ def test_two_knobs_that_record_as_one_key_raise():
 
 def test_the_extra_config_hook_wins_on_a_shared_key():
     @dataclass(frozen=True)
-    class Const(ConstSection):
+    class Const(EngineKnobFields, ConstSection):
         A: int = 1
 
     sec = Const(builders=None, extra_config=lambda ctx: {"a": 2, "b": ctx})
-    assert sec.stage_config("x") == {"p": 1.3, "a": 2, "b": "x"}
+    assert sec.stage_config("x") == {**ENGINE_RECORDED, "p": 1.3, "a": 2, "b": "x"}

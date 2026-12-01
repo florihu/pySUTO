@@ -3,8 +3,8 @@ test_registry.py
 ================
 Tests for harmonized output registries in ``pysuto.registry``:
 
-* run-id format helpers (``make_run_id``, ``_ts_compact``, ``_short_code``)
-* ``_RegistryEntry`` (trimmed 4-field on-disk, enriched on load with ``run_dir``)
+* run-id format helpers (``make_run_id``, ``_ts_compact``, ``short_code``)
+* ``RegistryEntry`` (trimmed 4-field on-disk, enriched on load with ``run_dir``)
 * ``build_sidecar`` schema
 * ``DataFeedRegistry`` (Stage 1) — register, sidecar shape, container protocol,
   reverse-index by input-feed-id, lazy loaders, summary_df
@@ -29,10 +29,10 @@ import pandas as pd
 import pytest
 
 from pysuto.registry import (
-    _NpEncoder,
-    _RegistryEntry,
-    _json_dump,
-    _json_load,
+    NpEncoder,
+    RegistryEntry,
+    json_dump,
+    json_load,
     build_sidecar,
     make_run_id,
     DataFeedMetadata,
@@ -167,19 +167,19 @@ def populated_registry(tmp_path, feed, metadata, result, parents_feed):
 class TestNpEncoder:
 
     def test_numpy_int(self):
-        assert json.loads(json.dumps(np.int64(42), cls=_NpEncoder)) == 42
+        assert json.loads(json.dumps(np.int64(42), cls=NpEncoder)) == 42
 
     def test_numpy_float(self):
-        out = json.loads(json.dumps(np.float64(3.14), cls=_NpEncoder))
+        out = json.loads(json.dumps(np.float64(3.14), cls=NpEncoder))
         assert out == pytest.approx(3.14)
 
     def test_numpy_array(self):
         arr = np.array([1.0, 2.0])
-        assert json.loads(json.dumps(arr, cls=_NpEncoder)) == [1.0, 2.0]
+        assert json.loads(json.dumps(arr, cls=NpEncoder)) == [1.0, 2.0]
 
     def test_datetime(self):
         dt = datetime(2025, 6, 11, 12, 0, 0)
-        assert "2025-06-11" in json.dumps(dt, cls=_NpEncoder)
+        assert "2025-06-11" in json.dumps(dt, cls=NpEncoder)
 
 
 class TestJsonHelpers:
@@ -187,15 +187,15 @@ class TestJsonHelpers:
     def test_round_trip(self, tmp_path):
         path = str(tmp_path / "x.json")
         payload = {"a": 1, "b": [1.0, 2.0], "c": np.array([3, 4])}
-        _json_dump(payload, path)
-        loaded = _json_load(path)
+        json_dump(payload, path)
+        loaded = json_load(path)
         assert loaded["a"] == 1
         assert loaded["b"] == [1.0, 2.0]
         assert loaded["c"] == [3, 4]
 
     def test_creates_parent_dir(self, tmp_path):
         path = str(tmp_path / "nested" / "deep" / "x.json")
-        _json_dump({"x": 1}, path)
+        json_dump({"x": 1}, path)
         assert os.path.isfile(path)
 
 
@@ -219,14 +219,14 @@ class TestRunIdFormat:
 
 
 # =============================================================================
-# _RegistryEntry
+# RegistryEntry
 # =============================================================================
 
 
 class TestRegistryEntry:
 
     def test_index_dict_has_four_fields(self):
-        entry = _RegistryEntry(
+        entry = RegistryEntry(
             run_id="feed_20260518_143022_a4f1c3d2",
             stage="feed",
             label="icsg",
@@ -244,7 +244,7 @@ class TestRegistryEntry:
             "label":      "icsg",
             "created_at": "2026-05-18T14:30:22Z",
         }
-        entry = _RegistryEntry.from_index_dict(d, storage_dir="/data/proc/feed/registry")
+        entry = RegistryEntry.from_index_dict(d, storage_dir="/data/proc/feed/registry")
         assert entry.run_dir.endswith("feed_20260518_143022_a4f1c3d2")
 
 
@@ -322,7 +322,7 @@ class TestRegistryRegister:
 
     def test_returns_registry_entry(self, registry, feed, metadata, result, parents_feed):
         entry = registry.register(feed, metadata, parents=parents_feed, result=result)
-        assert isinstance(entry, _RegistryEntry)
+        assert isinstance(entry, RegistryEntry)
 
     def test_run_id_format(self, registry, feed, metadata, result, parents_feed):
         entry = registry.register(feed, metadata, parents=parents_feed, result=result)
@@ -356,7 +356,7 @@ class TestRegistryRegister:
 
     def test_sidecar_contents(self, registry, feed, metadata, result, parents_feed):
         entry = registry.register(feed, metadata, parents=parents_feed, result=result)
-        sc = _json_load(os.path.join(entry.run_dir, "metadata.json"))
+        sc = json_load(os.path.join(entry.run_dir, "metadata.json"))
         assert sc["run_id"] == entry.run_id
         assert sc["stage"]  == "feed"
         assert sc["label"]  == "icsg"
@@ -564,7 +564,7 @@ class TestRegistryContainerProtocol:
 
     def test_getitem_returns_entry(self, populated_registry):
         run_id = populated_registry.run_ids()[0]
-        assert isinstance(populated_registry[run_id], _RegistryEntry)
+        assert isinstance(populated_registry[run_id], RegistryEntry)
 
     def test_getitem_missing_raises_key_error(self, populated_registry):
         with pytest.raises(KeyError):
@@ -1019,10 +1019,10 @@ class TestAtomicIndexWrites:
 
     def test_a_failed_dump_keeps_the_previous_file_and_leaves_no_temp(self, tmp_path):
         path = str(tmp_path / "registry.json")
-        _json_dump({"a": 1}, path)
+        json_dump({"a": 1}, path)
         with pytest.raises(TypeError):
-            _json_dump({"a": object()}, path)                 # not serialisable
-        assert _json_load(path) == {"a": 1}
+            json_dump({"a": object()}, path)                 # not serialisable
+        assert json_load(path) == {"a": 1}
         assert os.listdir(tmp_path) == ["registry.json"]
 
 
@@ -1084,8 +1084,53 @@ class TestRegistryLookupFailures:
         reg = ConstraintRunRegistry(str(tmp_path))
         reg.register(run)
         path = os.path.join(str(tmp_path), run.run_id, "metadata.json")
-        sidecar = _json_load(path)
+        sidecar = json_load(path)
         del sidecar["stage_config"]["p"]
-        _json_dump(sidecar, path)
+        json_dump(sidecar, path)
         with pytest.raises(KeyError, match="p"):
             reg.load(run.run_id)
+
+
+# =============================================================================
+# adopt: a sidecar-only registration
+# =============================================================================
+
+
+class TestAdopt:
+
+    def test_adopt_registers_a_run_from_its_sidecar_alone(self, tmp_path):
+        reg = ConstraintRunRegistry(str(tmp_path))
+        parents = {"inputs": {"acc": {"id": "toy", "version": 1}}, "upstream": {}}
+        run_id = reg.adopt(run_id="const_toy", parents=parents,
+                           created_at="2026-01-01T00:00:00Z")
+        assert run_id == "const_toy"
+        assert run_id in reg
+        assert reg[run_id].created_at == "2026-01-01T00:00:00Z"
+        side = reg.load_sidecar(run_id)
+        assert side["stage"] == "const" and side["parents"] == parents
+        # the index is on disk
+        fresh = ConstraintRunRegistry(str(tmp_path))
+        fresh.load_index()
+        assert "const_toy" in fresh
+
+    def test_adopt_mints_a_run_id_and_a_time_by_default(self, tmp_path):
+        reg = ImputationRunRegistry(str(tmp_path))
+        run_id = reg.adopt(parents={"inputs": {}, "upstream": {}}, label="x")
+        assert run_id.startswith("imp_") and reg[run_id].label == "x"
+        assert os.path.isdir(reg[run_id].run_dir)
+        assert reg[run_id].created_at.endswith("Z")
+
+    def test_adopt_refuses_a_known_run_id(self, tmp_path):
+        reg = ImputationRunRegistry(str(tmp_path))
+        reg.adopt(run_id="imp_a", parents={})
+        with pytest.raises(ValueError, match="imp_a"):
+            reg.adopt(run_id="imp_a", parents={})
+
+
+def test_short_code_is_one_function_of_the_provenance_leaf():
+    from pysuto import _provenance, input_registry
+    from pysuto.registry import _sidecar
+    code = _provenance.short_code()
+    assert len(code) == 8 and int(code, 16) >= 0
+    assert not hasattr(_sidecar, "_short_code")
+    assert not hasattr(input_registry, "_short_code")

@@ -7,6 +7,8 @@ feed run, the #53 guard and the ``parents.json`` write. No module global holds a
 from __future__ import annotations
 
 import json
+import os
+import sys
 
 import numpy as np
 import pytest
@@ -15,6 +17,9 @@ import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
 from feedprep.run_context import BuilderRun
 from pysuto.input_registry import InputRegistries
 from pysuto.registry import LockHeld
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from lock_holder import held_by_another_thread  # noqa: E402
 
 
 def _registered(root, feeds=("baci", "icsg"), params=("conc", "eff")):
@@ -63,11 +68,14 @@ def test_a_lookup_never_versions_an_edited_current_but_register_does(tmp_path):
 
 def test_the_lock_is_the_stage_lock_of_the_data_dir(tmp_path):
     run = BuilderRun(str(tmp_path))
-    with run.lock("build_trade_shares"):
+    with held_by_another_thread(str(tmp_path / "proc"), "build_trade_shares"):
         assert (tmp_path / "proc" / ".stage.lock").is_file()
         with pytest.raises(LockHeld, match="build_trade_shares"):
             with run.lock("build_ore_grade"):
                 pass
+    assert not (tmp_path / "proc" / ".stage.lock").exists()
+    with run.lock("build_trade_shares"):                  # the hold of this run
+        assert (tmp_path / "proc" / ".stage.lock").is_file()
     assert not (tmp_path / "proc" / ".stage.lock").exists()
 
 

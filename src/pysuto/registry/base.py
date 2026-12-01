@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
+from pysuto._provenance import now_iso
 from ._sidecar import (
-    _RegistryEntry,
-    _json_dump,
-    _json_load,
+    RegistryEntry,
+    build_sidecar,
+    json_dump,
+    json_load,
     make_run_id,
 )
 
@@ -40,7 +42,7 @@ class BaseOutputRegistry:
         if not self.STAGE:
             raise NotImplementedError(f"{type(self).__name__}.STAGE not set")
         self.storage_dir = storage_dir
-        self._index: Dict[str, _RegistryEntry] = {}
+        self._index: Dict[str, RegistryEntry] = {}
         self._index_path = os.path.join(storage_dir, self.REGISTRY_FILENAME)
 
     # ── lifecycle ─────────────────────────────────────────────────────
@@ -53,16 +55,16 @@ class BaseOutputRegistry:
         if not os.path.exists(self._index_path):
             self._index = {}
             return
-        raw = _json_load(self._index_path)
+        raw = json_load(self._index_path)
         self._index = {
-            k: _RegistryEntry.from_index_dict(v, storage_dir=self.storage_dir)
+            k: RegistryEntry.from_index_dict(v, storage_dir=self.storage_dir)
             for k, v in raw.items()
         }
 
     def save(self) -> None:
         """Flush the trimmed index to ``{storage_dir}/registry.json``."""
         Path(self.storage_dir).mkdir(parents=True, exist_ok=True)
-        _json_dump(
+        json_dump(
             {k: v.to_index_dict() for k, v in self._index.items()},
             self._index_path,
         )
@@ -79,12 +81,12 @@ class BaseOutputRegistry:
 
     def _write_sidecar(self, run_dir: str, payload: dict) -> str:
         path = os.path.join(run_dir, self.SIDECAR_FILENAME)
-        _json_dump(payload, path)
+        json_dump(payload, path)
         return path
 
     def _read_sidecar(self, run_id: str) -> dict:
         run_dir = os.path.join(self.storage_dir, run_id)
-        return _json_load(os.path.join(run_dir, self.SIDECAR_FILENAME))
+        return json_load(os.path.join(run_dir, self.SIDECAR_FILENAME))
 
     def load_sidecar(self, run_id: str) -> dict:
         """The run's ``metadata.json``; ``KeyError`` for an id not in the index."""
@@ -92,14 +94,41 @@ class BaseOutputRegistry:
             raise KeyError(f"{self.STAGE} run '{run_id}' not in registry")
         return self._read_sidecar(run_id)
 
+    def adopt(
+        self,
+        *,
+        parents:    dict,
+        run_id:     Optional[str] = None,
+        label:      str           = "",
+        created_at: Optional[str] = None,
+    ) -> str:
+        """Register a sidecar-only run and return its run id.
+
+        Makes the run dir, writes the sidecar (:func:`build_sidecar`, stage
+        :attr:`STAGE`), adds the index entry and saves the index. The run's files
+        go into ``self[run_id].run_dir``. ``stage_config`` is empty: it does not
+        hold the keys a stage's ``register`` derives from a result. A feed run
+        needs an explicit ``run_id`` (``feed_<id>_...``). ``ValueError`` for a run
+        id already in the index."""
+        run_id = run_id or self._new_run_id()
+        if run_id in self._index:
+            raise ValueError(f"{self.STAGE} run '{run_id}' is already registered")
+        created_at = created_at or now_iso()
+        self._write_sidecar(self._make_run_dir(run_id), build_sidecar(
+            run_id=run_id, stage=self.STAGE, label=label, created_at=created_at,
+            parents=parents))
+        self._add_entry(run_id=run_id, label=label, created_at=created_at)
+        self.save()
+        return run_id
+
     def _add_entry(
         self,
         *,
         run_id:     str,
         label:      str,
         created_at: str,
-    ) -> _RegistryEntry:
-        entry = _RegistryEntry(
+    ) -> RegistryEntry:
+        entry = RegistryEntry(
             run_id     = run_id,
             stage      = self.STAGE,
             label      = label,
@@ -111,7 +140,7 @@ class BaseOutputRegistry:
 
     # ── container protocol ────────────────────────────────────────────
 
-    def __getitem__(self, run_id: str) -> _RegistryEntry:
+    def __getitem__(self, run_id: str) -> RegistryEntry:
         return self._index[run_id]
 
     def __contains__(self, run_id: str) -> bool:
@@ -126,7 +155,7 @@ class BaseOutputRegistry:
     def run_ids(self) -> List[str]:
         return list(self._index.keys())
 
-    def latest_by_label(self, label: str) -> _RegistryEntry:
+    def latest_by_label(self, label: str) -> RegistryEntry:
         runs = [e for e in self._index.values() if e.label == label]
         if not runs:
             raise KeyError(f"No registered run for label '{label}'")

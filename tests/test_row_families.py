@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from test_constraints import _make_toy_acc, _make_toy_agg_result  # noqa: E402
 
+from _engine_knobs import engine_knobs
 from pysuto.constraints import (  # noqa: E402
     BOUND_C_INACTIVE, SIGMA_C_INACTIVE, BaseConstraintBuilder, ConstraintBlock,
     ConstraintEngine, MassBalanceBuilder, RatioBoundBuilder, RatioConstraintBuilder,
@@ -70,10 +71,7 @@ def run(tmp_path):
     acc = _make_toy_acc()
     agg = _make_toy_agg_result(acc)
     csv = _params_csv
-    eng = ConstraintEngine(
-        acc, storage_dir=str(tmp_path / "const"), sigma_a_cv_min=0.0,
-        sigma_a_abs_floor=0.0, sigma_c_cv_min=0.0, sigma_c_abs_floor=0.0,
-        nodata_anchor_cv=0.0)
+    eng = ConstraintEngine(acc, storage_dir=str(tmp_path / "const"), knobs=engine_knobs(sigma_a_cv_min=0.0, sigma_a_abs_floor=0.0, sigma_c_cv_min=0.0, sigma_c_abs_floor=0.0, nodata_anchor_cv=0.0))
     eng.register(SumConstraintBuilder.from_mask_anchor(
         acc, "supply", agg.f_agg, sigma_cv=ANCHOR_CV))
     eng.register(RatioConstraintBuilder.from_csv(
@@ -132,10 +130,7 @@ def test_c_and_sigma_c_per_year(run):
 
 def test_hard_equality_rows_stay_active_in_every_year(tmp_path):
     acc = _make_toy_acc()
-    eng = ConstraintEngine(
-        acc, storage_dir=str(tmp_path / "const"), sigma_a_cv_min=0.0,
-        sigma_a_abs_floor=0.0, sigma_c_cv_min=0.0, sigma_c_abs_floor=0.0,
-        nodata_anchor_cv=0.0)
+    eng = ConstraintEngine(acc, storage_dir=str(tmp_path / "const"), knobs=engine_knobs(sigma_a_cv_min=0.0, sigma_a_abs_floor=0.0, sigma_c_cv_min=0.0, sigma_c_abs_floor=0.0, nodata_anchor_cv=0.0))
     eng.register(MassBalanceBuilder())
     cr = eng.run(_make_toy_agg_result(acc), YEARS, persist=False)
     for t in YEARS:

@@ -17,6 +17,7 @@ import pytest
 
 from test_constraints import _make_toy_acc, _make_toy_agg_result
 
+from _engine_knobs import engine_knobs
 from pysuto._sigma_lift import SigmaLift
 from pysuto.constraints import ConstraintEngine, MassBalanceBuilder
 from pysuto.constraints.anchors import pin_mask, require_flat_prior
@@ -63,9 +64,7 @@ class TestValidateAndReport:
 
     def _cr(self, tmp_path):
         acc = _make_toy_acc()
-        engine = ConstraintEngine(acc, storage_dir=str(tmp_path), sigma_a_cv_min=0.0,
-                                  sigma_a_abs_floor=0.0, sigma_c_cv_min=0.0,
-                                  sigma_c_abs_floor=0.0, nodata_anchor_cv=0.0)
+        engine = ConstraintEngine(acc, storage_dir=str(tmp_path), knobs=engine_knobs(sigma_a_cv_min=0.0, sigma_a_abs_floor=0.0, sigma_c_cv_min=0.0, sigma_c_abs_floor=0.0, nodata_anchor_cv=0.0))
         engine.register(MassBalanceBuilder())
         cr = engine.run(_make_toy_agg_result(acc), timesteps=["2020", "2021"],
                         persist=False)

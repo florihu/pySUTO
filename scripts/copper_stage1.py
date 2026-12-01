@@ -296,7 +296,7 @@ def run_stage1(data_dir: str) -> "dict[str, str]":
     ``parents.json`` names the BACI feed run, so every run of this hook registers a new
     ``trade_shares`` version.
 
-    The caller holds the stage lock (the pipeline's ``feed`` step does), so the steps run
+    The caller holds the stage lock (``stages.run_feed`` does), so the steps run
     one at a time. The ``build_*`` scripts run as subprocesses (their ``main`` takes no
     lock) and the feeds in-process through ``run_feed`` (no lock either); the feed
     drivers' own ``__main__`` locks would refuse while the caller holds it.

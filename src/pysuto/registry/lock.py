@@ -5,22 +5,27 @@ The advisory lock every stage driver takes on ``data/proc`` (#101).
 
 The output registries have no locking of their own: two drivers writing one checkout
 lose index entries, and a lost const entry orphans its 0.85 GB run directory. A driver
-wraps its ``main()`` in :func:`stage_lock`; a second driver started meanwhile fails
-fast with :class:`LockHeld`, naming the holder. A lock left behind by a process that
-no longer exists is stale and taken over with a warning. A lock file that names no
-holder is a driver between creating and writing it, so it counts as held; one left
-empty by a crash in that instant has to be removed by hand.
+wraps its ``main()`` in :func:`stage_lock`; a stage function wears :func:`stage_locked`,
+so the lock is part of its interface. A second driver started meanwhile fails fast with
+:class:`LockHeld`, naming the holder. The thread that holds the lock enters it again
+without refusal, so a chain in one process and a stage that calls another nest. A lock
+left behind by a process that no longer exists is stale and taken over with a warning. A
+lock file that names no holder is a driver between creating and writing it, so it counts
+as held; one left empty by a crash in that instant has to be removed by hand.
 """
 
 from __future__ import annotations
 
 import contextlib
 import ctypes
+import functools
+import inspect
 import json
 import os
-from typing import Iterator
+import threading
+from typing import Callable, Iterator
 
-from ._sidecar import _now_iso
+from pysuto._provenance import now_iso
 from pysuto.logging import get_logger
 
 _log = get_logger("pysuto.registry.lock")
@@ -28,10 +33,22 @@ _log = get_logger("pysuto.registry.lock")
 LOCK_NAME = ".stage.lock"
 
 # The holder of the lock exports its pid in this variable to the processes it starts (a
-# pipeline to its steps, a step run by hand through :func:`children_join` to the feed
-# hook's builder scripts); a :func:`stage_lock` there finds that pid in the lock file and
-# joins the hold instead of refusing it.
+# stage function, through :func:`children_join`, to the feed hook's builder scripts); a
+# :func:`stage_lock` there finds that pid in the lock file and joins the hold instead of
+# refusing it.
 HOLDER_ENV = "PYSUTO_STAGE_LOCK_PID"
+
+
+class _Held(threading.local):
+    """The lock files the calling thread holds (absolute paths): a nested
+    :func:`stage_lock` on one of them is a re-entry, not a second driver. Another thread
+    of the process holds nothing here and is still refused."""
+
+    def __init__(self) -> None:
+        self.paths: list = []
+
+
+_held = _Held()
 
 
 class LockHeld(RuntimeError):
@@ -104,7 +121,7 @@ def _create(path: str, driver: str) -> bool:
     if fd is None:
         return False
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"pid": os.getpid(), "driver": driver, "started_at": _now_iso()}, f)
+        json.dump({"pid": os.getpid(), "driver": driver, "started_at": now_iso()}, f)
     return True
 
 
@@ -178,20 +195,30 @@ def stage_lock(driver: str, root: str = os.path.join("data", "proc")) -> Iterato
     Parameters
     ----------
     driver : the driver's name, written into the lock for the refusal message.
-        A process started by the holder of this lock (:data:`HOLDER_ENV` names it)
-        joins that hold: it neither takes nor removes the lock.
+        A process started by the holder of this lock (:data:`HOLDER_ENV` names a pid
+        that is not this process's) joins that hold: it neither takes nor removes the
+        lock. So does a nested call in the thread that holds it: it is on this thread's
+        stack of held locks and the lock file still names this process; a lock removed
+        or taken over underneath is no hold, and the call takes the lock afresh.
     root : the ``data/proc`` directory the driver writes (created if missing).
 
     Raises
     ------
     LockHeld
-        A live process holds the lock; the message names its driver, pid and start.
+        Another thread or process holds the lock, or a lock file names no holder yet;
+        the message names the driver, pid and start of the holder.
     """
     os.makedirs(root, exist_ok=True)
     path = os.path.join(root, LOCK_NAME)
     inherited = os.environ.get(HOLDER_ENV, "")
-    if inherited.isdigit() and _holder(path).get("pid") == int(inherited):
-        yield path                          # the pipeline that started us holds it
+    if (inherited.isdigit() and int(inherited) != os.getpid()
+            and _holder(path).get("pid") == int(inherited)):
+        yield path                          # the process that started us holds it
+        return
+    key = os.path.abspath(path)
+    stack = _held.paths
+    if key in stack and _holder(path).get("pid") == os.getpid():
+        yield path                          # this thread holds it: a nested call
         return
     if not _create(path, driver):
         held = _holder(path)
@@ -207,9 +234,40 @@ def stage_lock(driver: str, root: str = os.path.join("data", "proc")) -> Iterato
         _log.warning("stale stage lock of %s (pid %s, since %s) taken over by %s",
                      held.get("driver", "?"), pid, held.get("started_at", "?"), driver)
         _take_over(path, pid, driver)
+    stack.append(key)
     try:
         yield path
     finally:
+        stack.remove(key)
         if _holder(path).get("pid") == os.getpid():
             with contextlib.suppress(FileNotFoundError):
                 os.remove(path)
+
+
+def stage_locked(driver: str, proc_of: Callable[[dict], str]):
+    """Decorator: the wrapped stage function holds ``<proc>/.stage.lock`` for its call.
+
+    The lock is part of the function's interface: a notebook, a chain in one process and
+    ``python -m pysuto <step>`` all get it, and a second live process is refused with
+    :class:`LockHeld` before the body runs; another thread is refused too. The
+    processes the body starts (copper's Stage 1 builders) join the hold through
+    :func:`children_join`; a call nested in a holder of the same thread re-enters it.
+
+    Parameters
+    ----------
+    driver : the name written into the lock.
+    proc_of : maps the call's bound arguments (defaults applied, by name) to the
+        ``data/proc`` directory it writes.
+    """
+    def decorate(fn):
+        sig = inspect.signature(fn)
+
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            bound = sig.bind(*args, **kwargs)
+            bound.apply_defaults()
+            with stage_lock(driver, root=proc_of(dict(bound.arguments))) as path, \
+                    children_join(path):
+                return fn(*args, **kwargs)
+        return wrapper
+    return decorate

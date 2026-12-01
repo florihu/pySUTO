@@ -18,6 +18,7 @@ own module and its own tests:
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -25,7 +26,6 @@ import numpy as np
 
 from pysuto._sigma_lift import SigmaLift
 from pysuto.logging import get_logger
-from pysuto.lp import P_DEFAULT
 from pysuto.registry import ConstraintRunRegistry, make_run_id
 
 from .anchors import NodataAnchor, pin_mask, require_flat_prior
@@ -40,15 +40,37 @@ from .validate import report, validate, validate_ratio_bounds
 _log = get_logger(__name__)
 
 
+@dataclass(frozen=True)
+class EngineKnobs:
+    """The knobs of Stage 3 that the engine reads, filled by the case's section
+    (:meth:`pysuto.case.ConstSection.engine_knobs`). Every field is required: the case
+    owns each value, and neither the engine nor a builder has a default of its own.
+
+    ``p`` is the Lp exponent; ``sigma_a_*`` and ``sigma_c_*`` are the relative and the
+    absolute σ floors of the Lp lift (:class:`pysuto._sigma_lift.SigmaLift`);
+    ``prior_box_k`` is the half-width in σ_a of the prior box (``None``: off);
+    ``nodata_anchor_*`` are the no-data σ anchor's cv and spared sectors (ADR 0013);
+    ``pin_*`` switch on the flat-prior pin and name the sectors it spares.
+    """
+    p:                             float
+    sigma_a_cv_min:                float
+    sigma_a_abs_floor:             float
+    sigma_c_cv_min:                float
+    sigma_c_abs_floor:             float
+    prior_box_k:                   Optional[float]
+    nodata_anchor_cv:              float
+    nodata_anchor_exclude_sectors: tuple
+    pin_flat_prior_zeros:          bool
+    pin_exclude_sectors:           tuple
+
+
 class ConstraintEngine:
     """
     Orchestrates an ordered list of BaseConstraintBuilder instances.
 
     Usage::
 
-        engine = ConstraintEngine(acc_struct, sigma_a_cv_min=..., sigma_a_abs_floor=...,
-                                  sigma_c_cv_min=..., sigma_c_abs_floor=...,
-                                  nodata_anchor_cv=...)   # the case's σ knobs
+        engine = ConstraintEngine(acc_struct, knobs=section.engine_knobs())
         engine.register(MassBalanceBuilder())
         engine.register(SumConstraintBuilder.from_mask_anchor(acc_struct, mask, f_agg,
                         sigma_cv=..., p=...))
@@ -69,35 +91,30 @@ class ConstraintEngine:
         acc_struct,
         storage_dir: str = "data/proc/const",
         *,
-        sigma_a_cv_min:    float,
-        sigma_a_abs_floor: float,
-        sigma_c_cv_min:    float,
-        sigma_c_abs_floor: float,
-        p: float = P_DEFAULT,
-        prior_box_k: Optional[float] = None,
-        nodata_anchor_cv: float,
-        nodata_anchor_exclude_sectors: tuple = (),
+        knobs: EngineKnobs,
         nodata_anchor_exempt_mask: Optional[np.ndarray] = None,
-        pin_flat_prior_zeros: bool = False,
-        pin_exclude_sectors: tuple = (),
     ):
+        """``knobs`` are the case's (:class:`EngineKnobs`); ``nodata_anchor_exempt_mask``
+        is the per-edge exemption from the no-data anchor, data and no knob."""
         self.acc_struct  = acc_struct
         self._builders:  list[BaseConstraintBuilder] = []
         self._registry   = ConstraintRunRegistry(storage_dir)
-        self._p                 = float(p)
-        self._lift_a = SigmaLift(float(sigma_a_cv_min), float(sigma_a_abs_floor), self._p)
-        self._lift_c = SigmaLift(float(sigma_c_cv_min), float(sigma_c_abs_floor), self._p)
-        self._prior_box_k       = float(prior_box_k) if prior_box_k else None
+        self._p                 = float(knobs.p)
+        self._lift_a = SigmaLift(float(knobs.sigma_a_cv_min),
+                                 float(knobs.sigma_a_abs_floor), self._p)
+        self._lift_c = SigmaLift(float(knobs.sigma_c_cv_min),
+                                 float(knobs.sigma_c_abs_floor), self._p)
+        self._prior_box_k       = float(knobs.prior_box_k) if knobs.prior_box_k else None
         # The exemption is per edge (ADR 0013 amendment 3); None keeps the sector rule
         # of nodata_anchor_exclude_sectors.
         self._nodata_anchor = NodataAnchor(
-            cv              = float(nodata_anchor_cv),
-            abs_floor       = float(sigma_a_abs_floor),
-            exclude_sectors = tuple(nodata_anchor_exclude_sectors),
+            cv              = float(knobs.nodata_anchor_cv),
+            abs_floor       = float(knobs.sigma_a_abs_floor),
+            exclude_sectors = tuple(knobs.nodata_anchor_exclude_sectors),
             exempt_mask     = (None if nodata_anchor_exempt_mask is None
                                else np.asarray(nodata_anchor_exempt_mask, dtype=bool)))
-        self._pin_flat_prior_zeros = bool(pin_flat_prior_zeros)
-        self._pin_exclude_sectors  = tuple(pin_exclude_sectors)
+        self._pin_flat_prior_zeros = bool(knobs.pin_flat_prior_zeros)
+        self._pin_exclude_sectors  = tuple(knobs.pin_exclude_sectors)
 
     def register(self, builder: BaseConstraintBuilder) -> None:
         self._builders.append(builder)

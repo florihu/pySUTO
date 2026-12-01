@@ -12,7 +12,7 @@ the run id back through ``--run-id-file``. The overrides cross as ``--set KNOB=V
 literals, parsed and type-checked by the knob protocol (:mod:`pysuto.knobs`). A child
 frees its memory when it exits, which ADR 0045 measured one process does not do across
 points. A step's stdout and stderr go to ``<log_dir>/<label>_<step>.log``; the parent
-holds the stage lock of the data dir around each child. The module never imports
+starts each child, which holds the stage lock of the data dir. The module never imports
 ``scripts/`` or the cases (architecture.md, import direction): the parent and the child
 resolve the case reference with the one resolver of :mod:`pysuto.case`.
 
@@ -65,8 +65,7 @@ import pysuto
 from pysuto._provenance import now_iso
 from pysuto.case import case_reference, resolve_case
 from pysuto.logging import get_logger, utf8_stdio_env
-from pysuto.registry import SweepRunRegistry, stage_lock
-from pysuto.registry.lock import HOLDER_ENV
+from pysuto.registry import SweepRunRegistry
 from pysuto.layout import DataLayout
 from pysuto.steps import ALL_STEPS, STEP_TABLE, find_step
 
@@ -248,25 +247,23 @@ class Pipeline:
         return os.path.abspath(os.path.join(self.cwd, self.data_dir or "data"))
 
     def _run_feed(self, label: str) -> tuple:
-        """The case's Stage 1 hook, in its child under the stage lock (the feed registry
-        has none of its own); returns the feed run ids it registered."""
+        """The case's Stage 1 hook, in its child (which takes the stage lock: the feed
+        registry has none of its own); returns the feed run ids it registered."""
         run_ids = self.run_step("feed", None, {}, label).split("\n")
         return tuple(run_ids)
 
     def run_step(self, step: str, upstream: Optional[Chain], knobs: Mapping[str, object],
                  label: str) -> str:
         """Run one stage on ``upstream``'s runs with ``knobs`` set, in a child process
-        under the data dir's stage lock; return its run id (the ``feed`` step: the feed
-        run ids, one per line). A child that exits non-zero raises :class:`StepFailed`."""
+        (which holds the data dir's stage lock; a held lock fails the child and so the
+        step); return its run id (the ``feed`` step: the feed run ids, one per line). A
+        child that exits non-zero raises :class:`StepFailed`."""
         os.makedirs(self.log_dir, exist_ok=True)
         slug = re.sub(r"[^\w.-]+", "_", label).strip("_") or "run"
         log_path = os.path.join(self.log_dir, f"{slug}_{step}.log")
-        proc = DataLayout(self._data_root()).proc
-        os.makedirs(proc, exist_ok=True)
         argv = self._argv(step, upstream, knobs, label)
         _log.info("step %s: %s", step, label)
-        with stage_lock(f"pipeline_{step}", root=proc):
-            run_id = self._launch(argv, log_path)
+        run_id = self._launch(argv, log_path)
         _log.info("step %s: %s", step, run_id.replace("\n", " "))
         return run_id
 
@@ -286,7 +283,6 @@ class Pipeline:
         exits 0 without a run id, raises :class:`StepFailed`."""
         step = argv[0]
         env = _child_env()
-        env[HOLDER_ENV] = str(os.getpid())          # the parent holds the stage lock here
         with tempfile.TemporaryDirectory() as tmp:
             run_id_file = os.path.join(tmp, "run_id")
             cmd = [sys.executable, "-m", "pysuto", *argv, f"--run-id-file={run_id_file}"]

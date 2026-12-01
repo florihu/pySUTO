@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Dict, Optional
 
 import numpy as np
 
-from ._sidecar import _now_iso, build_sidecar
+from pysuto._provenance import now_iso
+from ._sidecar import build_sidecar
 from .base import BaseOutputRegistry
 
 if TYPE_CHECKING:                                  # break Stage-4 import cycle
@@ -91,7 +92,7 @@ class OptimRunRegistry(BaseOutputRegistry):
         registry append the ordered ``timesteps`` list.
         """
         run_id     = self._new_run_id()
-        created_at = _now_iso()
+        created_at = now_iso()
         run_dir    = self._make_run_dir(run_id)
         ts_dir     = os.path.join(run_dir, "timesteps")
         Path(ts_dir).mkdir(parents=True, exist_ok=True)
