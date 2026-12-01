@@ -50,3 +50,32 @@ def test_elsewhere_a_permission_error_on_the_lock_is_raised(tmp_path, monkeypatc
     _being_deleted(monkeypatch, ".stage.lock")
     with pytest.raises(PermissionError):
         lock_mod._create(str(tmp_path / ".stage.lock"), "late")
+
+
+_CHILD = ("import sys; from pysuto.registry import stage_lock\n"
+          "with stage_lock('builder', root=sys.argv[1]): pass\n")
+
+
+def _child_takes_the_lock(root):
+    import subprocess
+    import sys
+    return subprocess.run([sys.executable, "-c", _CHILD, str(root)],
+                          capture_output=True, text=True)
+
+
+def test_a_process_started_inside_children_join_joins_the_hold(tmp_path, monkeypatch):
+    """A driver that holds the lock itself lets the processes it starts join its hold."""
+    monkeypatch.delenv(lock_mod.HOLDER_ENV, raising=False)
+    with stage_lock("feed", root=str(tmp_path)) as path, lock_mod.children_join(path):
+        done = _child_takes_the_lock(tmp_path)
+        assert done.returncode == 0, done.stderr
+        assert os.path.exists(tmp_path / lock_mod.LOCK_NAME)
+    assert not os.path.exists(tmp_path / lock_mod.LOCK_NAME)
+    assert lock_mod.HOLDER_ENV not in os.environ
+
+
+def test_without_children_join_a_started_process_is_refused(tmp_path, monkeypatch):
+    monkeypatch.delenv(lock_mod.HOLDER_ENV, raising=False)
+    with stage_lock("feed", root=str(tmp_path)):
+        done = _child_takes_the_lock(tmp_path)
+    assert done.returncode != 0 and "LockHeld" in done.stderr

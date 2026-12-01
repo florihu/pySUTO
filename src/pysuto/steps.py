@@ -31,6 +31,7 @@ from pysuto.config import load_config
 from pysuto.knobs import add_knob_args, overrides_from_cli, write_run_id
 from pysuto.logging import start_run_log
 from pysuto.registry import stage_lock
+from pysuto.registry.lock import children_join
 
 # How a step's knobs are found: the fields of the case's section of that name, applied to
 # the case before the run, or the UPPER_CASE constants of pysuto.stages.
@@ -209,8 +210,10 @@ class Step:
                 if getattr(args, f"{s}_dir") is not None}
         options = {f.dest: getattr(args, f.dest) for f in self.flags
                    if getattr(args, f.dest) is not None}
-        # registries have no locking: the stage lock serialises the steps
-        with stage_lock(self.name, root=layout.proc):
+        # registries have no locking: the stage lock serialises the steps, and the
+        # processes a step starts (copper's Stage 1 builders) join its hold
+        with stage_lock(self.name, root=layout.proc) as lock_path, \
+                children_join(lock_path):
             start_run_log(layout.data_dir, f"step_{self.name}")
             run_id = self.run(case, args.upstream if self.upstream else None,
                               args.label or case.id, knobs, data_dir=args.data_dir,
