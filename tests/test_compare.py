@@ -23,12 +23,12 @@ from pysuto.tutorial import toy
 
 def _toy_chain(root) -> dict:
     """The six toy stages into ``root``; no PNG (Kaleido needs Chrome)."""
-    ids = {"feed": toy.run_stage1(root)}
-    ids["imp"]     = toy.run_stage2(root, ids["feed"])
-    ids["const"]   = toy.run_stage3(root, ids["imp"])
-    ids["opt"]     = toy.run_stage4(root, ids["const"])
-    ids["uncprop"] = toy.run_stage5(root, ids["opt"])
-    ids["psut"]    = toy.run_stage6(root, ids["opt"], png=False)
+    ids = {"feed": toy.ToyRun(root).stage1()}
+    ids["imp"]     = toy.ToyRun(root).stage2(ids["feed"])
+    ids["const"]   = toy.ToyRun(root).stage3(ids["imp"])
+    ids["opt"]     = toy.ToyRun(root).stage4(ids["const"])
+    ids["uncprop"] = toy.ToyRun(root).stage5(ids["opt"])
+    ids["psut"]    = toy.ToyRun(root).stage6(ids["opt"], png=False)
     return ids
 
 

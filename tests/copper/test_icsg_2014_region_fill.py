@@ -17,6 +17,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
                                 "scripts", "parse", "icsg_parse"))
 from icsg_2014 import clean_flows  # noqa: E402
+from yearbook_common import Sheet  # noqa: E402
 
 _RENAME = {"COUNTRY": "Region", "Source": "Type"}
 
@@ -27,7 +28,7 @@ def _sheet(rows):
 
 
 def _mine(rows):
-    return clean_flows(_sheet(rows), "Mining_1", "Mining", "Supply", _RENAME)
+    return clean_flows(Sheet(_sheet(rows), "Mining_1", "Mining", "Supply", _RENAME))
 
 
 def _value(df, region, typ, year=2004):
