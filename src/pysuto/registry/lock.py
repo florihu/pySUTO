@@ -145,6 +145,28 @@ def _take_over(path: str, dead_pid: int, driver: str) -> None:
 
 
 @contextlib.contextmanager
+def children_join(path: str) -> Iterator[None]:
+    """Let the processes started inside the block join the hold of the lock at ``path``
+    that this process owns, by exporting :data:`HOLDER_ENV` for them; a hold this
+    process only joined is left as the environment already names it.
+
+    A stage step run by hand holds the lock itself, and the builder scripts its Stage 1
+    hook starts take the lock in turn: without this they would be refused."""
+    if _holder(path).get("pid") != os.getpid():
+        yield
+        return
+    before = os.environ.get(HOLDER_ENV)
+    os.environ[HOLDER_ENV] = str(os.getpid())
+    try:
+        yield
+    finally:
+        if before is None:
+            os.environ.pop(HOLDER_ENV, None)
+        else:
+            os.environ[HOLDER_ENV] = before
+
+
+@contextlib.contextmanager
 def stage_lock(driver: str, root: str = os.path.join("data", "proc")) -> Iterator[str]:
     """Hold ``<root>/.stage.lock`` for the duration of the block.
 
