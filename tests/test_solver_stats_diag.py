@@ -91,12 +91,12 @@ def _stats(results, constraint_run, acc_struct=None, years=None, conditioning=No
     for y, stub in results.items():
         cols = np.flatnonzero(edge_time == str(y))
         rows = np.flatnonzero(row_time == str(y))
-        glob_ap = getattr(stub, "a_prior", None)
+        glob_ap = getattr(stub, "a_prior", constraint_run.a_prior_global)
         resid = getattr(stub, "residuals", np.zeros(len(row_time)))
         periods[y] = SimpleNamespace(
             F_opt=np.asarray(stub.F_opt)[cols], c_star=np.asarray(stub.c_star)[rows],
             residuals=np.asarray(resid)[rows], cols_t=cols, rows_t=rows,
-            a_prior=None if glob_ap is None else np.asarray(glob_ap)[cols])
+            a_prior=np.asarray(glob_ap)[cols])
     run = OptRun(OptSolution.from_periods(periods, constraint_run), constraint_run,
                  conditioning or Conditioning())
     return SolverStatsDiagnostic(run, acc_struct, years=years)

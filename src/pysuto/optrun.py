@@ -8,8 +8,7 @@ conditioning once; :meth:`OptRun.from_results` does the same for the live result
 ``Solver.solve_all``. :class:`OptSolution` scatters every period's ``F_opt`` over its
 ``cols_t`` and its ``residuals`` / ``c_star`` over its ``rows_t`` into one ``(E,)`` and
 two ``(M,)`` vectors; each edge and row belongs to exactly one period, so they carry no
-placeholder (ADR 0042). A period without ``cols_t`` / ``rows_t`` (a run of the removed
-full-vector path) raises: no run on disk needs that read path.
+placeholder (ADR 0042).
 
 Public API
 ----------
@@ -55,11 +54,6 @@ class OptSolution:
         c_star    = np.zeros(n_rows)
         residuals = np.zeros(n_rows)
         for t, r in periods.items():
-            if r.cols_t is None or r.rows_t is None:
-                raise ValueError(
-                    f"period {t!r} has no cols_t / rows_t: it is a full-vector result "
-                    "of the removed legacy path, and no year-local solution can be "
-                    "assembled from it")
             F[r.cols_t]         = r.F_opt
             residuals[r.rows_t] = r.residuals
             c_star[r.rows_t]    = r.c_star

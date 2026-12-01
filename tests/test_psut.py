@@ -128,9 +128,13 @@ def _full_vector(acc) -> np.ndarray:
     return F
 
 
-def _legacy_results(acc, F):
-    """Legacy full-vector path: every timestep carries the whole vector."""
-    return {t: SimpleNamespace(timestep=t, F_opt=F.copy(), cols_t=None) for t in PERIODS}
+def _year_results(acc, F):
+    """Block path: every timestep carries its year's ``F_opt`` over ``cols_t`` in edge order."""
+    out = {}
+    for t in PERIODS:
+        cols = np.flatnonzero(acc.edge_index["time"].to_numpy() == t)
+        out[t] = SimpleNamespace(timestep=t, F_opt=F[cols], cols_t=cols)
+    return out
 
 
 def _block_results(acc, F, seed=0):
@@ -153,7 +157,7 @@ def _optim_results(acc, F):
             timestep=t, F_opt=r.F_opt, eps_opt=np.zeros(0), c_star=np.zeros(0),
             residuals=np.zeros(0), objective=0.0, iterations=0, solve_time_s=0.0,
             solver_status="Solved", convergence={}, cols_t=r.cols_t,
-            rows_t=np.zeros(0, dtype=np.int64),
+            rows_t=np.zeros(0, dtype=np.int64), a_prior=r.F_opt.copy(),
         )
     return out
 
@@ -171,7 +175,7 @@ def F(toy_acc):
 @pytest.fixture
 def psut(toy_acc, F):
     from pysuto.psut import PSUT
-    return PSUT.from_results(_legacy_results(toy_acc, F), toy_acc)
+    return PSUT.from_results(_year_results(toy_acc, F), toy_acc)
 
 
 # ---------------------------------------------------------------------------
@@ -214,13 +218,13 @@ def test_edge_outside_the_taxonomy_raises(toy_acc):
     with pytest.raises(ValueError,
                        match=r"outside the PSUT block taxonomy.*'Flow'.*'SB', "
                              r"'secondary'"):
-        PSUT.from_results(_legacy_results(toy_acc, F), toy_acc)
+        PSUT.from_results(_year_results(toy_acc, F), toy_acc)
 
 
 def test_unknown_primary_raises(toy_acc, F):
     from pysuto.psut import PSUT
     with pytest.raises(ValueError, match="primary 'Gross'"):
-        PSUT.from_results(_legacy_results(toy_acc, F), toy_acc, primary="Gross")
+        PSUT.from_results(_year_results(toy_acc, F), toy_acc, primary="Gross")
 
 
 # ---------------------------------------------------------------------------
@@ -328,7 +332,7 @@ def test_realized_conc_is_nan_where_the_denominator_is_zero(toy_acc, F):
     from pysuto.psut import PSUT
     F = F.copy()
     F[0] = 0.0                                                # 2020 / Mass / edge 0 (E)
-    rc = PSUT.from_results(_legacy_results(toy_acc, F), toy_acc).realized_conc("2020")
+    rc = PSUT.from_results(_year_results(toy_acc, F), toy_acc).realized_conc("2020")
     row = rc[(rc["block"] == "E") & (rc["to_region"] == "A")]
     assert len(row) == 1 and np.isnan(row["conc"].iloc[0])
     assert rc["conc"].notna().sum() == N_PER_SLICE - 1
@@ -351,14 +355,6 @@ def test_cols_t_not_covering_the_period_raises(toy_acc, F):
     res["2021"] = SimpleNamespace(timestep="2021", F_opt=res["2020"].F_opt, cols_t=res["2020"].cols_t)
     with pytest.raises(ValueError, match="not covered by cols_t"):
         PSUT.from_results(res, toy_acc)
-
-
-def test_legacy_vector_of_wrong_length_raises(toy_acc, F):
-    from pysuto.psut import PSUT
-    res = {"2020": SimpleNamespace(timestep="2020", F_opt=F[:10], cols_t=None)}
-    with pytest.raises(ValueError, match="cols_t is None"):
-        PSUT.from_results(res, toy_acc)
-
 
 def test_results_key_must_match_timestep(toy_acc, F):
     from pysuto.psut import PSUT
@@ -891,7 +887,7 @@ def test_sankey_hover_unit_follows_the_valuation_role(psut, tmp_path):
 def test_a_non_finite_solution_is_refused(toy_acc, F):
     from pysuto.psut import PSUT
     for bad in (np.nan, np.inf):
-        results = _legacy_results(toy_acc, F)
+        results = _year_results(toy_acc, F)
         results["2021"].F_opt[3] = bad
         with pytest.raises(ValueError, match="2021.*non-finite"):
             PSUT.from_results(results, toy_acc)
@@ -901,7 +897,7 @@ def test_a_procedural_accounting_structure_is_refused(toy_acc, F):
     from pysuto.psut import PSUT
     toy_acc.boundary_roles = toy_acc.valuation_roles = None       # mode B binds no roles
     with pytest.raises(ValueError, match="role-bound accounting structure"):
-        PSUT.from_results(_legacy_results(toy_acc, F), toy_acc)
+        PSUT.from_results(_year_results(toy_acc, F), toy_acc)
 
 
 def test_constructor_and_result_guards(toy_acc, F, psut):
@@ -909,7 +905,7 @@ def test_constructor_and_result_guards(toy_acc, F, psut):
     with pytest.raises(ValueError, match="results is empty"):
         PSUT.from_results({}, toy_acc)
     with pytest.raises(ValueError, match="primary 'Gold' is not one of"):
-        PSUT.from_results(_legacy_results(toy_acc, F), toy_acc, primary="Gold")
+        PSUT.from_results(_year_results(toy_acc, F), toy_acc, primary="Gold")
     with pytest.raises(ValueError, match="primary 'Gold' is not one of"):
         PSUT(psut.table, psut.nodes, valuations=VALUATIONS, primary="Gold")
     results = _block_results(toy_acc, F)
@@ -921,7 +917,7 @@ def test_constructor_and_result_guards(toy_acc, F, psut):
 def test_a_node_index_without_entity_sub_still_labels_the_views(toy_acc, F, psut):
     from pysuto.psut import PSUT
     toy_acc.node_index = toy_acc.node_index.drop(columns="entity_sub")
-    bare = PSUT.from_results(_legacy_results(toy_acc, F), toy_acc)
+    bare = PSUT.from_results(_year_results(toy_acc, F), toy_acc)
     assert bare.nodes["entity_sub"].isna().all()
     pd.testing.assert_frame_equal(bare.nodes.drop(columns="entity_sub"),
                                   psut.nodes.drop(columns="entity_sub"))

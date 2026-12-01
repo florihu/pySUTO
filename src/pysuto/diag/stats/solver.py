@@ -178,15 +178,12 @@ class SolverStatsDiagnostic:
 
         Warm = ``a_post(t-1)``, cold = ``f_agg(t)``: the year-local
         ``OptimResult.a_prior`` scattered into global edge order over the cold
-        prior; runs predating ``a_prior`` fall back to the cold prior.
+        prior.
         """
         res = self._result_for_year(year)
         cold = self._cold_prior()
-        ap = getattr(res, "a_prior", None)
-        if ap is None:
-            return cold
         out = cold.copy()
-        out[np.asarray(res.cols_t)] = np.asarray(ap, dtype=float)
+        out[np.asarray(res.cols_t)] = np.asarray(res.a_prior, dtype=float)
         return out
 
     # ------------------------------------------------------------------

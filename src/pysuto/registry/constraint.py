@@ -16,7 +16,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from ._sidecar import build_sidecar
-from .base import BaseOutputRegistry
+from .base import BaseOutputRegistry, pre_block_error
 
 if TYPE_CHECKING:                                  # break Stage-3 import cycle
     from pysuto.constraints import ConstraintRun
@@ -83,19 +83,16 @@ class ConstraintRunRegistry(BaseOutputRegistry):
         np.save(os.path.join(run_dir, "l.npy"),       run.l)
 
         for ts_label, td in run.timestep_data.items():
-            arrs = {"c": td["c"], "sigma_c": td["sigma_c"]}
-            if td.get("a_prior") is not None:
-                arrs["a_prior"] = td["a_prior"]
-            np.savez(os.path.join(ts_dir, f"t_{ts_label}.npz"), **arrs)
+            np.savez(os.path.join(ts_dir, f"t_{ts_label}.npz"),
+                     c=td["c"], sigma_c=td["sigma_c"], a_prior=td["a_prior"])
 
-        if run.G_blocks:
-            Path(blocks_dir).mkdir(parents=True, exist_ok=True)
-            for ts_label, G_t in run.G_blocks.items():
-                sp.save_npz(os.path.join(blocks_dir, f"g_{ts_label}.npz"), G_t)
-            np.savez(
-                os.path.join(blocks_dir, "edge_cols.npz"),
-                **{t: cols for t, cols in run.edge_cols_by_t.items()},
-            )
+        Path(blocks_dir).mkdir(parents=True, exist_ok=True)
+        for ts_label, G_t in run.G_blocks.items():
+            sp.save_npz(os.path.join(blocks_dir, f"g_{ts_label}.npz"), G_t)
+        np.savez(
+            os.path.join(blocks_dir, "edge_cols.npz"),
+            **{t: cols for t, cols in run.edge_cols_by_t.items()},
+        )
 
         if parents is None:
             parents = {
@@ -130,15 +127,15 @@ class ConstraintRunRegistry(BaseOutputRegistry):
 
     def load(self, run_id: str) -> "ConstraintRun":
         from pysuto.constraints import ConstraintRun   # lazy: break cycle
-        from pysuto.constraints.naming import upgrade_legacy_row_meta   # lazy: same cycle
         if run_id not in self._index:
             raise KeyError(f"Run '{run_id}' not in registry")
         run_dir = os.path.join(self.storage_dir, run_id)
         ts_dir  = os.path.join(run_dir, "timesteps")
 
         G        = sp.load_npz(os.path.join(run_dir, "G.npz"))
-        row_meta = upgrade_legacy_row_meta(      # older runs persist cone_type
-            pd.read_parquet(os.path.join(run_dir, "row_meta.parquet")))
+        row_meta = pd.read_parquet(os.path.join(run_dir, "row_meta.parquet"))
+        if "sense" not in row_meta.columns:
+            raise pre_block_error("const", run_id, "`sense` column in row_meta")
         a0       = np.load(os.path.join(run_dir, "a0.npy"))
         sigma_a  = np.load(os.path.join(run_dir, "sigma_a.npy"))
         u        = np.load(os.path.join(run_dir, "u.npy"))
@@ -158,22 +155,23 @@ class ConstraintRunRegistry(BaseOutputRegistry):
         ts_data: dict[str, dict] = {}
         for ts_label in summary.get("timesteps", []):
             npz = np.load(os.path.join(ts_dir, f"t_{ts_label}.npz"))
-            td = {"c": npz["c"], "sigma_c": npz["sigma_c"]}
-            if "a_prior" in npz.files:
-                td["a_prior"] = npz["a_prior"]
-            ts_data[ts_label] = td
+            if "a_prior" not in npz.files:
+                raise pre_block_error("const", run_id, f"a_prior in period {ts_label!r}")
+            ts_data[ts_label] = {"c": npz["c"], "sigma_c": npz["sigma_c"],
+                                 "a_prior": npz["a_prior"]}
 
         blocks_dir = os.path.join(run_dir, "blocks")
         G_blocks:       dict[str, sp.csr_matrix] = {}
         edge_cols_by_t: dict[str, np.ndarray]    = {}
         edge_cols_path = os.path.join(blocks_dir, "edge_cols.npz")
-        if os.path.exists(edge_cols_path):
-            ec_npz = np.load(edge_cols_path)
-            for ts_label in summary.get("timesteps", []):
-                G_blocks[ts_label] = sp.load_npz(
-                    os.path.join(blocks_dir, f"g_{ts_label}.npz"),
-                )
-                edge_cols_by_t[ts_label] = ec_npz[ts_label]
+        if not os.path.exists(edge_cols_path):
+            raise pre_block_error("const", run_id, "blocks/ directory")
+        ec_npz = np.load(edge_cols_path)
+        for ts_label in summary.get("timesteps", []):
+            G_blocks[ts_label] = sp.load_npz(
+                os.path.join(blocks_dir, f"g_{ts_label}.npz"),
+            )
+            edge_cols_by_t[ts_label] = ec_npz[ts_label]
 
         return ConstraintRun(
             G              = G,

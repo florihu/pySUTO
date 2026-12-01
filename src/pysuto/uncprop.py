@@ -98,7 +98,6 @@ from .constraints.naming import SENSE_EQ
 from .logging import get_logger
 from .posterior import PeriodRows, PosteriorSystem, lower_bound_mask
 from .registry import ConstraintRunRegistry, OptimRunRegistry, UncPropRunRegistry
-from .registry.optim import warn_if_prefix_block_run
 
 logger = get_logger("pysuto.uncprop")
 
@@ -422,7 +421,6 @@ class KalmanUncProp(BaseUncProp):
                     opt_run_id, const_run_id)
         opt_results = self._opt_registry.load(opt_run_id)
         const_run   = self._const_registry.load(const_run_id)
-        warn_if_prefix_block_run(opt_results, const_run)
 
         n_edges = const_run.G.shape[1]
         if aggregates is not None and aggregates.W.shape != (n_edges, len(aggregates.names)):
@@ -643,11 +641,6 @@ class KalmanUncProp(BaseUncProp):
                          opt_t) -> None:
         """The opt result must be year-local over this period's own partition:
         its ``residuals`` are read row by row against ``rows_t``."""
-        if opt_t.cols_t is None or opt_t.rows_t is None:
-            raise ValueError(
-                f"t={t_label}: the opt result has no cols_t / rows_t but the "
-                "ConstraintRun is partitioned — re-solve on the block path"
-            )
         if not (np.array_equal(np.asarray(opt_t.cols_t), np.asarray(cols_t))
                 and np.array_equal(np.asarray(opt_t.rows_t), np.asarray(rows_t))):
             raise ValueError(

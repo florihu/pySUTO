@@ -92,10 +92,12 @@ def _opt():
     return {
         "1995": SimpleNamespace(F_opt=np.array([2.0, 4.5, 3.0]),
                                 a_prior=np.array([10.0, 4.0, 0.0]),
-                                cols_t=np.array([0, 1, 2])),
+                                cols_t=np.array([0, 1, 2]),
+                                rows_t=np.array([0, 2]), residuals=np.zeros(2)),
         "1996": SimpleNamespace(F_opt=np.array([6.0, 0.0, 9.0]),
                                 a_prior=np.array([6.0, 5.0, 1.0]),
-                                cols_t=np.array([3, 4, 5])),
+                                cols_t=np.array([3, 4, 5]),
+                                rows_t=np.array([1]), residuals=np.zeros(1)),
     }
 
 
@@ -365,7 +367,7 @@ def _with_counts(n_rows_kept):
     for ts in unc.per_timestep.values():
         ts.diagnostics = _diag(n_rows_kept=n_rows_kept)
     cr = _cr()
-    cr.timestep_data = {}
+    cr.timestep_data = {"1995": {"sigma_c": np.ones(3)}, "1996": {"sigma_c": np.ones(3)}}
     cr.row_meta = cr.row_meta.assign(sense=["le", "le", "eq"], is_hard=True)
     return unc, cr
 
@@ -374,17 +376,6 @@ def test_classify_priors_raises_on_an_edge_id_outside_the_edge_range():
     log = pd.DataFrame({"edge_id": [9], "imputer_id": ["network"], "method": ["x"]})
     with pytest.raises(ValueError, match="outside"):
         classify_priors(np.ones(3, dtype=bool), log, np.zeros(3), np.ones(3))
-
-
-def test_a_warm_run_without_its_a_prior_cannot_take_a0_for_the_prior():
-    opt = _opt()
-    del opt["1995"].a_prior
-    with pytest.raises(ValueError, match="prior_mode='warm'"):
-        UncPropStatsDiagnostic(_unc(), opt, _cr(), config=UncPropConfig(prior_mode="warm")) \
-            .edge_frame()
-    cold = UncPropStatsDiagnostic(_unc(), opt, _cr(), config=UncPropConfig(prior_mode="cold"))
-    np.testing.assert_array_equal(cold.edge_frame().query("year == '1995'")["a_prior"],
-                                  [10.0, 4.0, 0.0])
 
 
 def test_the_birge_ratio_is_undefined_without_degrees_of_freedom():

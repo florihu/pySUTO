@@ -347,9 +347,11 @@ def test_the_solved_footprints_track_the_planted_truth(chain):
     root, ids, acc = chain["root"], chain["ids"], chain["acc"]
     solved = PsutRunRegistry(str(root / "proc" / "psut")).load(ids["psut"])
     truth  = toy_world.truth_vector(toy_world.truth(), acc)
+    years   = acc.edge_index["time"].astype(str).to_numpy()
+    cols    = {t: np.flatnonzero(years == t) for t in solved.periods()}
     planted = PSUT.from_results(
-        {t: SimpleNamespace(timestep=t, F_opt=truth, cols_t=None) for t in solved.periods()},
-        acc)
+        {t: SimpleNamespace(timestep=t, F_opt=truth[cols[t]], cols_t=cols[t])
+         for t in solved.periods()}, acc)
     a, b = solved.to_piot(level="L"), planted.to_piot(level="L")
     gaps = []
     for period in solved.periods():

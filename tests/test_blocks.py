@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(__file__))
-from test_psut import _full_vector, _legacy_results, _make_toy_acc  # noqa: E402
+from test_psut import _full_vector, _year_results, _make_toy_acc  # noqa: E402
 
 from pysuto import blocks as B  # noqa: E402
 
@@ -125,7 +125,7 @@ def test_pivot_reads_other_key_and_value_columns():
 def test_psut_blocks_and_piot_tables_are_the_pivots_of_the_taxonomy():
     from pysuto.psut import PSUT
     acc = _make_toy_acc()
-    psut = PSUT.from_results(_legacy_results(acc, _full_vector(acc)), acc)
+    psut = PSUT.from_results(_year_results(acc, _full_vector(acc)), acc)
     piot = psut.to_piot(level="L")
     for name, (r, c) in B.BLOCK_AXES.items():
         m = psut.block(name, "2020")

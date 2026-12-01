@@ -21,7 +21,7 @@ import scipy.sparse as sp
 from pysuto.logging import get_logger
 
 from ..constraints.activation import SIGMA_C_INACTIVE
-from ..constraints.naming import SENSE_EQ, SENSE_LE, soft_row_mask, upgrade_legacy_row_meta
+from ..constraints.naming import SENSE_EQ, SENSE_LE, soft_row_mask
 from ._plot import _C, _grouped_box_grid, _savefig
 
 _log = get_logger(__name__)
@@ -102,8 +102,7 @@ class ConstDiagnostic:
         run_dir = run_dir.rstrip("/\\")
 
         G        = sp.load_npz(os.path.join(run_dir, "G.npz"))
-        row_meta = upgrade_legacy_row_meta(      # older runs persist cone_type
-            pd.read_parquet(os.path.join(run_dir, "row_meta.parquet")))
+        row_meta = pd.read_parquet(os.path.join(run_dir, "row_meta.parquet"))
         a0       = np.load(os.path.join(run_dir, "a0.npy"))
         sigma_a  = np.load(os.path.join(run_dir, "sigma_a.npy"))
 

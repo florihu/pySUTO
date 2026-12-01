@@ -30,8 +30,8 @@ Construction contract
   accounting structure through provenance (opt sidecar → const sidecar →
   ``acc`` id) and loads every timestep of the run unless told otherwise.
 * :meth:`PSUT.from_results` — in-memory handoff from
-  ``dict[timestep, OptimResultsLike]``; a year-local ``F_opt`` (block path)
-  is mapped to global edge ids through ``cols_t``.
+  ``dict[timestep, OptimResultsLike]``; a year-local ``F_opt`` is mapped to
+  global edge ids through ``cols_t``.
 
 Time is a column of the table, never aggregated: :meth:`PSUT.periods`,
 :meth:`PSUT.latest` and :meth:`PSUT.at` select it. Region/sector
@@ -68,14 +68,12 @@ class OptimResultsLike(Protocol):
     """The three attributes a solver result must expose to build a PSUT.
 
     Satisfied by :class:`pysuto.solver.OptimResult`; the PSUT never reads its
-    other fields. ``cols_t`` holds the global edge id of every ``F_opt`` entry
-    (year-local block path) or is ``None`` when ``F_opt`` spans every edge of
-    the accounting structure (legacy full-vector path).
+    other fields. ``cols_t`` holds the global edge id of every ``F_opt`` entry.
     """
 
     timestep: str
     F_opt:    np.ndarray
-    cols_t:   Optional[np.ndarray]
+    cols_t:   np.ndarray
 
 
 _TABLE_COLUMNS = [
@@ -99,8 +97,7 @@ def _unclassified_report(edge_meta: pd.DataFrame, block: pd.Series, roles: dict)
                      for k, n in counts.items())
 
 
-def _period_values(res: OptimResultsLike, positions: np.ndarray,
-                   n_edges: int) -> np.ndarray:
+def _period_values(res: OptimResultsLike, positions: np.ndarray) -> np.ndarray:
     """Solved values of the edges at global ``positions`` for one result.
 
     A non-finite ``F_opt`` raises: every downstream pivot and ``groupby`` sum reads
@@ -111,13 +108,6 @@ def _period_values(res: OptimResultsLike, positions: np.ndarray,
             f"timestep {res.timestep!r}: F_opt has {int((~np.isfinite(F)).sum())} "
             f"non-finite entries"
         )
-    if res.cols_t is None:                       # legacy: full-length vector
-        if F.shape[0] != n_edges:
-            raise ValueError(
-                f"timestep {res.timestep!r}: F_opt has {F.shape[0]} entries but "
-                f"the accounting structure has {n_edges} edges and cols_t is None"
-            )
-        return F[positions]
     cols = np.asarray(res.cols_t)
     if cols.shape[0] != F.shape[0]:
         raise ValueError(
@@ -173,10 +163,9 @@ class PSUT(TidyView):
     ) -> "PSUT":
         """Build from ``{timestep: result}`` (the solver's output shape).
 
-        Each result's ``F_opt`` is placed on global edge ids — through
-        ``cols_t`` on the block path, positionally on the legacy path — and
-        every edge of that timestep, in every valuation, becomes one row
-        carrying its block. An edge no block rule matches raises, and so does a
+        Each result's ``F_opt`` is placed on global edge ids through ``cols_t``, and
+        every edge of that timestep, in every valuation, becomes one row carrying its
+        block. An edge no block rule matches raises, and so does a
         non-finite ``F_opt`` or a procedural (mode B) accounting structure, which
         binds no roles. ``primary=None`` means the content valuation
         (``acc.valuation_roles.content``).
@@ -219,7 +208,7 @@ class PSUT(TidyView):
             frame = meta.iloc[positions][keep].copy()
             frame.insert(0, "period", t)
             frame.insert(2, "block", block.iloc[positions].to_numpy())
-            frame["val"] = _period_values(res, positions, acc.n_edges)
+            frame["val"] = _period_values(res, positions)
             frames.append(frame[_TABLE_COLUMNS])
 
         table = (pd.concat(frames, ignore_index=True)

@@ -75,7 +75,7 @@ class UncPropRunRegistry(BaseOutputRegistry):
                 "lower":        ts.lower,
                 "upper":        ts.upper,
             }
-            # Block path (year-local) carries cols_t and its active set; legacy omits them.
+            # A year carries its cols_t and active set; a run written without the active set is re-run.
             for name in YEAR_ARRAYS:
                 if getattr(ts, name) is not None:
                     arrays[name] = getattr(ts, name)

@@ -7,7 +7,6 @@ optim.py
 from __future__ import annotations
 
 import os
-import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, Dict, Optional
 
@@ -15,7 +14,7 @@ import numpy as np
 
 from pysuto._provenance import now_iso
 from ._sidecar import build_sidecar
-from .base import BaseOutputRegistry
+from .base import BaseOutputRegistry, pre_block_error
 
 if TYPE_CHECKING:                                  # break Stage-4 import cycle
     from pysuto.solver import OptimResult
@@ -25,27 +24,6 @@ if TYPE_CHECKING:                                  # break Stage-4 import cycle
 # in ``solver_status`` and no backend fields; loading maps them to the neutral statuses.
 _PRE_SPLIT_STATUS  = {"Solved": "solved", "AlmostSolved": "solved_inaccurate"}
 _PRE_SPLIT_BACKEND = "clarabel"
-
-
-def warn_if_prefix_block_run(results: dict, const_run) -> None:
-    """Guard for runs produced before the year-local persistence fix (REP §8.2).
-
-    A const run with ``G_blocks`` solved via the per-t block path. If its opt
-    results carry no ``cols_t`` (full-length vectors), the run predates the fix
-    and its per-t ``F_opt``/``residuals`` contain cross-year prior placeholders
-    (the mass-balance/distribution artifact). Warn so consumers don't read those
-    placeholders as solved values. Legacy runs (no ``G_blocks``) are silent."""
-    if not getattr(const_run, "G_blocks", None):
-        return
-    if any(getattr(r, "cols_t", None) is not None for r in results.values()):
-        return
-    warnings.warn(
-        "Loaded a pre-fix block run: its const has G_blocks but the opt results "
-        "are full-length (no cols_t), so per-t F_opt/residuals carry cross-year "
-        "prior placeholders (see REP §8.2). Re-solve for year-local results.",
-        UserWarning,
-        stacklevel=2,
-    )
 
 
 class OptimRunRegistry(BaseOutputRegistry):
@@ -58,7 +36,7 @@ class OptimRunRegistry(BaseOutputRegistry):
         └── opt_<ts>_<code>/
             ├── metadata.json          ← harmonized sidecar
             └── timesteps/
-                └── t_{label}.npz      (F_opt, eps_opt, c_star, residuals)
+                └── t_{label}.npz      (F_opt, eps_opt, c_star, residuals, cols_t, rows_t)
 
     Per-timestep diagnostics (objective, iterations, solver_status,
     convergence) live in the sidecar's ``stage_summary.per_timestep``
@@ -107,13 +85,10 @@ class OptimRunRegistry(BaseOutputRegistry):
             }
             if res.iter_history is not None:
                 arrays["iter_history"] = res.iter_history
-            # Block path (year-local) carries the global index arrays; their
-            # presence is the schema discriminator on load. Legacy runs omit them.
-            if res.cols_t is not None:
-                arrays["cols_t"] = res.cols_t
-                arrays["rows_t"] = res.rows_t
-            if res.a_prior is not None:
-                arrays["a_prior"] = res.a_prior
+            # The year-local result carries the global index arrays of its period.
+            arrays["cols_t"] = res.cols_t
+            arrays["rows_t"] = res.rows_t
+            arrays["a_prior"] = res.a_prior
             np.savez(os.path.join(ts_dir, f"t_{t}.npz"), **arrays)
 
         # ── 2. summary (caller's per_timestep + ordered keys) ─────────
@@ -164,6 +139,9 @@ class OptimRunRegistry(BaseOutputRegistry):
         results: Dict[str, "OptimResult"] = {}
         for t in summary.get("timesteps", []):
             npz = np.load(os.path.join(ts_dir, f"t_{t}.npz"))
+            for name in ("cols_t", "rows_t", "a_prior"):
+                if name not in npz.files:
+                    raise pre_block_error("opt", run_id, f"{name} in period {t!r}")
             per = per_ts[t]          # a KeyError names a sidecar without its solve record
             status = str(per.get("solver_status", ""))
             if "backend" in per:
@@ -183,9 +161,9 @@ class OptimRunRegistry(BaseOutputRegistry):
                 solver_status = status,
                 convergence   = dict(per["convergence"]),
                 iter_history  = npz["iter_history"] if "iter_history" in npz.files else None,
-                cols_t        = npz["cols_t"] if "cols_t" in npz.files else None,
-                rows_t        = npz["rows_t"] if "rows_t" in npz.files else None,
-                a_prior       = npz["a_prior"] if "a_prior" in npz.files else None,
+                cols_t        = npz["cols_t"],
+                rows_t        = npz["rows_t"],
+                a_prior       = npz["a_prior"],
                 backend        = backend,
                 backend_status = backend_status,
             )
