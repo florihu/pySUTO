@@ -31,6 +31,7 @@ from pysuto.constraints import (
     RatioConstraintBuilder,
     SumConstraintBuilder,
 )
+from pysuto.constraints.activation import rows_at
 from pysuto.constraints.partition import partition_G_by_time
 from pysuto.constraints.validate import validate
 from pysuto.constraints.naming import empty_row_meta_dict
@@ -44,31 +45,20 @@ def _engine(acc, tmp_path, **kw):
 
 
 class _StubBuilder(BaseConstraintBuilder):
-    """One row on edge 0 in 2020: hard or soft, with a static σ_c and an optional
-    dynamic overlay (a σ_c per year, or a block of ``dyn_n`` rows)."""
+    """One row on edge 0 in 2020: hard or soft, with a static σ_c."""
 
-    def __init__(self, *, hard, sigma_c=0.0, dyn_sigma=None, dyn_n=None):
+    def __init__(self, *, hard, sigma_c=0.0):
         self.hard, self.sigma_c = hard, sigma_c
-        self.dyn_sigma, self.dyn_n = dyn_sigma or {}, dyn_n
 
-    def _block(self, acc, n, sigma):
-        meta = pd.DataFrame([{**empty_row_meta_dict(), "constraint_id": f"stub{i}",
+    def build(self, acc_struct):
+        acc = acc_struct
+        meta = pd.DataFrame([{**empty_row_meta_dict(), "constraint_id": "stub0",
                               "type": "sum", "variant": "stub", "is_hard": self.hard,
-                              "sense": "eq", "time": "2020", "valuation": "Mass"}
-                             for i in range(n)])
-        G = sp.csr_matrix((np.ones(n), (np.arange(n), np.zeros(n, dtype=np.int64))),
-                          shape=(n, acc.n_edges))
-        return ConstraintBlock(G, np.zeros(n), np.full(n, float(sigma)), meta)
-
-    def build_static(self, acc_struct):
-        return self._block(acc_struct, 1, self.sigma_c)
-
-    def build_dynamic(self, acc_struct, f_agg, sigma_agg, t):
-        if self.dyn_n is not None:
-            return self._block(acc_struct, self.dyn_n, 1.0)
-        if t in self.dyn_sigma:
-            return self._block(acc_struct, 1, self.dyn_sigma[t])
-        return super().build_dynamic(acc_struct, f_agg, sigma_agg, t)
+                              "sense": "eq", "time": "2020", "valuation": "Mass"}])
+        G = sp.csr_matrix((np.ones(1), (np.zeros(1, dtype=np.int64),
+                                        np.zeros(1, dtype=np.int64))),
+                          shape=(1, acc.n_edges))
+        return ConstraintBlock(G, np.zeros(1), np.full(1, float(self.sigma_c)), meta)
 
 
 YEARS = ["2020", "2021"]
@@ -95,25 +85,24 @@ class TestEngineChecksRaise:
             self._run(_make_toy_acc(), tmp_path, _StubBuilder(hard=False, sigma_c=0.0))
 
     def test_soft_row_with_zero_sigma_c_in_a_later_year_raises(self, tmp_path):
-        stub = _StubBuilder(hard=False, sigma_c=1.0, dyn_sigma={"2021": 0.0})
+        acc = _make_toy_acc()
+        cr = self._run(acc, tmp_path, _StubBuilder(hard=False, sigma_c=1.0))
+        cr.timestep_data["2021"]["sigma_c"][0] = 0.0
         with pytest.raises(ValueError, match="t=2021"):
-            self._run(_make_toy_acc(), tmp_path, stub)
+            validate(cr, acc)
 
     def test_hard_row_with_sigma_c_in_a_later_year_raises(self, tmp_path):
-        stub = _StubBuilder(hard=True, sigma_c=0.0, dyn_sigma={"2021": 2.0})
+        acc = _make_toy_acc()
+        cr = self._run(acc, tmp_path, _StubBuilder(hard=True, sigma_c=0.0))
+        cr.timestep_data["2021"]["sigma_c"][0] = 2.0
         with pytest.raises(ValueError, match="hard row.*σ_c != 0 at t=2021"):
-            self._run(_make_toy_acc(), tmp_path, stub)
+            validate(cr, acc)
 
     def test_u_below_l_raises(self, tmp_path):
         acc = _make_toy_acc()
         acc.bounds.l[3], acc.bounds.u[3] = 5.0, 1.0
         with pytest.raises(ValueError, match="1 edges have u < l"):
             self._run(acc, tmp_path, MassBalanceBuilder())
-
-    def test_dynamic_block_of_another_row_count_raises(self, tmp_path):
-        stub = _StubBuilder(hard=False, sigma_c=1.0, dyn_n=2)
-        with pytest.raises(ValueError, match="matched to the static rows by position"):
-            self._run(_make_toy_acc(), tmp_path, stub)
 
     def test_g_of_the_wrong_width_raises(self, tmp_path):
         acc = _make_toy_acc()
@@ -192,15 +181,6 @@ class TestFlatPriorPin:
 # SumConstraintBuilder: σ modes (U3-G4-1, U3-S2-2, U3-S1-1)
 # ---------------------------------------------------------------------------
 
-def _spec(**kw):
-    spec = {"constraint_id": "sum_x_2020", "variant": "x", "description": "", "edge_ids": [0],
-            "coefficients": [1.0], "c_k": 0.0, "sigma_ck_mode": "sd", "sigma_ck_value": 1.0,
-            "sigma_ck_fraction": 0.0, "time": "2020", "valuation": "Mass",
-            "sector": None, "region": None, "entity": None, "entity_sub": None}
-    spec.update(kw)
-    return spec
-
-
 _SUM_COLS = ["constraint_id", "description", "sector_from", "entity_from", "region_from",
              "sector_to", "entity_to", "region_to", "time", "valuation", "coefficient",
              "c_k", "sigma_ck_mode", "sigma_ck_value", "sigma_ck_fraction"]
@@ -223,10 +203,6 @@ def _write_sum_csv(tmp_path, **kw):
 
 class TestSumSigmaModes:
 
-    def test_unknown_mode_raises(self):
-        with pytest.raises(ValueError, match="sigma_ck_mode='sdd'"):
-            SumConstraintBuilder([_spec(sigma_ck_mode="sdd")])
-
     def test_unknown_mode_in_a_csv_raises(self, tmp_path):
         path = _write_sum_csv(tmp_path, sigma_ck_mode="sdd")
         with pytest.raises(ValueError, match="sigma_ck_mode='sdd'"):
@@ -246,11 +222,10 @@ class TestSumSigmaModes:
     def test_pedigree_mode_carries_its_precomputed_sigma(self, tmp_path):
         acc = _make_toy_acc()
         path = _write_sum_csv(tmp_path, sigma_ck_mode="pedigree", sigma_ck_value="3.5")
-        blk = SumConstraintBuilder.from_csv(path, acc).build_static(acc)
+        blk = SumConstraintBuilder.from_csv(path, acc).build(acc)
         assert blk.sigma_c[0] == pytest.approx(3.5, rel=1e-12)
-        dyn = SumConstraintBuilder.from_csv(path, acc).build_dynamic(
-            acc, np.ones(acc.n_edges), np.ones(acc.n_edges), "2020")
-        assert dyn.sigma_c[0] == pytest.approx(3.5, rel=1e-12)
+        _, sigma_c = rows_at(blk, "2020", np.ones(acc.n_edges), np.ones(acc.n_edges))
+        assert sigma_c[0] == pytest.approx(3.5, rel=1e-12)
 
     def test_p_mean_propagates_sigma_a_over_the_right_hand_side(self):
         acc = _make_two_valuation_acc()
@@ -259,17 +234,18 @@ class TestSumSigmaModes:
             lhs_neg_out_entity_sub={"Nature"}, sigma_fraction=0.0, p=2.0)
         f = np.arange(1.0, acc.n_edges + 1.0)
         s = np.full(acc.n_edges, 3.0)
-        stat, dyn = b.build_static(acc), b.build_dynamic(acc, f, s, "2020")
-        rm = dyn.row_meta
-        for i, spec in enumerate(b._specs):
-            if spec["time"] != "2020":
-                assert dyn.sigma_c[i] > 1e9           # deactivated sentinel
+        block = b.build(acc)
+        c, sigma_c = rows_at(block, "2020", f, s)
+        rule = block.rules[0]
+        times = block.row_meta["time"].astype(str).to_numpy()
+        assert (times[rule.rows] == "2020").any() and (times[rule.rows] != "2020").any()
+        for i, rhs in zip(rule.rows, rule.edges):
+            if times[i] != "2020":
+                assert sigma_c[i] > 1e9               # deactivated sentinel
                 continue
-            rhs = spec["_rhs_ids"]
-            assert dyn.c[i] == pytest.approx(f[rhs].sum(), rel=1e-12)
-            assert dyn.sigma_c[i] == pytest.approx(
+            assert c[i] == pytest.approx(f[rhs].sum(), rel=1e-12)
+            assert sigma_c[i] == pytest.approx(
                 (np.abs(s[rhs]) ** 2.0).sum() ** 0.5, rel=1e-12)
-        assert rm["time"].tolist() == stat.row_meta["time"].tolist()
 
     def test_sigma_a_is_regularised_before_it_propagates_into_p_mean_sigma_c(self, tmp_path):
         """README Stage 3: the σ_a floor flows into a p_mean σ_c (the ordering of the
@@ -327,7 +303,7 @@ class TestBuilderInputs:
 
     def test_mass_balance_unknown_mask_raises(self):
         with pytest.raises(ValueError, match="mask not in acc_struct.masks"):
-            MassBalanceBuilder(mask="nope").build_static(_make_toy_acc())
+            MassBalanceBuilder(mask="nope").build(_make_toy_acc())
 
     def test_sum_unknown_mask_raises(self):
         acc = _make_toy_acc()
@@ -376,7 +352,7 @@ class TestRatioStockRows:
 
     def test_stock_bound_within_a_valuation_builds(self, tmp_path):
         acc = _make_two_valuation_acc()
-        blk = self._from_csv(acc, _write_params(tmp_path)).build_static(acc)
+        blk = self._from_csv(acc, _write_params(tmp_path)).build(acc)
         assert blk.G_rows.shape[0] == 1
 
     def test_per_pair_stock_row_is_skipped_on_a_reported_stock_leg(self, tmp_path):
@@ -384,10 +360,10 @@ class TestRatioStockRows:
         numerator) a feed reports goes; the other year keeps its row."""
         acc = _make_toy_acc()
         path = _write_params(tmp_path, a_time="*")
-        assert self._from_csv(acc, path).build_static(acc).G_rows.shape[0] == 2
+        assert self._from_csv(acc, path).build(acc).G_rows.shape[0] == 2
         covered = np.zeros(acc.n_edges, dtype=bool)
         covered[4] = True
-        part = self._from_csv(acc, path, covered=covered).build_static(acc)
+        part = self._from_csv(acc, path, covered=covered).build(acc)
         assert part.row_meta["time"].astype(str).tolist() == ["2021"]
 
     def test_soft_ratio_pedigree_sigma_is_the_total_cv_of_the_nominal(self, tmp_path):
@@ -399,7 +375,7 @@ class TestRatioStockRows:
             pedigree_completeness=scores[1], pedigree_temporal_correlation=scores[2],
             pedigree_geographical_correlation=scores[3], pedigree_other_correlation=scores[4])
         acc = _make_toy_acc()
-        blk = self._from_csv(acc, path).build_static(acc)
+        blk = self._from_csv(acc, path).build(acc)
         # σ_r = σ/|r| with σ = total_cv · nominal, so σ_r = total_cv
         assert blk.sigma_c[0] == pytest.approx(PedigreeScores(*scores).total_cv(),
                                                rel=1e-12)
@@ -415,12 +391,12 @@ class TestFlowBoundsLowerBound:
         acc = _make_toy_acc()
         acc.bounds.l[2] = 4.0
         with pytest.raises(ValueError, match="l > 0"):
-            FlowBoundsBuilder().build_static(acc)
+            FlowBoundsBuilder().build(acc)
 
     def test_disabled_builder_does_not_check(self):
         acc = _make_toy_acc()
         acc.bounds.l[2] = 4.0
-        assert FlowBoundsBuilder(enforce_lower=False).build_static(acc).G_rows.shape[0] == 0
+        assert FlowBoundsBuilder(enforce_lower=False).build(acc).G_rows.shape[0] == 0
 
 
 # ---------------------------------------------------------------------------

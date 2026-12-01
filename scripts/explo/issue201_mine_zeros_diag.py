@@ -34,7 +34,6 @@ sys.path.insert(0, "src")
 sys.path.insert(0, "scripts")
 sys.path.insert(0, "scripts/explo")
 import copper_feed as CF                                    # noqa: E402
-import copper_labels as CL                                  # noqa: E402
 from pysuto.acc import AccountingStructure                  # noqa: E402
 from pysuto.config import load_config                       # noqa: E402
 from pysuto.diag import SolverDiag, SolverStatsDiagnostic   # noqa: E402
@@ -70,15 +69,15 @@ def _icsg_inputs(acc, edges: pd.DataFrame):
     fdir    = reader.feed.resolve("icsg")
     raw_df  = CF.ICSG_SPEC.load_raw(str(fdir / "values.csv"))
     tables  = CF.ICSG_SPEC.load_tables(str(fdir / "conc.xlsx"))
-    ore_dir = reader.feed.resolve(CL.CRUDE_ORE_ID)
+    ore_dir = reader.feed.resolve(CF.CRUDE_ORE_ID)
     covered = CF.icsg_coverage(
         raw_df, tables["region_map"], sorted(edges["root_time"].unique()),
-        icsg_aggregate_members(reader.params.resolve(CL.AGGREGATES_ID) / "params.csv",
-                               CL.AGGREGATES_ID))
+        icsg_aggregate_members(reader.params.resolve(CF.AGGREGATES_ID) / "params.csv",
+                               CF.AGGREGATES_ID))
     elsewhere = CF.reported_elsewhere(
         pd.read_csv(ore_dir / "values.csv"),
         pd.read_excel(ore_dir / "conc.xlsx", sheet_name="region_map"),
-        pd.read_csv(reader.params.resolve(CL.ORE_GRADE_ID) / "params.csv",
+        pd.read_csv(reader.params.resolve(CF.ORE_GRADE_ID) / "params.csv",
                     sep=None, engine="python", dtype=str))
     return covered, elsewhere, CF.raw_production(reader, edges)
 

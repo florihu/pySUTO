@@ -1,8 +1,8 @@
 """process_icsg.py
 ===============
-ICSG stock & flow processing.
+ICSG stock & flow processing: the combined flows plus the net additions to stock.
 
-Steps:
+Steps of ``add_net_additions``:
 1. Net addition to stock (NAS) from the ICSG stock levels of every vintage
    (`net_addition_to_stock`, GLOSSARY.md "Net addition to stock"):
    NAS(t) = level(t) - level(t-1) of one series in one vintage; a blank year
@@ -12,26 +12,21 @@ Steps:
        PSC  -> Type = "PSC",     Process = "Cathode_Pool", Supply_Use = "Supply"
        MESC -> Type = "Cathode", Process = "MESC",         Supply_Use = "Use"
        USC  -> Type = "Cathode", Process = "USC",          Supply_Use = "Use"
-3. Concatenate NAS rows with the flows of icsg_comb.py
-4. Enforce consistent dtypes: Region/Type/Process/Supply_Use/Unit -> str, Year -> int, Value -> float
-5. Save the NAS rows (icsg_nas.csv) and the combined table (icsg_flows_comb.csv);
-   the stock levels this reads (icsg_stocks.csv) are never overwritten
+3. Concatenate NAS rows with the combined flows of icsg_comb.py, keep the newest
+   vintage of every flow cell
+4. Enforce consistent dtypes: Region/Type/Process/Supply_Use/Unit -> str, Year -> int,
+   Value -> float
 """
 from __future__ import annotations
-
-import os
-import sys
 
 import pandas as pd
 import numpy as np
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "src"))
 from pysuto.logging import get_logger
 
 
 logger = get_logger(__name__)
 
-CLEAN_DIR = "data/proc/feedprep/icsg_clean"
 # One flow row: the vintage dedup keeps the newest of any rows sharing it
 FLOW_KEY = ["Region", "Type", "Year", "Process", "Supply_Use", "Unit"]
 
@@ -158,26 +153,28 @@ def net_addition_to_stock(levels):
     })[FLOW_COLS]
 
 
-def main():
-    # -- 1. Load the combined levels and flows of icsg_comb.py ------------------
-    flows_raw = pd.read_csv(f"{CLEAN_DIR}/icsg_flows.csv")
-    levels    = pd.read_csv(f"{CLEAN_DIR}/icsg_stocks.csv")
+def add_net_additions(flows, levels):
+    """The combined flows and the stock-change rows on one table.
 
-    print(f"Loaded stock levels: {levels.shape}  |  flows: {flows_raw.shape}")
+    Parameters
+    ----------
+    flows : DataFrame
+        The combined flows of ``icsg_comb.combine_vintages``.
+    levels : DataFrame
+        The stock levels of every vintage, as ``icsg_comb.combine_vintages`` returns them.
 
-    # -- 2. NAS onto the flows schema ------------------------------------------
+    Returns
+    -------
+    (combined, nas) : ``combined`` is the flows table with the net additions to stock
+        added, one row per ``FLOW_KEY`` (the newest vintage's); ``nas`` is the net
+        additions alone (``net_addition_to_stock``).
+    """
     nas_mapped = net_addition_to_stock(levels)
 
-    print("\nType / Process distribution in NAS:")
-    print(nas_mapped.groupby(["Type", "Process"]).size().reset_index(name="count").to_string(index=False))
+    combined = pd.concat([flows, nas_mapped], ignore_index=True)
 
-    # -- 3. Concatenate with flows ---------------------------------------------
-    combined = pd.concat([flows_raw, nas_mapped], ignore_index=True)
-
-    print(f"\nCombined shape: {combined.shape}")
-
-    # in the case where there are multiple loaded instances (different year loaded from file)
-    # take always the most recent version
+    # where one cell has several loaded instances (different year loaded from file),
+    # the most recent version stands
     combined = combined.sort_values("Year_loaded_from_file",
                                     kind="mergesort").drop_duplicates(
         subset=FLOW_KEY,
@@ -187,7 +184,7 @@ def main():
     if combined.duplicated(subset=FLOW_KEY).any():
         raise ValueError("Duplicate rows found after concatenation and deduplication!")
 
-    # -- 4. Enforce consistent dtypes ------------------------------------------
+    # ==== Enforce consistent dtypes ====
     str_cols = ["Region", "Type", "Process", "Supply_Use", "Unit"]
     for col in str_cols:
         combined[col] = combined[col].astype(str).str.strip()
@@ -196,21 +193,4 @@ def main():
     combined["Value"]                 = combined["Value"].astype(float)
     combined["Year_loaded_from_file"] = combined["Year_loaded_from_file"].astype(int)
 
-    print("\nFinal dtypes:")
-    print(combined.dtypes)
-    print(f"\nProcess values:    {combined['Process'].unique()}")
-    print(f"Supply_Use values: {combined['Supply_Use'].unique()}")
-    print(f"Year range:        {combined['Year'].min()} - {combined['Year'].max()}")
-
-    # -- 5. Save outputs -------------------------------------------------------
-    nas_mapped.to_csv(f"{CLEAN_DIR}/icsg_nas.csv", index=False)
-    print(f"\nSaved: {CLEAN_DIR}/icsg_nas.csv  ({len(nas_mapped)} rows)")
-
-    combined.to_csv(f"{CLEAN_DIR}/icsg_flows_comb.csv", index=False)
-    print(f"Saved: {CLEAN_DIR}/icsg_flows_comb.csv  ({len(combined)} rows)")
-
-    print("\nDone.")
-
-
-if __name__ == "__main__":
-    main()
+    return combined, nas_mapped

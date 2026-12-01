@@ -11,8 +11,8 @@ the copper application as one :class:`pysuto.case.CaseSpec`, ``CASE``.
   :func:`nodata_anchor_exempt` selects the no-data anchor's exemption and
   :func:`builders` builds the constraint builders ``python -m pysuto const`` registers.
 - The three copper feeds as :class:`pysuto.feedpipe.FeedSpec` (``ICSG_FEED``,
-  ``BACI_FEED``, ``CRUDE_ORE_FEED``, #143) are in ``copper_feed``, which ``copper_stage1`` runs;
-  this module imports ``copper_labels`` one-way, for the acc id.
+  ``BACI_FEED``, ``CRUDE_ORE_FEED``) are in ``copper_feed``, which ``copper_stage1``
+  runs; this module imports ``copper_labels`` one-way, for the acc id.
 
 The knob values, their notes and the construction steps moved here unchanged from the
 two drivers' ``# USER CONFIGURATION`` blocks and ``main()``s (#120), and so did the

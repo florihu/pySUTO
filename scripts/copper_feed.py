@@ -1,9 +1,9 @@
 """copper_feed.py
 ===============
 Copper's Stage 1 feed specs: the three feeds as FeedSpecs (``ICSG_FEED``, ``BACI_FEED``,
-``CRUDE_ORE_FEED``, #143) with their loaders, and the **complete ICSG FeedSpec**,
-``ICSG_SPEC`` (#147): ``ICSG_FEED`` plus the BACI-trade-share weights (ADR 0002 option D;
-#53's refusal of stale weights) and the observed-zero hook (#76–#97) with its stamping.
+``CRUDE_ORE_FEED``) with their loaders, and the **complete ICSG FeedSpec**,
+``ICSG_SPEC``: ``ICSG_FEED`` plus the BACI-trade-share weights (ADR 0002 option D; a
+refusal of stale weights) and the observed-zero hook with its stamping.
 The feed drivers run these specs (``scripts/copper_stage1.py``), whose ``STEPS`` table
 holds the Stage-1 build order and whose ``run_stage1`` is copper's Stage-1 hook.
 
@@ -14,7 +14,7 @@ Public API
 ----------
 ICSG_SPEC, BACI_FEED, CRUDE_ORE_FEED              The copper feed specs
 ICSG_FEED                                         The loaders' part of ICSG's spec
-load_trade_shares                                 The weights, refused when stale (#53)
+load_trade_shares                                 The weights, refused when stale
 observed_zero_sigma, icsg_coverage, reported_elsewhere, raw_production,
 non_producer_mask, production_zero_mask, stamp_observed_zeros   The observed zeros
 """
@@ -285,9 +285,6 @@ CRUDE_ORE_FEED = FeedSpec(
 # content valuation, so the floor is in kt CC.
 OBSERVED_ZERO_CV       = 0.01
 OBSERVED_ZERO_FLOOR_KT = 0.3
-# The stock-change legs: their zero-weight domestic leg is a supply-mix share (ADR 0043)
-# whose zero the net-stock seed prices (ADR 0040), not an observed zero.
-STOCK_SECTORS_TO       = LABELS.signed_sectors_to
 # The products whose zero-weight domestic leg is an observed zero in a region that makes
 # none of them, by its raw ICSG production (ADR 0024's bound): concentrate (#78) only.
 # Cathode (#96) and anode are not stamped: #96's Cathode legs were measured and rejected
@@ -464,7 +461,9 @@ def stamp_observed_zeros(ct: ConcordanceTable, F_src: np.ndarray, result,
     ``result.observed_zero`` and overwrites ``result.sigma_root`` there, after
     propagation, so no per-edge CV multiplier reaches them. Returns their count.
     """
-    legs = ct.zero_weight_domestic_legs(STOCK_SECTORS_TO)
+    # The stock-change legs are not observed zeros: their zero-weight domestic leg is a
+    # supply-mix share (ADR 0043) that the net-stock seed prices (ADR 0040).
+    legs = ct.zero_weight_domestic_legs(LABELS.signed_sectors_to)
     legs = legs[non_producer[legs["edge_id"].to_numpy()]]
     sigma0 = observed_zero_sigma(legs, F_src, result.sigma_root)
     sigma0[production_zero & ~(result.sigma_root > 0)] = OBSERVED_ZERO_FLOOR_KT
@@ -546,7 +545,7 @@ ICSG_SPEC = dataclasses.replace(
     post_propagate=_stamp_feed_observed_zeros,
     knobs={"OBSERVED_ZERO_CV":       OBSERVED_ZERO_CV,
            "OBSERVED_ZERO_FLOOR_KT": OBSERVED_ZERO_FLOOR_KT,
-           "STOCK_SECTORS_TO":       STOCK_SECTORS_TO,
+           "STOCK_SECTORS_TO":       LABELS.signed_sectors_to,
            "OBSERVED_ZERO_SECTORS":  OBSERVED_ZERO_SECTORS,
            "PRODUCTION_EDGES":       PRODUCTION_EDGES,
            "AGGREGATE_REGIONS":      AGGREGATE_REGIONS,

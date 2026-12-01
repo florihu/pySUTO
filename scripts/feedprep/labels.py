@@ -1,6 +1,6 @@
 """labels.py
 ===========
-The labels of the trade-share and re-export algorithms, as one record (#264).
+The labels of the trade-share and re-export algorithms, as one record.
 
 ``TradeLabels``  the sector names, the carrier sector and the HS codes the feed-side
                  algorithms of this package read; the case binds them once and passes
@@ -25,10 +25,10 @@ class TradeLabels:
     ``hub_exclude``               the regions that are no re-export hub
     """
 
-    traded_sectors:            tuple
-    netted_sectors:            tuple
-    bound_domestic_sectors:    tuple
-    signed_sectors_to:         tuple
+    traded_sectors:            tuple[str, ...]
+    netted_sectors:            tuple[str, ...]
+    bound_domestic_sectors:    tuple[str, ...]
+    signed_sectors_to:         tuple[str, ...]
     cathode_carrier_sector_to: str
-    hs_of:                     dict
-    hub_exclude:               frozenset
+    hs_of:                     dict[str, int]
+    hub_exclude:               frozenset[str]

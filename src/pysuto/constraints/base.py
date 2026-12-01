@@ -5,6 +5,7 @@ Shared building blocks for the constraint subpackage:
 
 * :class:`ConstraintBlock`     — sparse block of constraint rows from one builder.
 * :func:`_empty_block`         — zero-row block (used by every builder + engine).
+* :func:`concat_blocks`        — the engine's one stack of the builders' blocks.
 * :class:`BaseConstraintBuilder` — abstract base for every builder.
 """
 
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -21,7 +23,7 @@ from .naming import ROW_META_COLS
 
 
 # =============================================================================
-# ConstraintBlock  — output of a single builder for one phase (static/dynamic)
+# ConstraintBlock  — output of a single builder
 # =============================================================================
 
 @dataclass
@@ -36,11 +38,19 @@ class ConstraintBlock:
                 :data:`pysuto.constraints.naming.ROW_META_COLS` (constraint_id,
                 type, name, is_hard, sense, time, valuation, sector/region,
                 and the ratio num_*/denom_* fields), uniform across builders.
+    gated     : (M_k,) bool or None. A gated row is switched off in every year but its
+                ``row_meta["time"]`` (:func:`pysuto.constraints.activation.rows_at`);
+                None gates no row.
+    rules     : prior rules (:mod:`pysuto.constraints.activation`) that set the ``c`` /
+                ``σ_c`` of their rows from the prior ``f_agg`` / ``σ_agg`` in each year;
+                the rows' ``rows`` index this block.
     """
     G_rows:   sp.csr_matrix
     c:        np.ndarray
     sigma_c:  np.ndarray
     row_meta: pd.DataFrame
+    gated:    Optional[np.ndarray] = None
+    rules:    tuple = ()
 
 
 def _empty_block(n_edges: int) -> ConstraintBlock:
@@ -53,6 +63,29 @@ def _empty_block(n_edges: int) -> ConstraintBlock:
 
 
 
+def concat_blocks(blocks: list[ConstraintBlock], n_edges: int) -> ConstraintBlock:
+    """Stack ``blocks`` in order into one; the gates and the prior rules of each follow
+    their rows. No rows → a zero-row block."""
+    non_empty = [b for b in blocks if b.G_rows.shape[0] > 0]
+    if not non_empty:
+        return _empty_block(n_edges)
+    sizes   = [b.G_rows.shape[0] for b in non_empty]
+    offsets = np.concatenate([[0], np.cumsum(sizes)[:-1]]).astype(np.int64)
+    gated   = None
+    if any(b.gated is not None for b in non_empty):
+        gated = np.concatenate([np.zeros(m, dtype=bool) if b.gated is None else b.gated
+                                for b, m in zip(non_empty, sizes)])
+    return ConstraintBlock(
+        G_rows   = sp.vstack([b.G_rows for b in non_empty], format="csr"),
+        c        = np.concatenate([b.c for b in non_empty]),
+        sigma_c  = np.concatenate([b.sigma_c for b in non_empty]),
+        row_meta = pd.concat([b.row_meta for b in non_empty], ignore_index=True),
+        gated    = gated,
+        rules    = tuple(rule.shifted(int(o)) for b, o in zip(non_empty, offsets)
+                         for rule in b.rules),
+    )
+
+
 # =============================================================================
 # BaseConstraintBuilder
 # =============================================================================
@@ -61,21 +94,20 @@ class BaseConstraintBuilder(ABC):
     """
     Abstract base for all constraint builders.
 
-    build_static()  — rows whose G coefficients never change across timesteps.
-                      Called once per run.
-    build_dynamic() — rows whose c or sigma_c depend on f_agg / sigma_agg at time t.
-                      Default: returns empty block (override only when needed).
+    build() — the builder's rows as one :class:`ConstraintBlock`, built once per run.
+              ``G`` and the row identity never change across timesteps; what varies
+              with the year or the prior is on the block (``gated``, ``rules``) and is
+              read by :func:`pysuto.constraints.activation.rows_at`.
     """
 
-    @abstractmethod
-    def build_static(self, acc_struct) -> ConstraintBlock:
-        ...
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        old = [n for n in ("build_static", "build_dynamic") if n in cls.__dict__]
+        if old:
+            raise TypeError(
+                f"{cls.__name__} defines {' and '.join(old)}, which no builder reads "
+                f"any more: implement build(acc_struct) -> ConstraintBlock instead")
 
-    def build_dynamic(
-        self,
-        acc_struct,
-        f_agg:     np.ndarray,
-        sigma_agg: np.ndarray,
-        t:         str,
-    ) -> ConstraintBlock:
-        return _empty_block(acc_struct.n_edges)
+    @abstractmethod
+    def build(self, acc_struct) -> ConstraintBlock:
+        ...

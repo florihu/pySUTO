@@ -5,8 +5,12 @@ The tutorial of pySUTO: the toy case and the eleven notebooks that run it throug
 the six stages and then run a case of your own. ``python -m pysuto tutorial [DEST]``
 copies the notebooks out of the installed package.
 
-* :mod:`pysuto.tutorial.toy` — the **toy case**: a synthetic three-region orium
-  case generated from a planted ground truth; the alias ``toy``.
+* :mod:`pysuto.tutorial.toy` — the **toy case**: its ``CASE`` declaration and the
+  ``ToyRun`` runner, the part a case of your own copies; the alias ``toy``.
+* :mod:`pysuto.tutorial.toy_world` — its generator: a synthetic three-region orium
+  world, a planted ground truth, three synthetic feeds and a planted defect.
+* :mod:`pysuto.tutorial.toy_score` — a ``ToyRun`` scored against the truth, and the
+  exercise hooks of the chapters.
 * :mod:`pysuto.tutorial.toy_coproduct` — the toy whose smelter has a second Flow product
   (``Dust``), the co-product case; the alias ``toy_coproduct``.
 * :mod:`pysuto.tutorial.toy_ext` — the extras of chapters ``08_break_it`` and
@@ -30,7 +34,8 @@ from pathlib import Path
 #: The notebooks, their README and the params template: package data beside this module.
 PACKAGE_DIR = Path(__file__).resolve().parent
 
-__all__ = ["PACKAGE_DIR", "copy_tutorial", "toy", "toy_coproduct", "toy_ext"]
+__all__ = ["PACKAGE_DIR", "copy_tutorial", "toy", "toy_coproduct", "toy_ext", "toy_score",
+           "toy_world"]
 
 
 def copy_tutorial(dest) -> list:

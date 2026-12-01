@@ -50,7 +50,7 @@ The build order is load-bearing (ADR 0024, 0027, 0030). [copper_stage1.py](coppe
 [parse/](parse/) turns the raw sources into feed-ready tables.
 
 - `baci_parse/baci_parse_feed.py` parses BACI.
-- `icsg_parse/` parses the ICSG yearbooks. `icsg_clean.py` combines them and writes the ICSG feed input.
+- `icsg_parse/` parses the ICSG yearbooks in memory and writes the ICSG feed input. `icsg_clean.py --baci-version N [--to-feed] [--yearbook-dir DIR]` is its one command line. It reads the workbooks of `icsg_yearbooks.py` (`YEARBOOKS`, default `data/input/raw/ICSG_Yearbooks`) and records their sha256 in `icsg_flows_clean_parents.json`. One reader per yearbook layout (`icsg_2005.py`, `icsg_2014.py`, `icsg_2023f.py`) shares the stock and price cleaners of `yearbook_common.py`. `icsg_comb.py` and `process_icsg.py` combine the vintages and add the net additions to stock. `icsg_labels.py` holds every region label the parse renames.
 - `crude_ore_parse_feed.py` parses the crude-ore dataset.
 
 ## Stages 2 to 6

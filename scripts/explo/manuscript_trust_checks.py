@@ -86,7 +86,7 @@ def _row(check, number, run, verdict, note=""):
 # ---------------------------------------------------------------------------
 
 def check1(data_dir: str, opt_id: str, imp_id: str) -> list:
-    from copper_labels import GROSS_VALUATION, LABELS, ORE_GRADE_LABELS
+    from copper_feed import GROSS_VALUATION, HS_OF, ORE_GRADE_LABELS, TRADED_SECTORS
     from pysuto import acc_store
     from feedprep.ore_grade import _decoded_edges
     from feedprep.reexport import canonical_codes, load_root_trade, rebuild_values
@@ -108,7 +108,7 @@ def check1(data_dir: str, opt_id: str, imp_id: str) -> list:
 
     conc_lookup = traded_conc_lookup(
         os.path.join(inp, "params", "conc", f"v{conc_v}", "params.csv"),
-        GROSS_VALUATION, LABELS)
+        GROSS_VALUATION, TRADED_SECTORS)
     raw, _, _, _ = load_root_trade(src_dir, conc_lookup)
     chg = pd.read_csv(os.path.join(out_dir, "reexport_legs.csv"))
     key = ["sector", "region_from", "region_to", "time"]
@@ -123,7 +123,7 @@ def check1(data_dir: str, opt_id: str, imp_id: str) -> list:
                       or ct.get((r.sector, r.region_to)) is None)
                      for r in born.itertuples(index=False)], dtype=bool)
     n_skip, cc_skip = int(skip.sum()), float(born["cc_new"].to_numpy()[skip].sum())
-    rebuilt = rebuild_values(raw, old, new, conc_lookup, LABELS)
+    rebuilt = rebuild_values(raw, old, new, conc_lookup, HS_OF)
     stored = pd.read_csv(os.path.join(out_dir, "values.csv"))
     same_shape = rebuilt.shape == stored.shape
     max_diff = float(np.abs(rebuilt["Value"].to_numpy() - stored["Value"].to_numpy()).max()) \

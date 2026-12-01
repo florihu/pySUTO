@@ -20,7 +20,8 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
                                 "scripts", "parse", "icsg_parse"))
 from icsg_clean import clean_dir_of, clean_icsg_flows, read_eff  # noqa: E402
-from icsg_comb import clean_prices, main as comb_main, rename_regions  # noqa: E402
+from icsg_comb import clean_prices, combine_vintages, rename_regions  # noqa: E402
+from yearbook_common import VintageTables  # noqa: E402
 from feedprep.run_context import BuilderRun  # noqa: E402
 from pysuto.input_registry import InputRegistries  # noqa: E402
 
@@ -153,17 +154,27 @@ def test_prices_take_their_unit_from_the_exchange_when_the_sheet_has_none():
     assert out["Unit"].tolist() == ["USD/t", "cents/lb"]
 
 
-def test_the_combiner_writes_its_three_tables_to_out_dir(tmp_path):
-    pd.DataFrame({"Exchange_type": ["LME"], "Year": [2020], "Value": [1.0],
-                  "Value_type": ["avg"], "Unit": [np.nan]}
-                 ).to_csv(tmp_path / "icsg_2025_prices.csv", index=False)
-    pd.DataFrame({"Region": ["U.S."], "Type": ["Primary"], "Process": ["Refining"],
-                  "Supply_Use": ["Supply"], "Year": [2020], "Value": [10.0], "Unit": ["kt"]}
-                 ).to_csv(tmp_path / "icsg_2025_flows.csv", index=False)
-    pd.DataFrame({"Region": ["U.S."], "Type": ["Producers"], "Stock_type": ["PSC"],
-                  "Year": [2020], "Value": [3.0], "Unit": ["kt"]}
-                 ).to_csv(tmp_path / "icsg_2025_stocks.csv", index=False)
-    comb_main(vintages=(2025,), out_dir=str(tmp_path))
-    flows = pd.read_csv(tmp_path / "icsg_flows.csv")
-    assert flows["Region"].tolist() == ["United States"]
-    assert (tmp_path / "icsg_stocks.csv").is_file() and (tmp_path / "icsg_prices.csv").is_file()
+def test_the_combiner_puts_the_vintages_on_three_tables_and_marks_each_row_by_vintage():
+    prices = pd.DataFrame({"Exchange_type": ["LME"], "Year": [2020], "Value": [1.0],
+                           "Value_type": ["avg"], "Unit": [np.nan]})
+    flows = pd.DataFrame({"Region": ["U.S."], "Type": ["Primary"], "Process": ["Refining"],
+                          "Supply_Use": ["Supply"], "Year": [2020], "Value": [10.0],
+                          "Unit": ["kt"]})
+    stocks = pd.DataFrame({"Region": ["U.S."], "Type": ["Producers"], "Stock_type": ["PSC"],
+                           "Year": [2020], "Value": [3.0], "Unit": ["kt"]})
+    s, f, p = combine_vintages({2025: VintageTables(flows, stocks, prices)})
+    assert f["Region"].tolist() == ["United States"]
+    assert f["Year_loaded_from_file"].tolist() == [2025]
+    assert s["Year_loaded_from_file"].tolist() == [2025]
+    assert p["Year_loaded_from_file"].tolist() == [2025]
+
+
+def test_the_clean_step_records_the_yearbooks_it_was_given(tmp_path):
+    _registry(tmp_path / "input")
+    raw = _raw([("Austria", "Secondary", 2010, 5.0, "Refining", "Supply", "kt", 2014),
+                _CONGO_2005])
+    books = {2014: {"file": "ICSG 2014 Statistical Yearbook.xlsx", "sha256": "ab" * 32}}
+    run = BuilderRun(str(tmp_path))
+    clean_icsg_flows(raw, 1, run, yearbooks=books)
+    parents = json.loads((Path(clean_dir_of(run)) / "icsg_flows_clean_parents.json").read_text())
+    assert parents["yearbooks"] == {"2014": books[2014]}

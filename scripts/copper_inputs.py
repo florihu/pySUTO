@@ -3,10 +3,10 @@
 What copper's trade builders (``build_trade_shares.py``, ``build_baci_reexport.py``) and
 the feed specs read from the registered inputs: the eff nominals, the raw-ICSG readers
 (usage, intake, production, the refining-chain test), their recipes and the parents of the
-trade-share weights (#53). The labels are ``copper_labels``'; this module imports no other
+trade-share weights. The labels are ``copper_labels``'; this module imports no other
 application module.
 
-Every reader takes the ``InputRegistries`` it resolves from, read-only (#93); nothing here
+Every reader takes the ``InputRegistries`` it resolves from, read-only; nothing here
 reads the working directory.
 
 Public API
@@ -15,7 +15,7 @@ icsg_sector_key                                   ICSG's composite ``sector_map`
 eff_nominals, eff_smelting                        The live eff params
 icsg_raw_usage, icsg_intake_production, icsg_raw_production, production_recipes
 chain_inconsistent_refining                       Raw-ICSG readers
-trade_share_parents, check_trade_share_parents    #53
+trade_share_parents, check_trade_share_parents    The weights' parents
 TRADE_SHARES_PARENT_FEEDS, TRADE_SHARES_PARENT_PARAMS, TRADE_SHARES_REBUILD
 """
 
@@ -32,7 +32,7 @@ from feedprep.trade_shares import (check_parents_record,
 from pysuto.input_registry import InputRegistries
 from pysuto.relation.params import read_params
 
-# The weights' parents (#53): the inputs their lookups resolve.
+# The weights' parents: the inputs their lookups resolve.
 TRADE_SHARES_PARENT_FEEDS  = (BACI_ID, ICSG_ID)
 TRADE_SHARES_PARENT_PARAMS = ("conc", "eff")
 TRADE_SHARES_REBUILD       = "python scripts/build_trade_shares.py"
@@ -60,8 +60,8 @@ def icsg_sector_key(proc: str, typ: str, supply_use: str) -> str:
 # =============================================================================
 
 def eff_nominals(inputs: InputRegistries) -> dict:
-    """``{a_sector_to: nominal}`` of the live eff params' efficiency rows (ADR 0005: pooled
-    inputs); the last row of a sector wins."""
+    """``{a_sector_to: nominal}`` of the live eff params' efficiency rows (ADR 0005:
+    pooled inputs); the last row of a sector wins."""
     out = {}
     for row in read_params(inputs.params.resolve("eff") / "params.csv", ("efficiency",)):
         out[row.selectors["a_sector_to"]] = float(row.value_nominal)
@@ -89,7 +89,7 @@ def icsg_raw_usage(inputs: InputRegistries, sectors) -> pd.DataFrame:
     Group key is the fan's ``(root_sector_from, root_sector_to,
     root_region_to, root_time)``: the input product (sector_map ``icsg_type``),
     the consumer process/boundary (``root_sector``), the mapped consumer region
-    and the year. The builder's only source of usage (#66): a distributed fan's
+    and the year. The builder's only source of usage: a distributed fan's
     ``F_root`` total reproduces it to 3.5e-16 relative (all 3,113 groups of
     ``feed_icsg_20261012_130637_fa562177``, 599 of them signed stock groups),
     but that feed run is built from these weights, so reading it after an ICSG
@@ -162,7 +162,8 @@ def production_recipes(mining, conc_in, scrap_sm, anode_in, scrap_cfr, sxew,
     """``(prod, use)`` per sector from the ICSG input series, all keyed (region, year).
 
         Concentrate  U = Smelting/Concentrate use       P = Mining/Concentrate supply
-        Anode        U = Refining/Anode use (ADR 0021)  P = (matte + scrap into CFR) · eff_CFR
+        Anode        U = Refining/Anode use (ADR 0021)
+                     P = (matte + scrap into CFR) · eff_CFR
         Cathode      U = Semi + USC + MESC use          P = Refining/Anode use · eff_ER
                                                           + SXEW/Cathode supply
         Matte        U = max(P_matte, anode use ÷ eff_CFR − scrap into CFR)
@@ -170,7 +171,7 @@ def production_recipes(mining, conc_in, scrap_sm, anode_in, scrap_cfr, sxew,
                      smelter's matte, and its anode output nets off the scrap it
                      also pools.       P = smelter intake · eff_Smelting
         CSXEW        no intake         P = SXEW/Cathode supply (the ICSG feed's
-                                           non-producer test, #97)
+                                           non-producer test)
 
     CFR pools matte **and** scrap (ADR 0005), so anode production must count both:
     Belgium 2015 smelts 146 kt of scrap but feeds its converter a further 155 kt
@@ -205,7 +206,8 @@ def production_recipes(mining, conc_in, scrap_sm, anode_in, scrap_cfr, sxew,
     return prod, use
 
 
-def icsg_intake_production(inputs: InputRegistries, sectors=LABELS.netted_sectors) -> tuple:
+def icsg_intake_production(inputs: InputRegistries,
+                           sectors=LABELS.netted_sectors) -> tuple:
     """ICSG intake ``U``, production ``P`` and the reported ``(sector, region)`` set.
 
     Read straight from the raw ICSG rows — no model state — so this can gate a
@@ -254,7 +256,7 @@ def icsg_raw_production(inputs: InputRegistries, sectors,
 
     The ICSG ``F_root`` carries a producing-process → product edge only where ICSG
     anchors one: there is no ICSG-anchored ``CP→Cathode`` edge, so cathode production
-    is invisible to it (the ICSG feed's non-producer test reads this frame too, #96).
+    is invisible to it (the ICSG feed's non-producer test reads this frame too).
     This reads the raw ICSG rows instead, through the definitions ADR 0027 states
     (cathode = refined + SX-EW; anode = smelter intake · eff_Smelting · eff_CFR),
     and is the *same* helper the re-export netting uses for its ``P`` — one function,
@@ -283,7 +285,7 @@ def icsg_raw_production(inputs: InputRegistries, sectors,
 
 
 # =============================================================================
-# The trade-share weights' parents (#53)
+# The trade-share weights' parents
 # =============================================================================
 
 def trade_share_parents(inputs: InputRegistries, registry_dir: str) -> dict:
@@ -297,7 +299,7 @@ def trade_share_parents(inputs: InputRegistries, registry_dir: str) -> dict:
 def check_trade_share_parents(version_dir, inputs: InputRegistries,
                               registry_dir: str) -> None:
     """Raise unless the weights at *version_dir* were built from the BACI feed run and
-    input versions now in force (#53)."""
+    input versions now in force."""
     check_parents_record(version_dir, lambda: trade_share_parents(inputs, registry_dir),
                          TRADE_SHARES_REBUILD)
 

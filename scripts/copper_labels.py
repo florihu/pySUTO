@@ -2,8 +2,9 @@
 =================
 Copper's labels: the sector names, registered-input ids and valuation the feed-side
 algorithms of ``feedprep`` and the feed specs are bound to. A leaf of the application:
-it imports no pandas and no other application module, so the builders, ``icsg_clean`` and
-the feed specs all read their labels from here.
+it imports no pandas and no application module (only ``feedprep.labels`` and
+``feedprep.ore_grade``), so the builders, ``icsg_clean`` and the feed specs all read
+their labels from here.
 
 The trade labels travel to ``feedprep`` as one :class:`feedprep.labels.TradeLabels`
 (``LABELS``); the ore-grade triangle's as one :class:`feedprep.ore_grade.OreGradeLabels`
@@ -25,14 +26,14 @@ from feedprep.ore_grade import OreGradeLabels
 # The acc id the copper feeds are built on (the case's, scripts/copper.py).
 ACC_ID = "copper"
 
-# The case's ROW region, for the ROW pedigree penalty (#119).
+# The case's ROW region, for the ROW pedigree penalty.
 ROW_REGION = "ROW"
 
 # =============================================================================
 # Labels of the feed-side algorithms
 # =============================================================================
 
-# The copper acc's gross-mass valuation: the conc rows' a_valuation (#119).
+# The copper acc's gross-mass valuation: the conc rows' a_valuation.
 GROSS_VALUATION = "Mass"
 # ADR 0020's withhold, retained but disabled by ADR 0021 (the ADR-0019 pattern: keep the
 # detector, drop the remedy).
@@ -46,7 +47,7 @@ LABELS = TradeLabels(
     # Destinations of the signed stock-change legs (GLOSSARY "Stock-change leg"; CP→PSC is
     # not fanned).
     signed_sectors_to = ("MESC", "USC"),
-    # The sector BACI books cathode trade on (sector-pair fan 100/0/0, #36): a stock fan
+    # The sector BACI books cathode trade on (sector-pair fan 100/0/0): a stock fan
     # reads its import pattern on that leg.
     cathode_carrier_sector_to = "FU",
     # ADR 0024: sectors whose fan's domestic leg is bounded by the consumer region's own
@@ -71,8 +72,8 @@ if "Scrap" in LABELS.traded_sectors or "Scrap" in LABELS.netted_sectors:
 # Registered inputs.
 BACI_ID           = "baci"
 ICSG_ID           = "icsg"
-TRADE_SHARES_ID   = "trade_shares"     # params id of the BACI-trade-share producer weights
-AGGREGATES_ID     = "icsg_aggregates"  # which root regions an ICSG aggregate row holds (#67)
+TRADE_SHARES_ID   = "trade_shares"     # params id of the BACI-trade-share weights
+AGGREGATES_ID     = "icsg_aggregates"  # root regions an ICSG aggregate row holds
 CRUDE_ORE_ID      = "crude_ore"
 ORE_GRADE_ID      = "ore_grade"
 

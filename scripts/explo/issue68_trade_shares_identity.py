@@ -31,8 +31,7 @@ import pandas as pd
 sys.path.insert(0, "src")
 sys.path.insert(0, "scripts")
 import build_trade_shares as B                          # noqa: E402
-import copper_inputs as CF                 # noqa: E402
-from copper_labels import LABELS            # noqa: E402
+import copper_feed as CF                  # noqa: E402
 from feedprep import trade_shares as T               # noqa: E402
 from pysuto.input_registry import InputRegistries           # noqa: E402
 
@@ -87,7 +86,7 @@ def identity(base_v: int, new_v: int) -> bool:
     moved = both[both["diff"] > 0.0]
     leg = np.where(moved["root_region_from"] == moved["root_region_to"],
                    "domestic", "import")
-    kind = np.where(moved["root_sector_to"].isin(LABELS.signed_sectors_to), "stock", "flow")
+    kind = np.where(moved["root_sector_to"].isin(B.SIGNED_SECTORS_TO), "stock", "flow")
     print(f"weights differing at all: {len(moved):,} in "
           f"{moved[GROUP].drop_duplicates().shape[0]:,} groups; by leg: "
           f"{pd.Series(list(zip(leg, kind))).value_counts().to_dict()}")
@@ -127,7 +126,7 @@ def _adr24_line(free: pd.DataFrame, bound: pd.DataFrame) -> str:
     both = free.merge(bound, on=KEY, suffixes=("_free", "_bound"))
     dom = both[both["root_region_from"] == both["root_region_to"]]
     moved = dom["weight_free"] - dom["weight_bound"]
-    stock = dom["root_sector_to"].isin(LABELS.signed_sectors_to)
+    stock = dom["root_sector_to"].isin(B.SIGNED_SECTORS_TO)
     return (f"{int((moved > 1e-9).sum()):,} domestic legs bounded, "
             f"{moved.sum():,.0f} kt CC 'moved' = flow legs {moved[~stock].sum():,.0f} "
             f"+ {int(stock.sum()):,} stock legs {moved[stock].sum():,.0f}")
@@ -143,19 +142,20 @@ def _adr18_line(shares: pd.DataFrame, pre: pd.DataFrame) -> str:
 
 
 def _weights(*a):
-    return T.compute_trade_share_weights(*a, labels=LABELS)
+    return T.compute_trade_share_weights(*a, signed_sectors_to=CF.SIGNED_SECTORS_TO)
 
 
 def diag(icsg_run: str, baci_run: str) -> None:
     acc   = AccountingStructure.load(id=load_config().pipeline.acc_id,
                                      storage_dir=B.ACC_DIR)
     conc  = T.traded_conc_lookup(INPUTS.params.resolve("conc") / "params.csv",
-                                 acc.valuation_roles.gross, LABELS)
+                                 acc.valuation_roles.gross, CF.TRADED_SECTORS)
     baci  = _froot(baci_run)
-    edges = T.build_edges_frame(acc, baci, B.SECTORS, LABELS)
+    edges = T.build_edges_frame(acc, baci, B.SECTORS, CF.SIGNED_SECTORS_TO,
+                              CF.CATHODE_CARRIER_SECTOR_TO)
     obs   = T.baci_observed_regions(acc, baci)
     held  = T.imports_exhausted_groups(edges, INPUTS.feed.resolve("baci") / "reexport_ledger.csv")
-    prod  = CF.icsg_raw_production(INPUTS, list(LABELS.bound_domestic_sectors), edges)
+    prod  = CF.icsg_raw_production(INPUTS, CF.BOUND_DOMESTIC_SECTORS, edges)
     raw   = CF.icsg_raw_usage(INPUTS, B.SECTORS)
     feed  = _feed_usage(acc, _froot(icsg_run))
     # pre-#66: the feed run's fan total, the raw rows only where that total is 0

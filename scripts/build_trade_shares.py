@@ -37,7 +37,7 @@ Domestic leg bounded by production (ADR 0024). The residual "needs no ICSG
 production data" — and that is the defect: where BACI imports in CC fall short
 of what the consumer's process used, the shortfall is booked as *domestic*
 supply the region never produced (India: 100–456 kt/yr of concentrate against
-23–48 kt mined). For sectors in ``BOUND_DOMESTIC_SECTORS`` the domestic raw
+23–48 kt mined). For sectors in ``LABELS.bound_domestic_sectors`` the domestic raw
 weight is therefore capped at the consumer region's own ICSG production of
 the product, and the remainder of the usage is spread over the import legs in
 BACI proportion (usage still conserved):
