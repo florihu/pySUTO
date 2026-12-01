@@ -23,6 +23,7 @@ import inspect
 import json
 import os
 import threading
+import time
 from typing import Callable, Iterator
 
 from pysuto._provenance import now_iso
@@ -116,6 +117,30 @@ def _open_new(path: str) -> int | None:
         raise
 
 
+# On Windows a file that another thread or process has open cannot be deleted (WinError
+# 32), and every taker reads the lock file for an instant, so a removal retries.
+_REMOVE_TRIES  = 200
+_REMOVE_WAIT_S = 0.005
+
+
+def _remove(path: str) -> None:
+    """Remove *path* if it exists. On Windows, a file another reader holds open refuses
+    the removal with ``PermissionError`` while the read lasts: retry for about a second,
+    then raise. Elsewhere a ``PermissionError`` is raised at once."""
+    for _ in range(_REMOVE_TRIES - 1):
+        try:
+            os.remove(path)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            if not _WINDOWS:
+                raise
+            time.sleep(_REMOVE_WAIT_S)
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(path)
+
+
 def _create(path: str, driver: str) -> bool:
     fd = _open_new(path)
     if fd is None:
@@ -152,13 +177,12 @@ def _take_over(path: str, dead_pid: int, driver: str) -> None:
         if os.path.exists(path) and held.get("pid") != dead_pid:
             raise LockHeld(f"{path} was taken by {held.get('driver', '?')} (pid "
                            f"{held.get('pid', '?')}) while {driver} replaced a stale lock")
-        with contextlib.suppress(FileNotFoundError):
-            os.remove(path)
+        _remove(path)
         if not _create(path, driver):
             raise LockHeld(f"{path} was taken by {_holder(path).get('driver', '?')} "
                            f"while {driver} replaced a stale lock")
     finally:
-        os.remove(guard)
+        _remove(guard)
 
 
 @contextlib.contextmanager
@@ -240,8 +264,7 @@ def stage_lock(driver: str, root: str = os.path.join("data", "proc")) -> Iterato
     finally:
         stack.remove(key)
         if _holder(path).get("pid") == os.getpid():
-            with contextlib.suppress(FileNotFoundError):
-                os.remove(path)
+            _remove(path)
 
 
 def stage_locked(driver: str, proc_of: Callable[[dict], str]):

@@ -7,7 +7,11 @@ Part 1 runs :class:`~pysuto.impute.NetworkImputer` end to end on the synthetic c
 ``test_network_imputer`` and compares every logged write — edge, method, sources,
 coefficients, value and σ, in write order — with literals captured before the rules
 moved into :mod:`pysuto.impute.network_sigma`. The long ``float.hex`` tuples of ``GOLDEN``
-are those pinned literals, captured once and never edited by hand. Each scenario drives
+are those pinned literals, captured once in the reference environment and never edited by
+hand. The log's structure must match exactly and its floats to ``rtol=1e-12``, the
+tolerance of an exact algebraic identity: other numpy builds round the last bit of a sum
+or a power differently, and bit-identity is claimed in the reference environment only,
+where the copper check chain proves it. Each scenario drives
 one branch of the recipe's source total, the flow balance or the Mass twin. Part 2 calls
 the rules of :class:`~pysuto.impute.network_sigma.NetworkSigma` on hand-made arrays, with
 no graph, and checks them against the closed forms. Part 3 checks the typed σ unit of ``Relation``.
@@ -282,9 +286,18 @@ GOLDEN: dict = {
 }
 
 
+def _floats(log) -> np.ndarray:
+    """Every coefficient, value and σ of a captured log, in order."""
+    return np.array([float.fromhex(x) for _, _, _, coeffs, f, s in log
+                     for x in (*coeffs, f, s)])
+
+
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
-def test_every_write_value_and_sigma_is_bit_identical(name, tmp_path):
-    assert capture(name, tmp_path) == GOLDEN[name]
+def test_every_write_matches_the_pinned_log(name, tmp_path):
+    got, want = capture(name, tmp_path), GOLDEN[name]
+    assert ([(e, m, src, len(c)) for e, m, src, c, _, _ in got]
+            == [(e, m, src, len(c)) for e, m, src, c, _, _ in want])
+    np.testing.assert_allclose(_floats(got), _floats(want), rtol=1e-12, atol=0)
 
 
 # =============================================================================

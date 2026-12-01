@@ -52,6 +52,52 @@ def test_elsewhere_a_permission_error_on_the_lock_is_raised(tmp_path, monkeypatc
         lock_mod._create(str(tmp_path / ".stage.lock"), "late")
 
 
+def _open_for_a_while(monkeypatch, name, times):
+    """``os.remove`` of *name* fails *times* times as Windows fails it while another
+    thread or process has the file open, then succeeds."""
+    real_remove, left = os.remove, [times]
+
+    def fake_remove(path, *args, **kwargs):
+        if os.path.basename(path) == name and left[0] > 0:
+            left[0] -= 1
+            raise PermissionError(13, "The process cannot access the file", path)
+        return real_remove(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "remove", fake_remove)
+    monkeypatch.setattr(lock_mod, "_REMOVE_WAIT_S", 0.001)
+    return left
+
+
+def test_a_stale_lock_another_reader_holds_open_is_taken_over_on_windows(tmp_path,
+                                                                        monkeypatch):
+    monkeypatch.setattr(lock_mod, "_WINDOWS", True)
+    (tmp_path / ".stage.lock").write_text(
+        json.dumps({"pid": 999999, "driver": "run_solver", "started_at": "then"}))
+    left = _open_for_a_while(monkeypatch, ".stage.lock", 3)
+    lock_mod._take_over(str(tmp_path / ".stage.lock"), 999999, "late")
+    assert left[0] == 0
+    assert json.loads((tmp_path / ".stage.lock").read_text())["driver"] == "late"
+    assert not (tmp_path / ".stage.lock.takeover").exists()
+
+
+def test_a_released_lock_another_reader_holds_open_is_removed_on_windows(tmp_path,
+                                                                        monkeypatch):
+    monkeypatch.setattr(lock_mod, "_WINDOWS", True)
+    left = _open_for_a_while(monkeypatch, ".stage.lock", 3)
+    with stage_lock("driver", root=str(tmp_path)):
+        pass
+    assert left[0] == 0 and not (tmp_path / ".stage.lock").exists()
+
+
+def test_elsewhere_a_permission_error_on_removal_is_raised(tmp_path, monkeypatch):
+    monkeypatch.setattr(lock_mod, "_WINDOWS", False)
+    (tmp_path / ".stage.lock").write_text(
+        json.dumps({"pid": 999999, "driver": "run_solver", "started_at": "then"}))
+    _open_for_a_while(monkeypatch, ".stage.lock", 1)
+    with pytest.raises(PermissionError):
+        lock_mod._take_over(str(tmp_path / ".stage.lock"), 999999, "late")
+
+
 _CHILD = ("import sys; from pysuto.registry import stage_lock\n"
           "with stage_lock('builder', root=sys.argv[1]): pass\n")
 
