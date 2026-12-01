@@ -207,7 +207,7 @@ four correctness rounds were defects here rather than in the model.
 
 | | chain | writes |
 |---|---|---|
-| **ICSG** | `icsg_{2005,2014,2023f}.py` (one per yearbook layout; `2023f` loads the 2023 and 2025 yearbooks, so four vintages are combined) → `icsg_comb.py` (combine vintages) → `process_icsg.py` (stock levels → NAS per vintage + merge) → `icsg_clean.py --baci-version N --to-feed` (reads the registered gross BACI parse vN for imported anode, #63) | `data/input/feed/icsg/current/values.csv` + `parents.json` |
+| **ICSG** | `icsg_clean.py --baci-version N --to-feed` runs the whole chain in memory: `icsg_yearbooks.parse_yearbooks` reads the yearbooks with `icsg_{2005,2014,2023f}.py` (one per yearbook layout; `2023f` reads the 2023 and 2025 yearbooks, so four vintages are combined), `icsg_comb.py` combines the vintages, `process_icsg.py` turns stock levels into NAS per vintage and merges, and `icsg_labels.py` holds every region label; then `icsg_clean.py` reads the registered gross BACI parse vN for imported anode (#63). The yearbooks' sha256 go into `icsg_flows_clean_parents.json` | `data/input/feed/icsg/current/values.csv` + `parents.json` |
 | **BACI** | `baci_parse/baci_parse_feed.py` | `data/input/feed/baci/v0/values.csv` + `quantity_recon.csv`, `quantity_cv_scale.csv` |
 | **Crude ore** | `crude_ore_parse_feed.py` (the Kroiss workbook; the only source of the crude-ore feed) | `data/input/feed/crude_ore/v0/values.csv` |
 | **Ore grade** | `build_ore_grade.py` (not a parse: it reads the finished ICSG and crude-ore feed runs; see the loop above) | `data/input/params/ore_grade/current/params.csv` + `parents.json` |
@@ -222,7 +222,7 @@ Three behaviours a reader should not have to discover from the code:
   are resolved newest-wins. Two rows of *one* vintage sharing a key are two different streams folded
   together by a rename and are **summed**, not deduplicated
   ([ADR 0036](adr/0036-a-renamed-type-is-a-second-stream-not-a-restatement.md)).
-- **A stock change is computed from levels, never read.** The yearbook parsers return every
+- **A stock change is computed from levels, never read.** The yearbook readers return every
   [stock level](../GLOSSARY.md) ICSG prints; `process_icsg.py` differences consecutive levels of one
   series *within one vintage* into the [net addition to stock](../GLOSSARY.md) — never across
   vintages, and a blank year yields no change for itself or the year after. `USC` sums the
