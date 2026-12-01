@@ -21,11 +21,16 @@ from pysuto import blocks as B  # noqa: E402
 
 
 def _nodes():
-    rows = [("Smelting", "Process", "B", None, None), ("Mining", "Process", "A", None, None),
-            ("Mining", "Process", "B", None, None), ("Ore", "Flow", "A", None, None),
-            ("Nature", "SB", "A", "Nature", "nature"), ("Scrap", "SB", "A", "Scrap", "secondary"),
-            ("Use", "SB", "B", "FD", "final_demand"), ("Use", "SB", "A", "FD", "final_demand")]
-    return pd.DataFrame(rows, columns=["sector", "entity", "region", "entity_sub", "role"])
+    rows = [("Smelting", "Process", "B", None, None),
+            ("Mining", "Process", "A", None, None),
+            ("Mining", "Process", "B", None, None),
+            ("Ore", "Flow", "A", None, None),
+            ("Nature", "SB", "A", "Nature", "nature"),
+            ("Scrap", "SB", "A", "Scrap", "secondary"),
+            ("Use", "SB", "B", "FD", "final_demand"),
+            ("Use", "SB", "A", "FD", "final_demand")]
+    return pd.DataFrame(
+        rows, columns=["sector", "entity", "region", "entity_sub", "role"])
 
 
 def test_one_table_names_every_block_by_its_row_and_column_axis():
@@ -33,12 +38,13 @@ def test_one_table_names_every_block_by_its_row_and_column_axis():
     assert B.BLOCK_AXES["S"] == (B.PROCESS, B.FLOW)
     assert B.BLOCK_AXES["Y"] == (B.FLOW, B.FINAL_DEMAND)
     assert B.BLOCK_AXES["E"][0] == B.NATURE and B.BLOCK_AXES["P"][1] == B.SECONDARY
-    assert [a.name for a in (B.PROCESS, B.FLOW, B.NATURE, B.SECONDARY, B.FINAL_DEMAND)] == [
+    axes = (B.PROCESS, B.FLOW, B.NATURE, B.SECONDARY, B.FINAL_DEMAND)
+    assert [a.name for a in axes] == [
         "process", "flow", "nature", "secondary", "final_demand"]
 
 
 def test_classify_blocks_reads_the_same_table_as_the_labels():
-    """Every edge between the nodes of two axes lands in the block that names those axes."""
+    """An edge between the nodes of two axes lands in the block that names them."""
     roles = {"Nature": "nature", "Scrap": "secondary", "Use": "final_demand"}
     ends = {B.PROCESS: ("Process", "Mining"), B.FLOW: ("Flow", "Ore"),
             B.NATURE: ("SB", "Nature"), B.SECONDARY: ("SB", "Scrap"),
@@ -68,7 +74,8 @@ def test_axis_labels_of_an_absent_axis_are_empty_with_their_names():
 def _rows():
     return pd.DataFrame({
         "from_region": ["A", "A", "A", "B"], "from_sector": ["Mining"] * 3 + ["Smelting"],
-        "to_region":   ["B", "B", "A", "B"], "to_sector":   ["Smelting"] * 2 + ["Mining", "Mining"],
+        "to_region":   ["B", "B", "A", "B"],
+        "to_sector":   ["Smelting"] * 2 + ["Mining", "Mining"],
         "val": [1.0, 2.0, 4.0, 8.0]})
 
 
@@ -88,7 +95,7 @@ def test_pivot_drops_rows_outside_the_labels_and_fills_the_rest_with_zero():
     n = _nodes()
     procs = B.axis_labels(n, B.PROCESS)
     fds = B.axis_labels(n, B.FINAL_DEMAND)
-    m = B.pivot(_rows(), procs, fds)                                 # no row ends in a final demand
+    m = B.pivot(_rows(), procs, fds)               # no row ends in a final demand
     assert m.shape == (3, 2) and (m.to_numpy() == 0.0).all()
     assert list(m.columns.names) == ["region", "final_demand"]
 
@@ -126,4 +133,5 @@ def test_psut_blocks_and_piot_tables_are_the_pivots_of_the_taxonomy():
         assert m.columns.equals(B.axis_labels(psut.nodes, c))
     assert piot.Z("2020").index.equals(B.axis_labels(psut.nodes, B.PROCESS))
     assert piot.D("2020").columns.equals(B.axis_labels(psut.nodes, B.FLOW))
-    assert piot.y("2020", by="fd").columns.equals(B.axis_labels(psut.nodes, B.FINAL_DEMAND))
+    fd = B.axis_labels(psut.nodes, B.FINAL_DEMAND)
+    assert piot.y("2020", by="fd").columns.equals(fd)
