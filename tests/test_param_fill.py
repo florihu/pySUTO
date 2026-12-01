@@ -324,7 +324,7 @@ def test_a_source_relation_is_the_conc_twin_with_the_rows_sigma(tmp_path):
     rel = next(r for r in src.relations if r.edges[0] == imp)
     assert rel.edges.tolist() == [imp, acc.eid("Anode", "B", "ER", "A", "Mass")]
     assert np.array_equal(rel.coefficients, [1.0, -0.94])
-    assert rel.meta["sigma_param"] == 0.001 and rel.sigma == 0.001 / 0.94
+    assert rel.sigma_param == 0.001 and rel.sigma == 0.001 / 0.94
 
 
 def test_the_twin_reading_drops_a_zero_ratio_the_pair_reading_keeps(tmp_path):

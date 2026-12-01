@@ -186,7 +186,7 @@ class TestPooledEff:
         acc = MockAcc()
         imp = _network(tmp_path, acc, [_agg_smelting_row()])
         rec = next(r for r in imp._recipes if r.eff_param_id == "effsmelting")
-        assert rec.relation.agg and rec.eff == 0.965
+        assert rec.relation.agg and rec.legs.eff == 0.965
         # the recipe's relation is the row Stage 3 emits for the same agg eff row
         eff = tmp_path / "eff.csv"
         block = RatioConstraintBuilder.from_csv(str(eff), acc, sigma_rel_floor=0.02, scale_abs_floor=1.0).build(acc)
@@ -202,4 +202,4 @@ class TestPooledEff:
     def test_a_process_without_an_eff_row_closes_at_one_hard(self, tmp_path):
         imp = _network(tmp_path, MockAcc())
         cp = next(r for r in imp._recipes if r.eff_param_id is None)
-        assert cp.eff == 1.0 and cp.relation.hard and not cp.relation.agg
+        assert cp.legs.eff == 1.0 and cp.relation.hard and not cp.relation.agg
