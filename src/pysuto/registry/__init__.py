@@ -12,7 +12,7 @@ Public surface (re-exported here so call sites can keep using
 * :class:`UncPropRunRegistry`     — Stage 5
 * :class:`PsutRunRegistry`        — Stage 6
 * :class:`SweepRunRegistry`       — sweeps of chains
-* :class:`RegistryEntry`         — trimmed index row
+* :class:`RegistryEntry`          — trimmed index row
 * :func:`make_run_id`             — ``{stage}_{ts}_{code}`` minter
 * :func:`build_sidecar`           — per-run ``metadata.json`` payload builder
 * :func:`stage_timer`             — marks a stage's start for the sidecar's wall time

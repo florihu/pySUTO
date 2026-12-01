@@ -97,28 +97,26 @@ class BaseOutputRegistry:
     def adopt(
         self,
         *,
-        parents:       dict,
-        run_id:        Optional[str]  = None,
-        label:         str            = "",
-        created_at:    Optional[str]  = None,
-        stage_config:  Optional[dict] = None,
-        stage_summary: Optional[dict] = None,
-        extra:         Optional[dict] = None,
+        parents:    dict,
+        run_id:     Optional[str] = None,
+        label:      str           = "",
+        created_at: Optional[str] = None,
     ) -> str:
-        """Register a run from its sidecar alone and return its run id.
+        """Register a sidecar-only run and return its run id.
 
         Makes the run dir, writes the sidecar (:func:`build_sidecar`, stage
         :attr:`STAGE`), adds the index entry and saves the index. The run's files
-        go into ``self[run_id].run_dir``. ``ValueError`` for a run id already in
-        the index."""
+        go into ``self[run_id].run_dir``. ``stage_config`` is empty: it does not
+        hold the keys a stage's ``register`` derives from a result. A feed run
+        needs an explicit ``run_id`` (``feed_<id>_...``). ``ValueError`` for a run
+        id already in the index."""
         run_id = run_id or self._new_run_id()
         if run_id in self._index:
             raise ValueError(f"{self.STAGE} run '{run_id}' is already registered")
         created_at = created_at or now_iso()
         self._write_sidecar(self._make_run_dir(run_id), build_sidecar(
             run_id=run_id, stage=self.STAGE, label=label, created_at=created_at,
-            parents=parents, stage_config=stage_config,
-            stage_summary=stage_summary, extra=extra))
+            parents=parents))
         self._add_entry(run_id=run_id, label=label, created_at=created_at)
         self.save()
         return run_id

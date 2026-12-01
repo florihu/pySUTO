@@ -1,10 +1,10 @@
 """
 _sidecar.py
 ===========
-Shared private helpers behind the output registries:
+The public helpers behind the output registries:
 
-* JSON IO (numpy-aware encoder, dump/load).
-* Wall-clock helpers (UTC ISO timestamp, compact stamp, short code).
+* JSON IO (the numpy-aware :class:`NpEncoder`, :func:`json_dump`, :func:`json_load`).
+* The compact run-id stamp; the timestamp and the short code live in ``_provenance``.
 * Run-id minting (``make_run_id``).
 * The trimmed top-level index row (:class:`RegistryEntry`).
 * The per-run sidecar payload builder (:func:`build_sidecar`), with the
