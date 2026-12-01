@@ -947,7 +947,7 @@ class TestSIInvariants:
 def _balance_year(sigma_c=(0.0,), **kw):
     """One hard balance ``e0 − e1 = 0`` over three edges (σ_a = 1, 1, 2) as a
     :class:`PeriodRows`; returns the :class:`PosteriorSystem` at ``a* = (1, 1, 2)``."""
-    from pysuto.uncprop import PeriodRows, PosteriorSystem
+    from pysuto.posterior import PeriodRows, PosteriorSystem
     rows = PeriodRows(
         G=sp.csr_matrix(np.array([[1.0, -1.0, 0.0]])), c=np.zeros(1),
         hard=np.array([True]), sense=np.array(["eq"]), lower_bound=np.array([False]),
@@ -981,13 +981,13 @@ class TestPosteriorSystem:
         xi = np.random.default_rng(3).standard_normal((3, 5))      # one call: (n_rows, n)
         assert d.shape == (5, 3)
         np.testing.assert_allclose(d[:, 2], 2.0 * xi[2], rtol=1e-12)
-        np.testing.assert_allclose(d[:, 0] - d[:, 1], 0.0, atol=1e-12)   # the hard row holds
+        np.testing.assert_allclose(d[:, 0] - d[:, 1], 0.0, atol=1e-12)  # hard row holds
 
     def test_a_system_without_kept_rows_draws_the_prior(self):
-        from pysuto.uncprop import PeriodRows, PosteriorSystem
+        from pysuto.posterior import PeriodRows, PosteriorSystem
         rows = PeriodRows(
-            G=sp.csr_matrix(np.array([[-1.0, 0.0]])), c=np.zeros(1), hard=np.array([True]),
-            sense=np.array(["le"]), lower_bound=np.array([False]),
+            G=sp.csr_matrix(np.array([[-1.0, 0.0]])), c=np.zeros(1),
+            hard=np.array([True]), sense=np.array(["le"]), lower_bound=np.array([False]),
             left_out=np.array([False]), residuals=np.array([-5.0]))   # slack
         ps = PosteriorSystem.at_active_set(rows, np.array([2.0, 3.0]), np.zeros(1),
                                            bind_tol=1e-6, rank_tol=1e-10)
@@ -996,3 +996,26 @@ class TestPosteriorSystem:
         xi = np.random.default_rng(1).standard_normal((2, 4))
         np.testing.assert_array_equal(ps.draws(4, np.random.default_rng(1)),
                                       (np.array([[2.0], [3.0]]) * xi).T)
+
+    def test_dependent_kept_rows_are_refused_by_the_whitened_qr(self):
+        from pysuto.posterior import _whitened_qr
+        G_k = sp.csr_matrix(np.array([[1.0], [2.0]]))     # two hard rows on one live edge
+        with pytest.raises(ValueError, match="dependent"):
+            _whitened_qr(G_k, np.ones(1), np.zeros(2))
+
+    def test_the_previous_years_system_is_released_before_the_next_is_built(
+            self, tmp_path, monkeypatch):
+        import weakref
+        from pysuto.posterior import PosteriorSystem
+        built = []
+        build = PosteriorSystem.at_active_set.__func__
+
+        def spy(cls, *args, **kw):
+            assert all(ref() is None for ref in built), "a year's dense Q is still held"
+            ps = build(cls, *args, **kw)
+            built.append(weakref.ref(ps))
+            return ps
+
+        monkeypatch.setattr(PosteriorSystem, "at_active_set", classmethod(spy))
+        _compute_block_toy(tmp_path, monkeypatch)
+        assert len(built) == 2
