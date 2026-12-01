@@ -17,13 +17,13 @@ import pandas as pd
 import pytest
 
 import pysuto.constraints as constraints_pkg
-from pysuto.tutorial import toy
+from pysuto.tutorial import toy, toy_world
 from pysuto.constraints import ConstraintEngine, anchors
 
 
 @pytest.fixture(scope="module")
 def toy_acc(tmp_path_factory):
-    return toy.build_acc(tmp_path_factory.mktemp("anchors_acc"))
+    return toy_world.build_acc(tmp_path_factory.mktemp("anchors_acc"))
 
 
 @pytest.fixture
@@ -88,7 +88,8 @@ def test_scale_total_anchors_pin_each_group_to_its_prior(toy_acc, f_agg):
     em = toy_acc.edge_meta
     for builder, prefix, entity in zip(builders, ("sup", "use"), ("Process", "Flow")):
         block = builder.build(toy_acc)
-        sectors = {s["name"] for s in toy.ACC_SPEC["sectors"] if s["entity"] == entity}
+        sectors = {s["name"] for s in toy_world.ACC_SPEC["sectors"]
+                   if s["entity"] == entity}
         assert set(block.row_meta["variant"]) == {prefix}
         assert set(block.row_meta["sector"]) <= sectors
         # the target of every row is the prior's group sum; sigma_c = anchor_cv·|c|
@@ -125,10 +126,10 @@ def test_scrap_level_anchors_cover_covered_content_edges_of_the_source_only(toy_
     meta = block.row_meta
     assert set(meta["variant"]) == {"lvlsmelt"}
     assert set(meta["sector"]) == {"Smelting"}                  # the consuming node
-    assert set(meta["valuation"]) == {toy.CONTENT}              # the content role only
+    assert set(meta["valuation"]) == {toy_world.CONTENT}        # the content role only
     em = toy_acc.edge_meta
     scope = (em["from_sector"].eq("Scrap") & em["to_sector"].eq("Smelting")
-             & em["valuation"].eq(toy.CONTENT)).to_numpy() & cov
+             & em["valuation"].eq(toy_world.CONTENT)).to_numpy() & cov
     assert scope.any()
     assert scope[np.unique(block.G_rows.tocsr().indices)].all()
     expected = pd.Series(f_agg[scope]).groupby(

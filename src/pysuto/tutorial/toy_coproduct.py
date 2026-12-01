@@ -27,11 +27,11 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from pysuto.tutorial import toy
+from pysuto.tutorial import toy, toy_world
 
 CASE = replace(
     toy.CASE,
     id     = "toy_coproduct",
-    acc_id = toy.ACC_ID_COPRODUCT,
-    stage1 = lambda data_dir: toy.run_stage1(data_dir, coproduct=True),
+    acc_id = toy_world.ACC_ID_COPRODUCT,
+    stage1 = lambda data_dir: toy.ToyRun(data_dir, CASE).stage1(coproduct=True),
 )
