@@ -285,21 +285,9 @@ def run_const(case: CaseSpec, imp_run_id: str, label: str,
                                           else (None, 0))
 
     # ── B. Assemble constraint engine ─────────────────────────────────────
-    engine = ConstraintEngine(
-        acc_struct        = acc,
-        storage_dir       = const_dir,
-        p                 = spec.P_PROP,
-        sigma_a_cv_min    = spec.SIGMA_A_CV_MIN,
-        sigma_a_abs_floor = spec.SIGMA_A_ABS_FLOOR,
-        sigma_c_cv_min    = spec.SIGMA_C_CV_MIN,
-        sigma_c_abs_floor = spec.SIGMA_C_ABS_FLOOR,
-        prior_box_k       = spec.PRIOR_BOX_K,
-        nodata_anchor_cv  = spec.NODATA_ANCHOR_CV,
-        nodata_anchor_exclude_sectors = spec.NODATA_ANCHOR_EXCLUDE,
-        nodata_anchor_exempt_mask     = anchor_exempt,
-        pin_flat_prior_zeros = spec.PIN_FLAT_PRIOR_ZEROS,
-        pin_exclude_sectors  = spec.PIN_EXCLUDE_SECTORS,
-    )
+    engine = ConstraintEngine(acc_struct=acc, storage_dir=const_dir,
+                              knobs=spec.engine_knobs(),
+                              nodata_anchor_exempt_mask=anchor_exempt)
 
     for builder in spec.builders(ctx):
         engine.register(builder)

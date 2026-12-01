@@ -36,6 +36,7 @@ from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Callable, ClassVar, Mapping, Optional
 
 from pysuto._provenance import sha256_file
+from pysuto.constraints.engine import EngineKnobs
 from pysuto.impute import FillImputer
 from pysuto.knobs import STAGE_KNOB_SETS, KnobSet
 from pysuto.relation.sources import PAIR_ACCEPTS, TWIN_ACCEPTS, Fill, ParamSource
@@ -211,11 +212,14 @@ class ConstSection(Section):
     (:meth:`Section.recorded`) beside the generic keys; ``extra_config(ctx)`` returns
     what they do not hold (``ctx.n_anchor_exempt`` is the exempt count) and wins on a
     shared key. ``diag_year`` is the year of the Stage 3
-    diagnostics (``None``: the first timestep). The knobs the stage body hands to
-    ``ConstraintEngine`` are ``P_PROP``, ``SIGMA_A_CV_MIN``, ``SIGMA_A_ABS_FLOOR``,
+    diagnostics (``None``: the first timestep). The case's subclass declares every knob
+    that ``run_const`` reads: ``P_PROP``, ``SIGMA_A_CV_MIN``, ``SIGMA_A_ABS_FLOOR``,
     ``SIGMA_C_CV_MIN``, ``SIGMA_C_ABS_FLOOR``, ``PRIOR_BOX_K``, ``NODATA_ANCHOR_CV``,
     ``NODATA_ANCHOR_EXCLUDE``, ``PIN_FLAT_PRIOR_ZEROS``, ``PIN_EXCLUDE_SECTORS`` and
-    ``DIAG_PLOT``; every case's section declares them.
+    ``DIAG_PLOT``. A section that omits one raises ``ValueError`` when it is built (also
+    after ``--set``): :meth:`engine_knobs` is the one place that maps them to the
+    engine's :class:`~pysuto.constraints.engine.EngineKnobs`; no layer below the case
+    has a default of its own.
     """
     builders:             Callable
     nodata_anchor_exempt: Optional[Callable] = None
@@ -223,6 +227,32 @@ class ConstSection(Section):
     diag_year:            Optional[str] = None
     P_PROP:               float = 1.3
     RECORDS: ClassVar[Mapping[str, str]] = {"P_PROP": "p"}
+
+    def __post_init__(self):
+        self.engine_knobs()
+        if not hasattr(self, "DIAG_PLOT"):
+            raise ValueError(f"{type(self).__name__} declares no knob DIAG_PLOT")
+
+    def engine_knobs(self) -> EngineKnobs:
+        """The engine's knobs from this section's fields. ``ValueError`` names the
+        knobs the section lacks."""
+        missing = [k for k in _ENGINE_KNOBS.values() if not hasattr(self, k)]
+        if missing:
+            raise ValueError(f"{type(self).__name__} declares no knob "
+                             f"{', '.join(missing)}; a Stage 3 section declares them all")
+        return EngineKnobs(**{f: getattr(self, k) for f, k in _ENGINE_KNOBS.items()})
+
+
+# EngineKnobs field -> the section's knob.
+_ENGINE_KNOBS = {
+    "p": "P_PROP", "sigma_a_cv_min": "SIGMA_A_CV_MIN",
+    "sigma_a_abs_floor": "SIGMA_A_ABS_FLOOR", "sigma_c_cv_min": "SIGMA_C_CV_MIN",
+    "sigma_c_abs_floor": "SIGMA_C_ABS_FLOOR", "prior_box_k": "PRIOR_BOX_K",
+    "nodata_anchor_cv": "NODATA_ANCHOR_CV",
+    "nodata_anchor_exclude_sectors": "NODATA_ANCHOR_EXCLUDE",
+    "pin_flat_prior_zeros": "PIN_FLAT_PRIOR_ZEROS",
+    "pin_exclude_sectors": "PIN_EXCLUDE_SECTORS",
+}
 
 
 @dataclass(frozen=True)

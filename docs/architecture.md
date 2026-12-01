@@ -857,7 +857,7 @@ $$\sigma_a'[i] = \left( |\sigma_a[i]|^p + |\mathrm{CV}_a^\mathrm{min} \cdot a_0[
 
 $$\sigma_c'[k] = \left( |\sigma_c[k]|^p + |\mathrm{CV}_c^\mathrm{min} \cdot c[k]|^p + |\sigma_c^\mathrm{floor}|^p \right)^{1/p} \quad (\text{free rows only})$$
 
-The four σ arguments (`sigma_a_cv_min`, `sigma_a_abs_floor`, `sigma_c_cv_min`, `sigma_c_abs_floor`) and `nodata_anchor_cv` are required of `ConstraintEngine`: the case owns them (copper's `SIGMA_*` and `NODATA_ANCHOR_CV` in `scripts/copper.py`); only $p$ has a library default, `pysuto.lp.P_DEFAULT`. Hard rows keep σ_c = 0 unchanged. The $\mathrm{CV}^\mathrm{min}$ term *is* the relative floor (a misreading of an earlier REP claimed it was missing); the absolute floor is the numerical safety net.
+The engine's ten knobs are one required record, `constraints.engine.EngineKnobs` (the Lp exponent `p`, the four σ floors, `prior_box_k`, the no-data anchor's cv and spared sectors, the pin's switch and spared sectors): the case owns every value, and `ConstSection.engine_knobs()` is the one place that maps the section's UPPER_CASE knobs to it. A section that omits one of them raises `ValueError` when it is built, also after `--set`; neither the engine nor a builder holds a default of its own for them (copper's values are in `scripts/copper.py`). Hard rows keep σ_c = 0 unchanged. The $\mathrm{CV}^\mathrm{min}$ term *is* the relative floor (a misreading of an earlier REP claimed it was missing); the absolute floor is the numerical safety net.
 
 **Ordering.** σ_a regularisation runs *before* `rows_at` propagates σ_a → σ_c via the Lp combine over the right-hand-side edges (the `p_mean` mode, tests-only API; `tests/copper/test_constraint_checks.py` pins the order), so the regularised σ_a flows into σ_c. This is deliberate: the relative term $\mathrm{CV}_a^\mathrm{min} \cdot |a_0|$ is a modelling claim about how tightly we believe σ_a, not a numerical guard, so it *should* propagate to σ_c. The absolute floor $\sigma_a^\mathrm{floor}$ is the actual safety net — once the FlatPriorImputer's 3-level scale cascade is in place (see Stage 2) it should essentially never fire on imputer-filled edges, so its presence does not distort downstream uncertainty propagation.
 
@@ -865,7 +865,7 @@ The four σ arguments (`sigma_a_cv_min`, `sigma_a_abs_floor`, `sigma_c_cv_min`, 
 
 #### Classes
 
-- **`ConstraintEngine`** ([constraints/](../src/pysuto/constraints/)) — `.register(builder)` then `.run(agg_result, timesteps=…)`; persists to a `ConstraintRunRegistry`.
+- **`ConstraintEngine`** ([constraints/](../src/pysuto/constraints/)) — built as `ConstraintEngine(acc, storage_dir, knobs=section.engine_knobs())`; `.register(builder)` then `.run(agg_result, timesteps=…)`; persists to a `ConstraintRunRegistry`.
 - **`BaseConstraintBuilder`** — ABC; subclass and implement `build(acc_struct)`, which returns one `ConstraintBlock` (`G` rows, `c`, `σ_c`, `row_meta`, and the `gated` / `rules` the year reads).
 - **`MassBalanceBuilder`** — type 1 (auto-derived from `acc_struct`).
 - **`SumConstraintBuilder`** — type 2; `.from_mask_anchor(...)` is what a case builds with; `.from_acc_struct(acc, sigma_fraction=…)` (auto-derived), `.from_acc_struct_subentity(...)` and `.from_csv(...)` (hand-written rows) are tests-only API.
@@ -1558,7 +1558,7 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 | `acc_store` | `acc`, `logging` |  |
 | `agg` | `logging`, `lp` |  |
 | `blocks` | `acc` |  |
-| `case` | `_provenance`, `impute`, `knobs`, `relation` | `acc`, `agg`, `input_registry` |
+| `case` | `_provenance`, `constraints`, `impute`, `knobs`, `relation` | `acc`, `agg`, `input_registry` |
 | `clarabel_backend` | `logging`, `qp` |  |
 | `collector` | `agg`, `logging`, `lp` |  |
 | `compare` | `steps` |  |
