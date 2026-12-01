@@ -6,10 +6,11 @@ The σ rules of the process-recipe imputer, pinned bit for bit (ADR 0004, 0028).
 Part 1 runs :class:`~pysuto.impute.NetworkImputer` end to end on the synthetic chain of
 ``test_network_imputer`` and compares every logged write — edge, method, sources,
 coefficients, value and σ, in write order — with literals captured before the rules
-moved into :mod:`pysuto.impute.network_sigma`. Each scenario drives one branch of the
-recipe's source total, the flow balance or the Mass twin. Part 2 calls the rules of
-:class:`~pysuto.impute.network_sigma.NetworkSigma` on hand-made arrays, with no graph, and
-checks them against the closed forms. Part 3 checks the typed σ unit of ``Relation``.
+moved into :mod:`pysuto.impute.network_sigma`. The long ``float.hex`` tuples of ``GOLDEN``
+are those pinned literals, captured once and never edited by hand. Each scenario drives
+one branch of the recipe's source total, the flow balance or the Mass twin. Part 2 calls
+the rules of :class:`~pysuto.impute.network_sigma.NetworkSigma` on hand-made arrays, with
+no graph, and checks them against the closed forms. Part 3 checks the typed σ unit of ``Relation``.
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from pysuto.impute.base import _reg_sensitivity  # noqa: E402
-from pysuto.impute.network_sigma import NetworkSigma, RecipeLegs  # noqa: E402
+from pysuto.impute.network_sigma import NetworkSigma, RecipeLegs, SourceKind  # noqa: E402
 from pysuto.lp import lp_combine  # noqa: E402
 from pysuto.relation.ratio_relation import (  # noqa: E402
     conc_twin_relation, ratio_relation, recipe_relation)
@@ -312,7 +313,7 @@ def test_source_total_from_inputs_pools_the_known_secondary_and_import():
     # edges: 0, 1 primary; 2 secondary; 5 import; 3 product, 4 waste unknown
     f, sg = _arrays(60.0, 40.0, 10.0, NAN, NAN, 5.0)
     t = RULES.source_total(f, sg, _legs(primary=(0, 1), secondary=(2,), imports=(5,)))
-    assert (t.source, t.value) == ("inputs", 115.0)
+    assert (t.source, t.value) == (SourceKind.INPUTS, 115.0)
     assert t.sigma == lp_combine([sg[0], sg[1], sg[2], sg[5]], P)
     assert t.eff_term == EFF_SIG * 115.0
     assert t.missing_primary == [] and t.known_primary == [0, 1]
@@ -324,7 +325,7 @@ def test_source_total_waits_for_a_missing_primary_until_relaxed():
     legs = _legs(primary=(0, 1), secondary=(2,))
     assert RULES.source_total(f, sg, legs) is None
     t = RULES.source_total(f, sg, legs, relax=True)
-    assert (t.source, t.value, t.missing_primary) == ("inputs", 70.0, [1])
+    assert (t.source, t.value, t.missing_primary) == (SourceKind.INPUTS, 70.0, [1])
     assert t.sigma == lp_combine([sg[0], sg[2]], P)
 
 
@@ -333,7 +334,7 @@ def test_source_total_of_a_scrap_fed_process_is_the_secondary_alone_when_relaxed
     legs = _legs(primary=(0,), secondary=(1,), products=(2,), wastes=(3,))
     assert RULES.source_total(f, sg, legs) is None
     t = RULES.source_total(f, sg, legs, relax=True)
-    assert (t.source, t.value, t.sigma) == ("inputs", 50.0, lp_combine([sg[1]], P))
+    assert (t.source, t.value, t.sigma) == (SourceKind.INPUTS, 50.0, lp_combine([sg[1]], P))
 
 
 def test_source_total_from_the_product_inverts_the_efficiency():
@@ -341,7 +342,7 @@ def test_source_total_from_the_product_inverts_the_efficiency():
     legs = _legs(primary=(0,), products=(2,), wastes=(3,))
     t = RULES.source_total(f, sg, legs)
     S = 48.0 / EFF
-    assert (t.source, t.value) == ("product", S)
+    assert (t.source, t.value) == (SourceKind.PRODUCT, S)
     assert t.sigma == lp_combine(
         [_reg_sensitivity(1.0 / EFF, Q, AMIN) * sg[2], S / EFF * EFF_SIG], P)
     assert t.eff_term == 0.0
@@ -352,7 +353,7 @@ def test_source_total_from_several_products_uses_their_sum_and_lp_sigma():
     legs = _legs(primary=(0,), products=(1, 2), wastes=(3,))
     t = RULES.source_total(f, sg, legs)
     S = 48.0 / EFF
-    assert (t.source, t.value) == ("product", S)
+    assert (t.source, t.value) == (SourceKind.PRODUCT, S)
     assert t.sigma == lp_combine(
         [_reg_sensitivity(1.0 / EFF, Q, AMIN) * lp_combine([sg[1], sg[2]], P),
          S / EFF * EFF_SIG], P)
@@ -363,10 +364,22 @@ def test_source_total_from_the_lone_waste_inverts_one_minus_efficiency():
     legs = _legs(primary=(0,), products=(2,), wastes=(3,))
     t = RULES.source_total(f, sg, legs)
     S = 7.0 / (1.0 - EFF)
-    assert (t.source, t.value) == ("waste", S)
+    assert (t.source, t.value) == (SourceKind.WASTE, S)
     assert t.sigma == lp_combine(
         [_reg_sensitivity(1.0 / (1.0 - EFF), Q, AMIN) * sg[3],
          S / (1.0 - EFF) * EFF_SIG], P)
+
+
+def test_the_source_kind_names_the_backward_origin_and_weight():
+    f, sg = _arrays(NAN, 48.0, NAN)
+    legs = _legs(primary=(0,), products=(1,), wastes=(2,))
+    t = RULES.source_total(f, sg, legs)
+    assert not t.from_inputs
+    assert t.backward_origin(legs) == [1] and t.backward_coefficient(EFF) == 1.0 / EFF
+    f, sg = _arrays(NAN, NAN, 7.0)
+    t = RULES.source_total(f, sg, legs)
+    assert t.source is SourceKind.WASTE
+    assert t.backward_origin(legs) == [2] and t.backward_coefficient(EFF) == 1.0
 
 
 def test_source_total_is_none_while_nothing_pins_it():

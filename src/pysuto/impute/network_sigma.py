@@ -14,6 +14,7 @@ a measurement, so a change here is never a refactor.
 
 Public API
 ----------
+SourceKind     Which branch fixed a recipe's input total
 RecipeLegs     One recipe's edge ids and efficiency as the rules read them
 SourceTotal    The recipe's pooled input total S, its σ and the leg status behind it
 NetworkSigma   The σ knobs ``p``, ``q``, ``alpha_min`` and the rules that use them
@@ -22,6 +23,7 @@ NetworkSigma   The σ knobs ``p``, ``q``, ``alpha_min`` and the rules that use t
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 
 import numpy as np
 
@@ -30,6 +32,13 @@ from pysuto.lp import lp_combine
 from .base import _reg_sensitivity
 
 _EPS = 1e-12  # guard for divisions by (1−eff) when eff≈1
+
+
+class SourceKind(Enum):
+    """The branch of :meth:`NetworkSigma.source_total` that fixed ``S``."""
+    INPUTS  = "inputs"    # the known inputs, secondaries and imports pooled
+    PRODUCT = "product"   # S = Σ products / eff
+    WASTE   = "waste"     # S = waste / (1 − eff)
 
 
 @dataclass(frozen=True)
@@ -56,23 +65,37 @@ class RecipeLegs:
 class SourceTotal:
     """The recipe's pooled input total ``S`` and the leg status it was read from.
 
-    ``source`` names the branch that fixed ``S``: ``"inputs"`` (the known inputs, with
-    secondaries and imports pooled), ``"product"`` (``S = Σ products / eff``) or
-    ``"waste"`` (``S = waste / (1 − eff)``). ``eff_term`` is ``eff_sig·|S|`` on the
-    ``"inputs"`` branch and 0 elsewhere, where ``sigma`` already carries it. The rest is
-    the status of the legs at the moment ``S`` was read, which the fills reuse.
+    ``source`` is the :class:`SourceKind` that fixed ``S``. ``eff_term`` is
+    ``eff_sig·|S|`` on the ``INPUTS`` branch and 0 elsewhere, where ``sigma`` already
+    carries it. The rest is the status of the legs at the moment ``S`` was read, which
+    the fills reuse.
     """
     value:             float
-    source:            str
+    source:            SourceKind
     sigma:             float
     eff_term:          float
-    known_primary:     list
-    missing_primary:   list
-    missing_products:  list
+    known_primary:     list[int]
+    missing_primary:   list[int]
+    missing_products:  list[int]
     secondary_sum:     float
-    secondary_sigma:   list
+    secondary_sigma:   list[float]
     import_sum:        float
-    import_sigma:      list
+    import_sigma:      list[float]
+
+    @property
+    def from_inputs(self) -> bool:
+        """``S`` is the sum of the known inputs, so the fills are forward fills."""
+        return self.source is SourceKind.INPUTS
+
+    def backward_origin(self, legs: RecipeLegs) -> list[int]:
+        """The output legs ``S`` was recovered from: the products, or the lone waste."""
+        if self.source is SourceKind.PRODUCT:
+            return list(legs.products)
+        return list(legs.wastes)
+
+    def backward_coefficient(self, eff: float) -> float:
+        """The weight of :meth:`backward_origin` in the input: ``1/eff`` or 1."""
+        return 1.0 / eff if self.source is SourceKind.PRODUCT else 1.0
 
 
 @dataclass(frozen=True)
@@ -90,9 +113,9 @@ class NetworkSigma:
 
     # -- recipe -------------------------------------------------------------
 
-    def source_total(self, f, sigma, legs: RecipeLegs, *, relax: bool = False
-                     ) -> SourceTotal | None:
-        """Fix the recipe's pooled input total ``S`` and its σ; ``None`` while the gate is shut.
+    def source_total(self, f: np.ndarray, sigma: np.ndarray, legs: RecipeLegs, *,
+                     relax: bool = False) -> SourceTotal | None:
+        """Fix the recipe's pooled input total ``S`` and σ; ``None`` while the gate shuts.
 
         The first branch that applies wins:
 
@@ -123,12 +146,12 @@ class NetworkSigma:
         imp_sig = [sigma[i] for i in BI if not np.isnan(f[i])]
         known_PR = [i for i in PR if not np.isnan(f[i])]
 
-        S = None
-        src = None
+        S     = None
+        src   = None
         sig_S = 0.0
         if PR and (not miss_PR or (relax and known_PR)):
-            S = float(sum(f[i] for i in known_PR)) + sec_sum + imp_sum
-            src = "inputs"
+            S     = float(sum(f[i] for i in known_PR)) + sec_sum + imp_sum
+            src   = SourceKind.INPUTS
             sig_S = lp_combine([sigma[i] for i in known_PR] + sec_sig + imp_sig, p)
         elif relax and not known_PR and sec_sum > 0.0:
             # 100 %-SECONDARY process (ADR 0010 amendment, Round P.1). The rule above
@@ -140,38 +163,40 @@ class NetworkSigma:
             # phase only, so anything derivable the ordinary way already is; the
             # caller's relaxed close then bars filling the absent primary by
             # subtraction, keeping that route an honest NaN gap.
-            S = sec_sum + imp_sum
-            src = "inputs"
+            S     = sec_sum + imp_sum
+            src   = SourceKind.INPUTS
             sig_S = lp_combine(sec_sig + imp_sig, p)
         elif PS and not miss_P and eff > _EPS:
             # Σ products = eff·S: with several products the sum and its lp_combine σ
             # stand in for the lone product's value and σ (single branch exact, #130)
             f_PS = f[P] if P is not None else float(sum(f[i] for i in PS))
             sig_PS = sigma[P] if P is not None else lp_combine([sigma[i] for i in PS], p)
-            S = float(f_PS / eff)
-            src = "product"
+            S     = float(f_PS / eff)
+            src   = SourceKind.PRODUCT
             sig_S = lp_combine(
                 [_reg_sensitivity(1.0 / eff, self.q, self.alpha_min) * sig_PS,
                  abs(S) / eff * eff_sig], p,
             )
         elif len(W) == 1 and not np.isnan(f[W[0]]) and (1.0 - eff) > _EPS:
-            S = float(f[W[0]] / (1.0 - eff))
-            src = "waste"
+            S     = float(f[W[0]] / (1.0 - eff))
+            src   = SourceKind.WASTE
             sig_S = lp_combine(
-                [_reg_sensitivity(1.0 / (1.0 - eff), self.q, self.alpha_min) * sigma[W[0]],
+                [_reg_sensitivity(1.0 / (1.0 - eff), self.q, self.alpha_min)
+                 * sigma[W[0]],
                  abs(S) / (1.0 - eff) * eff_sig], p,
             )
         if S is None:
             return None
         return SourceTotal(
             value=S, source=src, sigma=sig_S,
-            eff_term=eff_sig * abs(S) if src == "inputs" else 0.0,
+            eff_term=eff_sig * abs(S) if src is SourceKind.INPUTS else 0.0,
             known_primary=known_PR, missing_primary=miss_PR, missing_products=miss_P,
             secondary_sum=sec_sum, secondary_sigma=sec_sig,
             import_sum=imp_sum, import_sigma=imp_sig,
         )
 
-    def product(self, f, sigma, legs: RecipeLegs, total: SourceTotal) -> tuple[float, float]:
+    def product(self, f: np.ndarray, sigma: np.ndarray, legs: RecipeLegs,
+                total: SourceTotal) -> tuple[float, float]:
         """Value and σ of the lone missing product: ``eff·S`` less the known products.
 
         With a lone product the exact expression ``eff·S``; with several, the remainder
@@ -186,7 +211,8 @@ class NetworkSigma:
             s_terms += [sigma[i] for i in known_P]
         return f_P, lp_combine(s_terms + [legs.eps * abs(f_P)], self.p)
 
-    def primary(self, f, sigma, legs: RecipeLegs, total: SourceTotal) -> tuple[float, float]:
+    def primary(self, f: np.ndarray, sigma: np.ndarray, legs: RecipeLegs,
+                total: SourceTotal) -> tuple[float, float]:
         """Value and σ of the lone missing primary input: ``S`` less every known input.
 
         Secondaries and imports are pooled when known and 0 when missing, never written
@@ -201,9 +227,10 @@ class NetworkSigma:
         )
         return f_i, s_i
 
-    def waste(self, f, sigma, legs: RecipeLegs, total: SourceTotal, w: int,
+    def waste(self, f: np.ndarray, sigma: np.ndarray, legs: RecipeLegs,
+              total: SourceTotal, w: int,
               *, sigma_floor: float | None = None) -> tuple[float, float]:
-        """Value and σ of the lone missing waste ``w``: ``(1−eff)·S`` less the known wastes.
+        """Value and σ of the lone missing waste ``w``: ``(1−eff)·S`` less known wastes.
 
         ``sigma_floor`` lifts σ to at least that value: the resolution σ of an eff-less
         signed stock-change leg, whose exact zero would otherwise be a hidden pin (#36,
@@ -220,12 +247,15 @@ class NetworkSigma:
 
     # -- flow balance and Mass twin ----------------------------------------
 
-    def balance(self, sigma, sources) -> float:
+    def balance(self, sigma: np.ndarray, sources) -> float:
         """σ of a flow-node balance fill: the Lp combination of its sources' σ."""
         return lp_combine([sigma[x] for x in sources], self.p)
 
     def mass_twin(self, sigma_cc: float, f_mass: float, conc: float,
                   sigma_conc: float) -> float:
-        """σ of a Mass twin ``Mass = CC / conc``: ``σ_CC/conc`` and ``|Mass|·σ_conc/conc``."""
+        """σ of a Mass twin ``Mass = CC / conc``.
+
+        The Lp combination of ``σ_CC/conc`` and ``|Mass|·σ_conc/conc``.
+        """
         return lp_combine(
             [sigma_cc / conc, abs(f_mass) * sigma_conc / conc], self.p)

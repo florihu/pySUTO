@@ -35,8 +35,8 @@ The relations are the objects Stage 3 emits (#134): a Flow balance is a
 unknown by :func:`~pysuto.relation.prior.solve_lone_unknown`; a recipe's structure and
 efficiency are its :func:`~pysuto.relation.ratio_relation.recipe_relation`, which raises
 when an ``agg=true`` eff row pools a different input set than the recipe's. σ is the
-rules of :class:`~pysuto.impute.network_sigma.NetworkSigma`: this module decides which fill
-is due and writes it, the rules price it.
+rules of :class:`~pysuto.impute.network_sigma.NetworkSigma`: this module decides which
+fill is due and writes it, the rules price it.
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ _SECONDARY = BoundaryRole.SECONDARY.value  # the residual-output / secondary-inp
 @dataclass
 class _RRecipe:
     inputs: tuple[int, ...]            # all use-side inputs (for Mass-twin emission)
-    legs: RecipeLegs                   # the edges by role and the efficiency, as the σ rules read them
+    legs: RecipeLegs                   # edges by role + eff, as the σ rules read them
     eff_param_id: str | None
     relation: Relation                 # Σ products − eff·Σ inputs = 0 (pooled eff)
 
@@ -366,7 +366,7 @@ class NetworkImputer(BaseImputer):
             return
         PS, W = list(legs.products), list(legs.wastes)
         known_PR, miss_PR = total.known_primary, total.missing_primary
-        from_inputs = total.source == "inputs"
+        from_inputs = total.from_inputs
         src_P = PS if PS else [None]    # the products as a fill's sources
 
         # ---- product = eff·S ----
@@ -391,13 +391,12 @@ class NetworkImputer(BaseImputer):
         # A relaxed-close output must not circle back into the primary it
         # assumed absent (that would echo the missing=0 assumption as an
         # explicit 0 — the route stays an honest NaN gap, ADR 0010).
-        if total.source in ("product", "waste") and len(miss_PR) == 1 \
-                and not (any(i in self._relaxed_fills for i in PS)
-                         if total.source == "product" else W[0] in self._relaxed_fills):
+        origin = total.backward_origin(legs)
+        if not from_inputs and len(miss_PR) == 1 \
+                and not any(i in self._relaxed_fills for i in origin):
             f_i, s_i = rules.primary(f, sigma, legs, total)
             self._w(miss_PR[0], f_i, s_i, ledger, step,
-                    "network_backward", PS if total.source == "product" else list(W),
-                    [1.0 / legs.eff if total.source == "product" else 1.0],
+                    "network_backward", origin, [total.backward_coefficient(legs.eff)],
                     rec.eff_param_id)
 
         # ---- waste = (1−eff)·S ----
