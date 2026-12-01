@@ -361,7 +361,7 @@ class Solver:
         concurrently, one backend call each. Otherwise the periods run in order and
         the backend is asked to ``reuse`` its factorisation (it does so only for
         structurally identical consecutive periods)."""
-        prior = self.conditioning.prior(run.a_prior_global, run.sigma_a)
+        prior = self.conditioning.prior_of(run)
 
         def period_of(t: str) -> PeriodQP:
             # Built in the worker that probes or solves the year and freed with it.

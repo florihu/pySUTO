@@ -47,6 +47,7 @@ class CRStub:
     """Stub ConstraintRun: prior a0/σ_a + G + 4 constraint rows + per-t c/σ_c."""
     acc_id = "fake-acc"
     a0      = np.array([10, 0, 5, 3, 7, 0, 8, 9, 0], dtype=float)
+    a_prior_global = a0
     sigma_a = np.array([1, 1, 1, 1, 1, 0, 2, 1, 1], dtype=float)   # e5: σ_a = 0
     # G·a0 = [25, 0, -4, 9]  (sumA: Σ e0..e5; ratioA: e0 − 2·e2; mbA: e3 − e4; sumB: e7)
     G = np.array([

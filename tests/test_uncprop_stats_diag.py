@@ -47,6 +47,7 @@ def _cr(sigma_a=(2, 1, 1, 2, 1, 1)):
             "time":    ["1995", "1996", "1995"],
         }),
         a0      = np.array([10, 4, 0, 6, 5, 1], dtype=float),
+        a_prior_global = np.array([10, 4, 0, 6, 5, 1], dtype=float),
         sigma_a = np.asarray(sigma_a, dtype=float),
         l       = np.zeros(6),
         u       = np.array([100, 100, 100, 0, 100, 100], dtype=float),   # e3 zero-pinned

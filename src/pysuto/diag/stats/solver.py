@@ -214,7 +214,7 @@ class SolverStatsDiagnostic:
                 continue
             a_post[m]  = np.asarray(self._sol.F, dtype=float)[m]
             a_prior[m] = self._prior_vector(y)[m]
-        _, sigma_a = self._cond.prior(self._cold_prior(), self._cr.sigma_a)
+        _, sigma_a = self._cond.prior_of(self._cr)
         defect = a_post - a_prior
         with np.errstate(divide="ignore", invalid="ignore"):
             z = np.where(sigma_a > 0, defect / sigma_a, np.nan)

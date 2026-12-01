@@ -197,6 +197,12 @@ class Conditioning:
             ceiling_factor = self.sigma_a_ceiling_factor,
         )
 
+    def prior_of(self, run) -> tuple[np.ndarray, np.ndarray]:
+        """:meth:`prior` of a ``ConstraintRun``'s cold prior ``a_prior_global`` and
+        ``sigma_a``: the one pairing every stage reads, so that Stage 5 and the
+        diagnostics condition the prior Stage 4 solved."""
+        return self.prior(run.a_prior_global, run.sigma_a)
+
     def sigma_c(
         self, sigma_c: np.ndarray, hard_mask: Optional[np.ndarray] = None,
     ) -> np.ndarray:
