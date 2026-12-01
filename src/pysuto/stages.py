@@ -50,6 +50,7 @@ from pysuto.diag import (AggDiagnostic, CoverageDiagnostic, ImpDiagnostic, Solve
 from pysuto.impute import ImputationEngine
 from pysuto.input_registry import InputRegistries, InputRegistry, input_pins
 from pysuto.logging import get_logger
+from pysuto.optrun import OptRun
 from pysuto.psut import PSUT
 from pysuto.registry import (ConstraintRunRegistry, DataFeedRegistry,
                              ImputationRunRegistry, OptimRunRegistry, PsutRunRegistry,
@@ -445,8 +446,8 @@ def run_opt(case: CaseSpec, const_run_id: str, label: str = "",
     # One AccountingStructure for figures and ranking CSVs (loading it is the
     # expensive step); the diag's stats object owns the all-years frames both read from.
     acc  = acc_store.load(const_run.acc_id, storage_dir=acc_dir)
-    diag = SolverDiag(results, const_run, label=label or optim_run_id, acc=acc,
-                      conditioning=solver.conditioning)
+    diag = SolverDiag(OptRun.from_results(results, const_run, solver.conditioning),
+                      label=label or optim_run_id, acc=acc)
     diag.summary()
     diag.plot(odir=diag_dir)
 
