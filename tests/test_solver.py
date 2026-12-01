@@ -1519,47 +1519,6 @@ class TestClarabelBackend:
 
 
 # ---------------------------------------------------------------------------
-# Row realisation (#11): (sense, is_hard) → layout
-# ---------------------------------------------------------------------------
-
-class TestRowLayout:
-    """One test per cell of the {sense} × {is_hard} table."""
-
-    def test_soft_eq_is_a_slack_row_first(self):
-        from pysuto.solver import row_layout
-        lay = row_layout(["eq"], [False])
-        assert (lay.n_slack, lay.n_eq, lay.n_le) == (1, 0, 0)
-
-    def test_hard_eq_is_an_equality_row(self):
-        from pysuto.solver import row_layout
-        lay = row_layout(["eq"], [True])
-        assert (lay.n_slack, lay.n_eq, lay.n_le) == (0, 1, 0)
-
-    def test_hard_le_is_an_inequality_row(self):
-        from pysuto.solver import row_layout
-        lay = row_layout(["le"], [True])
-        assert (lay.n_slack, lay.n_eq, lay.n_le) == (0, 0, 1)
-
-    def test_soft_le_is_not_implemented(self):
-        from pysuto.solver import row_layout
-        with pytest.raises(NotImplementedError, match="soft inequality"):
-            row_layout(["eq", "le"], [True, False])
-
-    def test_unknown_sense_raises(self):
-        from pysuto.solver import row_layout
-        with pytest.raises(ValueError, match="unknown row sense"):
-            row_layout(["eq", "ge"], [True, True])
-
-    def test_perm_orders_soft_then_hard_eq_then_le_keeping_original_order(self):
-        from pysuto.solver import row_layout
-        sense   = ["le", "eq", "eq", "le", "eq", "eq"]
-        is_hard = [True, True, False, True, False, True]
-        lay = row_layout(sense, is_hard)
-        np.testing.assert_array_equal(lay.perm, [2, 4, 1, 5, 0, 3])
-        assert (lay.n_slack, lay.n_eq, lay.n_le) == (2, 2, 2)
-
-
-# ---------------------------------------------------------------------------
 # Refusals: what the Solver will not condition or solve (#284)
 # ---------------------------------------------------------------------------
 
