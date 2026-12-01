@@ -244,7 +244,7 @@ class TestFromUncpropId:
 
     def test_a_run_stored_without_its_active_set_is_refused(self, tmp_path, monkeypatch):
         """A run written before Stage 5 persisted ``lower_bound`` / ``keep`` is re-run,
-        not recomputed from the const run (#256)."""
+        not recomputed from the const run."""
         from pysuto.diag import UncPropDiag
         from pysuto.registry import ConstraintRunRegistry
         from pysuto.uncprop import KalmanUncProp

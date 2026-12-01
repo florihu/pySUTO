@@ -177,7 +177,7 @@ def test_bound_active_is_stage5s_persisted_mask(frame):
 
 def test_a_run_without_the_persisted_active_set_is_refused():
     unc = _unc()
-    unc.per_timestep["1996"].lower_bound = None                     # written before #256
+    unc.per_timestep["1996"].lower_bound = None       # stored without the active set
     with pytest.raises(ValueError, match="re-run Stage 5"):
         UncPropStatsDiagnostic(unc, _opt(), _cr())
 
@@ -221,16 +221,11 @@ def test_sigma_a_is_conditioned_with_the_given_floor():
     assert f.loc[f["edge_id"] == 0, "sigma_a"].item() == pytest.approx(0.5)
 
 
-def test_legacy_full_length_arrays_cover_every_edge():
-    unc = SimpleNamespace(alpha=0.05, per_timestep={"1995": SimpleNamespace(
-        sigma_a_star=np.ones(6), lower=np.zeros(6), upper=np.ones(6), cols_t=None,
-        bound_active=np.zeros(6, dtype=bool), lower_bound=np.full(6, np.nan),
-        keep=np.ones(3, dtype=bool), diagnostics=_diag())})
-    opt = {"1995": SimpleNamespace(F_opt=np.arange(6, dtype=float), a_prior=None,
-                                   cols_t=None)}
-    f = UncPropStatsDiagnostic(unc, opt, _cr()).edge_frame()
-    np.testing.assert_array_equal(f["edge_id"].to_numpy(), np.arange(6))
-    np.testing.assert_allclose(f["a_prior"].to_numpy(), _cr().a0, rtol=1e-12)
+def test_a_year_without_its_partition_is_refused():
+    unc = _unc()
+    unc.per_timestep["1995"].cols_t = None
+    with pytest.raises(ValueError, match="re-run Stage 5"):
+        UncPropStatsDiagnostic(unc, _opt(), _cr())
 
 
 def test_missing_opt_year_raises():

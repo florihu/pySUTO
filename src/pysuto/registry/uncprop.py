@@ -60,6 +60,7 @@ class UncPropRunRegistry(BaseOutputRegistry):
         ``parents`` should look like
         ``{"inputs": {}, "upstream": {"opt_run_id": ..., "const_run_id": ...}}``.
         """
+        from pysuto.uncprop import YEAR_ARRAYS   # lazy: break cycle
         run_id     = self._new_run_id()
         created_at = _now_iso()
         run_dir    = self._make_run_dir(run_id)
@@ -74,7 +75,7 @@ class UncPropRunRegistry(BaseOutputRegistry):
                 "upper":        ts.upper,
             }
             # Block path (year-local) carries cols_t and its active set; legacy omits them.
-            for name in ("cols_t", "bound_active", "lower_bound", "keep"):
+            for name in YEAR_ARRAYS:
                 if getattr(ts, name) is not None:
                     arrays[name] = getattr(ts, name)
             np.savez(os.path.join(ts_dir, f"t_{t}.npz"), **arrays)
@@ -110,7 +111,7 @@ class UncPropRunRegistry(BaseOutputRegistry):
     def load(self, run_id: str) -> "UncPropResult":
         """Reconstruct an ``UncPropResult`` from .npz + sidecar."""
         from pysuto.uncprop import (   # lazy: break cycle
-            PeriodDiagnostics, UncPropResult, UncPropTimestep,
+            YEAR_ARRAYS, PeriodDiagnostics, UncPropResult, UncPropTimestep,
         )
         if run_id not in self._index:
             raise KeyError(f"UncProp run '{run_id}' not in registry")
@@ -130,9 +131,9 @@ class UncPropRunRegistry(BaseOutputRegistry):
                 sigma_a_star = npz["sigma_a_star"],
                 lower        = npz["lower"],
                 upper        = npz["upper"],
-                diagnostics  = PeriodDiagnostics.from_dict(per_ts[t]),
+                diagnostics  = PeriodDiagnostics.from_dict(per_ts.get(t, {})),
                 **{name: (npz[name] if name in npz.files else None)
-                   for name in ("cols_t", "bound_active", "lower_bound", "keep")},
+                   for name in YEAR_ARRAYS},
             )
 
         return UncPropResult(

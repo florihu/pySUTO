@@ -282,7 +282,7 @@ class TestRegistryRoundtrip:
 
 class TestPersistedFacts:
     """Stage 5 persists each year's active set and the two records pin the sidecar's
-    keys (#256)."""
+    keys."""
 
     def test_the_diagnostics_record_is_the_one_definition_of_the_keys(self):
         from dataclasses import fields
@@ -344,6 +344,30 @@ class TestPersistedFacts:
             assert ts.diagnostics.n_rows_kept == int(ts.keep.sum())
             assert ts.diagnostics.n_bound_active == int(ts.bound_active.sum())
         require_active_set(loaded)
+
+    def test_load_refuses_a_run_with_fewer_diagnostics_than_the_record(self, tmp_path):
+        import json
+        import os
+        from pysuto.registry import UncPropRunRegistry
+        from pysuto.uncprop import UncPropResult, UncPropTimestep
+
+        ts = UncPropTimestep(timestep="2020", sigma_a_star=np.ones(2), lower=np.zeros(2),
+                             upper=np.ones(2), diagnostics=_DIAGNOSTICS)
+        reg = UncPropRunRegistry(str(tmp_path / "uncprop"))
+        rid = reg.register(UncPropResult(method="kalman", alpha=0.05,
+                                         per_timestep={"2020": ts}),
+                           parents={"inputs": {}, "upstream": {}})
+        path = os.path.join(str(tmp_path / "uncprop"), rid, "metadata.json")
+        meta = json.load(open(path))
+        per = meta["stage_summary"]["per_timestep"]
+        per["2020"].pop("n_forced_free")
+        json.dump(meta, open(path, "w"))
+        with pytest.raises(ValueError, match="n_forced_free.*re-run Stage 5"):
+            UncPropRunRegistry(str(tmp_path / "uncprop")).load(rid)
+        per.pop("2020")                                    # a year with no entry at all
+        json.dump(meta, open(path, "w"))
+        with pytest.raises(ValueError, match="re-run Stage 5"):
+            UncPropRunRegistry(str(tmp_path / "uncprop")).load(rid)
 
     def test_a_run_without_the_persisted_facts_is_refused(self, tmp_path):
         from pysuto.registry import UncPropRunRegistry

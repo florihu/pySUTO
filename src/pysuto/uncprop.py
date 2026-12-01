@@ -160,12 +160,14 @@ class PeriodDiagnostics:
     @classmethod
     def from_dict(cls, d: Mapping) -> "PeriodDiagnostics":
         """The record of a sidecar's per-year entry; a missing or an unknown key raises
-        ``ValueError`` (a run from before the record has fewer keys)."""
+        ``ValueError``."""
         names = [f.name for f in fields(cls)]
         if set(d) != set(names):
             raise ValueError(
                 f"per-year diagnostics lack {sorted(set(names) - set(d))} and carry "
-                f"unknown {sorted(set(d) - set(names))}: the run predates the record")
+                f"unknown {sorted(set(d) - set(names))}: the run was written before "
+                f"Stage 5 recorded its {len(names)} per-year diagnostics; re-run Stage 5 "
+                "on its opt run (the arrays stay readable with np.load)")
         return cls(**{k: d[k] for k in names})
 
 
@@ -197,10 +199,12 @@ class UncPropConfig:
         names  = [*floors, "bind_tol", "rank_tol", "exclude_scale_totals", "prior_mode"]
         missing = [k for k in names if k not in stage_config]
         if missing:
-            raise ValueError(f"the uncprop stage_config lacks {missing}: the run predates "
-                             "the record")
+            raise ValueError(f"the uncprop stage_config lacks {missing}: the run was "
+                             "written before Stage 5 recorded them; re-run Stage 5 "
+                             "on its opt run")
         return cls(
-            conditioning         = Conditioning(**{k: float(stage_config[k]) for k in floors}),
+            conditioning         = Conditioning(
+                **{k: float(stage_config[k]) for k in floors}),
             bind_tol             = float(stage_config["bind_tol"]),
             rank_tol             = float(stage_config["rank_tol"]),
             exclude_scale_totals = bool(stage_config["exclude_scale_totals"]),
@@ -221,8 +225,8 @@ class UncPropTimestep:
     upper:        np.ndarray            # a* + z·σ; clipped at the bound's u
     diagnostics:  PeriodDiagnostics
     cols_t:       Optional[np.ndarray] = None  # global edge cols (the year's partition)
-    bound_active: Optional[np.ndarray] = None  # bool (cols_t,): pinned by a binding lower bound
-    lower_bound:  Optional[np.ndarray] = None  # (cols_t,): the bound row's l, NaN without one
+    bound_active: Optional[np.ndarray] = None  # bool (cols_t,): pinned by a lower bound
+    lower_bound:  Optional[np.ndarray] = None  # (cols_t,): the bound row's l, or NaN
     keep:         Optional[np.ndarray] = None  # bool (rows_t,): the rows of S(t)
 
 
@@ -260,16 +264,22 @@ class UncPropResult:
     draws:         dict = field(default_factory=dict)   # year → (k, n_t) posterior deviations
 
 
+# The optional per-year arrays of an uncprop run, stored beside the three marginals;
+# the registry saves and loads them by these names.
+YEAR_ARRAYS = ("cols_t", "bound_active", "lower_bound", "keep")
+
+
 def require_active_set(result, run_id: str = "") -> None:
     """Raise ``ValueError`` unless every year of ``result`` carries the persisted
-    active set (``bound_active``, ``lower_bound``, ``keep``): a run written before
-    Stage 5 stored them is re-run, not recomputed."""
+    active set (``bound_active``, ``lower_bound``, ``keep``) over the block path's
+    ``cols_t``: a run written before Stage 5 stored them is re-run, not recomputed."""
     bare = [t for t, ts in result.per_timestep.items()
-            if ts.bound_active is None or ts.lower_bound is None or ts.keep is None]
+            if any(getattr(ts, k) is None for k in YEAR_ARRAYS)]
     if bare:
         raise ValueError(
-            f"uncprop run {run_id!r} stores no active set (bound_active, lower_bound, "
-            f"keep) for year(s) {bare}: it predates the persisted facts; re-run Stage 5")
+            f"uncprop run {run_id!r} was written before Stage 5 persisted `lower_bound` "
+            f"and `keep` (year(s) {bare}): re-run Stage 5 on its opt run; the stored "
+            "arrays stay readable with np.load")
 
 
 # =============================================================================
@@ -397,9 +407,9 @@ class KalmanUncProp(BaseUncProp):
                 f"parents.upstream.const_run_id — uncprop cannot proceed."
             )
 
-        self.conditioning = replace(
-            Conditioning.from_stage_config(opt_sidecar.get("stage_config", {}), opt_run_id),
-            **self._floor_override)
+        recorded = Conditioning.from_stage_config(
+            opt_sidecar.get("stage_config", {}), opt_run_id)
+        self.conditioning = replace(recorded, **self._floor_override)
         self._prior_mode = opt_sidecar.get("stage_config", {}).get("prior_mode")
         if self._prior_mode == "warm":
             logger.warning(

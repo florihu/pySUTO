@@ -344,9 +344,10 @@ class UncPropStatsDiagnostic:
         ``zsq_total`` is the QP objective at ``a*``.
 
         ``dof = n_rows_kept + n_scale_totals_left_out + n_bound_active −
-        n_bound_active_at_prior`` from Stage 5's per-year diagnostics. An ablation's left-out scale totals
-        count, because ``a*`` was fitted with them. A bound-active edge whose prior
-        already sits on its bound (``|a_prior − l| ≤ bind_tol``) does not: its
+        n_bound_active_at_prior`` from Stage 5's per-year diagnostics. An ablation's
+        left-out scale totals count, because ``a*`` was fitted with them. A
+        bound-active edge whose prior already sits on its bound
+        (``|a_prior − l| ≤ bind_tol``) does not: its
         ``a* = l = a_prior`` is zero by construction, not a draw
         (``n_bound_active_at_prior``). ``z_alpha`` and ``z_alpha_birge =
         z_alpha·√R`` are the half-widths of the raw and the Birge-scaled interval in
@@ -444,9 +445,7 @@ class UncPropStatsDiagnostic:
         ``lower_bound`` Stage 5 persisted for each year over its ``cols_t``."""
         out = np.full(int(self._cr.G.shape[1]), np.nan)
         for ts in self._unc.per_timestep.values():
-            cols = (np.arange(out.size) if ts.cols_t is None
-                    else np.asarray(ts.cols_t, dtype=np.int64))
-            out[cols] = ts.lower_bound
+            out[np.asarray(ts.cols_t, dtype=np.int64)] = ts.lower_bound
         return out
 
     @staticmethod
