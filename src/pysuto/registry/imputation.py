@@ -14,7 +14,8 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from ._sidecar import _now_iso, build_sidecar
+from pysuto._provenance import now_iso
+from ._sidecar import build_sidecar
 from .base import BaseOutputRegistry
 
 # The imputer id the last-resort filler carried in every run written before runs stored
@@ -80,7 +81,7 @@ class ImputationRunRegistry(BaseOutputRegistry):
             raise ValueError("parents must contain an 'inputs' block")
 
         run_id     = self._new_run_id()
-        created_at = _now_iso()
+        created_at = now_iso()
         run_dir    = self._make_run_dir(run_id)
 
         # 1. arrays (flat_prior only when the engine recorded it)

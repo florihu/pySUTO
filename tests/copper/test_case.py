@@ -21,7 +21,7 @@ from pysuto.case import (Cascade, CascadeStep, CaseContext, CaseSpec, ConstSecti
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
 from copper import CASCADE, CASE, CopperConst, CopperImp, builders, terminal
 from pysuto.knobs import parse_overrides
-from pysuto.registry import _NpEncoder
+from pysuto.registry import NpEncoder
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "pysuto"
 
@@ -140,7 +140,7 @@ class TestCopperCase:
 
     def test_the_copper_spec_serialises_into_a_sidecar(self):
         for stage in ("imp", "const"):
-            desc = json.loads(json.dumps(CASE.describe(stage), cls=_NpEncoder))
+            desc = json.loads(json.dumps(CASE.describe(stage), cls=NpEncoder))
             assert desc["id"] == "copper"
             assert set(desc[stage]) == {f.name for f in dataclasses.fields(
                 getattr(CASE, stage))}

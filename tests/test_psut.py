@@ -487,20 +487,16 @@ def _toy_acc_inputs(root):
 def _persist_opt_chain(tmp_path, toy_acc, F, acc_ref=None):
     """A registered OptimRun whose const sidecar names ``acc_ref`` (default toy v1)."""
     from pysuto.registry import ConstraintRunRegistry, OptimRunRegistry
-    from pysuto.registry._sidecar import build_sidecar
 
     const_dir = str(tmp_path / "proc" / "const")
     opt_dir   = str(tmp_path / "proc" / "opt")
 
     creg = ConstraintRunRegistry(const_dir)
-    run_dir = creg._make_run_dir("const_toy")
-    creg._write_sidecar(run_dir, build_sidecar(
-        run_id="const_toy", stage="const", label="", created_at="2026-01-01T00:00:00Z",
+    creg.adopt(
+        run_id="const_toy", created_at="2026-01-01T00:00:00Z",
         parents={"inputs": {"acc": acc_ref or {"id": "toy", "version": 1}},
                  "upstream": {}},
-    ))
-    creg._add_entry(run_id="const_toy", label="", created_at="2026-01-01T00:00:00Z")
-    creg.save()
+    )
 
     opt_id = OptimRunRegistry(opt_dir).register(
         _optim_results(toy_acc, F),

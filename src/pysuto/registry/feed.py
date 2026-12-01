@@ -17,9 +17,9 @@ import pandas as pd
 
 from pysuto.meta import DataFeedMetadata
 
+from pysuto._provenance import now_iso
 from ._sidecar import (
-    _RegistryEntry,
-    _now_iso,
+    RegistryEntry,
     build_sidecar,
     make_run_id,
 )
@@ -92,7 +92,7 @@ class DataFeedRegistry(BaseOutputRegistry):
         label:         Optional[str] = None,
         stage_config:  Optional[dict] = None,
         stage_summary: Optional[dict] = None,
-    ) -> _RegistryEntry:
+    ) -> RegistryEntry:
         """Persist a Stage-1 run and append it to the index.
 
         Parameters
@@ -121,7 +121,7 @@ class DataFeedRegistry(BaseOutputRegistry):
         _fid = (parents.get("inputs", {}).get("feed", {}).get("id") or
                 getattr(metadata, "feed_name", "") or "")
         run_id = make_run_id(f"feed_{_fid}") if _fid else self._new_run_id()
-        created_at = _now_iso()
+        created_at = now_iso()
         if label is None:
             label = getattr(metadata, "feed_name", "") or ""
 
@@ -174,7 +174,7 @@ class DataFeedRegistry(BaseOutputRegistry):
 
     # ── lookup ────────────────────────────────────────────────────────
 
-    def latest_by_input_feed_id(self, input_feed_id: str) -> _RegistryEntry:
+    def latest_by_input_feed_id(self, input_feed_id: str) -> RegistryEntry:
         """Return the most recently registered run whose
         ``parents.inputs.feed.id`` equals *input_feed_id*."""
         run_ids = self._input_feed_idx.get(input_feed_id, [])
@@ -192,7 +192,7 @@ class DataFeedRegistry(BaseOutputRegistry):
             return True
         return key in self._input_feed_idx
 
-    def resolve(self, key: str) -> _RegistryEntry:
+    def resolve(self, key: str) -> RegistryEntry:
         """Resolve *key* (run-id, or input-feed-id → latest run)."""
         if key in self._index:
             return self._index[key]

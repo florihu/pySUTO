@@ -49,12 +49,11 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from pysuto._provenance import now_iso as _now_iso, sha256_file as _sha256_file
+from pysuto._provenance import now_iso, sha256_file, short_code
 from pysuto.logging import get_logger
 from pysuto.meta import DataFeedMetadata
 
@@ -94,12 +93,8 @@ def _hash_files(root: Path, names: list[str]) -> dict[str, str]:
     out: dict[str, str] = {}
     for name in names:
         p = root / name
-        out[name] = _sha256_file(p) if p.is_file() else ""
+        out[name] = sha256_file(p) if p.is_file() else ""
     return out
-
-
-def _short_code() -> str:
-    return uuid.uuid4().hex[:8]
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -260,8 +255,8 @@ class InputRegistry:
         rec["label"] = label
         rec["versions"].append({
             "version": new_version,
-            "date":    _now_iso(),
-            "code":    _short_code(),
+            "date":    now_iso(),
+            "code":    short_code(),
             "hashes":  new_hashes,
         })
         self._index[id] = rec
@@ -303,7 +298,7 @@ class InputRegistry:
             linked = False
             if prior_version_dir is not None:
                 prior_file = prior_version_dir / rel
-                if prior_file.is_file() and _sha256_file(prior_file) == _sha256_file(child):
+                if prior_file.is_file() and sha256_file(prior_file) == sha256_file(child):
                     try:
                         os.link(prior_file, target)
                         linked = True
