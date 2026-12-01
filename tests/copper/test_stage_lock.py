@@ -11,6 +11,9 @@ import pytest
 
 from pysuto.registry import LockHeld, lock as lock_mod, stage_lock
 
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from lock_holder import held_by_another_thread  # noqa: E402
+
 
 def _dead_pid() -> int:
     p = subprocess.Popen([sys.executable, "-c", "pass"])
@@ -103,11 +106,20 @@ class TestStageLock:
         assert not (tmp_path / ".stage.lock").exists()
 
     def test_a_second_driver_is_refused_with_the_holders_name_and_pid(self, tmp_path):
-        with stage_lock("constraints", root=str(tmp_path)):
+        with held_by_another_thread(str(tmp_path), "constraints"):
             with pytest.raises(LockHeld, match=rf"constraints.*pid {os.getpid()}"):
                 with stage_lock("run_solver", root=str(tmp_path)):
                     pass
             assert (tmp_path / ".stage.lock").exists()
+
+    def test_the_holding_thread_enters_the_lock_again_and_leaves_it_in_place(
+            self, tmp_path):
+        with stage_lock("constraints", root=str(tmp_path)):
+            with stage_lock("run_solver", root=str(tmp_path)):
+                pass
+            held = json.loads((tmp_path / ".stage.lock").read_text())
+            assert held["driver"] == "constraints"
+        assert not (tmp_path / ".stage.lock").exists()
 
     def test_a_stale_lock_of_a_dead_process_is_taken_over_with_a_warning(self, tmp_path,
                                                                           caplog):
