@@ -43,8 +43,8 @@ import os
 import numpy as np
 import pandas as pd
 
-from pysuto._conditioning import Conditioning
 from pysuto.logging import get_logger
+from pysuto.optrun import OptRun
 from pysuto.period import free_rows
 
 from ._core import constraint_table
@@ -107,12 +107,13 @@ class SolverStatsDiagnostic:
 
     Parameters
     ----------
-    results : dict[timestep -> OptimResult]
-        The (reassembled) per-timestep solver results, as exposed by
-        ``SolverDiag.results``. Each ``OptimResult`` supplies global-length
-        ``F_opt`` and ``c_star`` (and ``residuals``).
-    constraint_run : ConstraintRun
-        Supplies ``G``, ``a0``, ``sigma_a``, ``row_meta`` and ``timestep_data``.
+    run : OptRun
+        The opt run (:func:`pysuto.optrun.load_opt_run`, ``SolverDiag.run``): its
+        assembled solution supplies the global-length ``F``, ``c_star`` and
+        ``residuals``, its periods each ``a_prior``, and its ``const_run`` ``G``,
+        ``a0``, ``sigma_a``, ``row_meta`` and ``timestep_data``; its ``conditioning``
+        is the σ floors the solver used (the opt sidecar's record, or the library
+        defaults).
     acc_struct : optional
         ``AccountingStructure`` — supplies ``edge_meta`` (and, when available,
         ``edge_template_code``). ``None`` disables the edge side: the
@@ -122,22 +123,21 @@ class SolverStatsDiagnostic:
         The years :meth:`write` emits both deliverables for (default: the first
         result year).
         The frames always cover every result year.
-    conditioning : Conditioning, optional
-        The σ floors the solver used (``Solver.conditioning``, or
-        ``Conditioning.from_stage_config`` of the opt sidecar); ``None`` takes the
-        library defaults. ``z`` divides by
-        the conditioned σ_a and (soft rows) σ_c, the σ the QP weighted, so the
-        frames' ``Σz²`` is the QP objective also where a floor binds.
+
+    ``z`` divides by the σ_a and (soft rows) σ_c conditioned with ``run.conditioning``,
+    the σ the QP weighted, so the frames' ``Σz²`` is the QP objective also where a floor
+    binds.
     """
 
-    def __init__(self, results, constraint_run, acc_struct=None, years=None,
-                 conditioning=None) -> None:
+    def __init__(self, run: OptRun, acc_struct=None, years=None) -> None:
+        results = run.solution.periods
         if years is None:
             years = (next(iter(results)),)
+        self._sol = run.solution
         self._res = results
-        self._cr = constraint_run
+        self._cr = run.const_run
         self._acc = acc_struct
-        self._cond = conditioning or Conditioning()
+        self._cond = run.conditioning
         self.years = resolve_years(years, results)
         self._all_years = [str(k) for k in results]
         self._lhs_prior = None            # cached G·a0 (year-independent)
@@ -179,19 +179,16 @@ class SolverStatsDiagnostic:
 
         Warm = ``a_post(t-1)``, cold = ``f_agg(t)``: the year-local
         ``OptimResult.a_prior`` scattered into global edge order over the cold
-        prior; a legacy full-length ``a_prior`` is used as is; runs predating
-        ``a_prior`` fall back to the cold prior.
+        prior; runs predating ``a_prior`` fall back to the cold prior.
         """
         res = self._result_for_year(year)
         cold = self._cold_prior()
         ap = getattr(res, "a_prior", None)
-        if ap is not None and getattr(res, "cols_t", None) is not None:
-            out = cold.copy()
-            out[np.asarray(res.cols_t)] = np.asarray(ap, dtype=float)
-            return out
-        if ap is not None:
-            return np.asarray(ap, dtype=float)
-        return cold
+        if ap is None:
+            return cold
+        out = cold.copy()
+        out[np.asarray(res.cols_t)] = np.asarray(ap, dtype=float)
+        return out
 
     # ------------------------------------------------------------------
     # All-years frames
@@ -215,8 +212,7 @@ class SolverStatsDiagnostic:
             m = time == y
             if not m.any():
                 continue
-            res = self._result_for_year(y)
-            a_post[m]  = np.asarray(res.F_opt, dtype=float)[m]
+            a_post[m]  = np.asarray(self._sol.F, dtype=float)[m]
             a_prior[m] = self._prior_vector(y)[m]
         _, sigma_a = self._cond.prior(self._cold_prior(), self._cr.sigma_a)
         defect = a_post - a_prior
@@ -289,17 +285,14 @@ class SolverStatsDiagnostic:
             if not m.any():
                 continue
             td  = self._timestep_data_for_year(y)
-            res = self._result_for_year(y)
             c_full[m]  = np.asarray(td["c"], dtype=float)[m]
             sc = np.asarray(td["sigma_c"], dtype=float)[m]
             soft = soft_all[m]
             sc[soft] = self._cond.sigma_c(sc[soft])
             sc_full[m] = sc
-            cs_full[m] = np.asarray(res.c_star, dtype=float)[m]
+            cs_full[m] = np.asarray(self._sol.c_star, dtype=float)[m]
             lhs_t[m]   = np.asarray(G.dot(self._prior_vector(y))).ravel()[m]
-            r = getattr(res, "residuals", None)
-            if r is not None:
-                resid[m] = np.asarray(r, dtype=float)[m]
+            resid[m] = np.asarray(self._sol.residuals, dtype=float)[m]
 
         tbl = constraint_table(rm, c_full, sc_full, self._lhs_prior_full(), None,
                                lhs_post=cs_full, extra_cols=_ROW_EXTRA_COLS)
@@ -384,9 +377,10 @@ class SolverStatsDiagnostic:
         cf = self.constraint_frame()
         if cf is None:  # row_meta without time/type: keep the direct path (raises as before)
             td = self._timestep_data_for_year(str(year))
-            res = self._result_for_year(str(year))
+            self._result_for_year(str(year))      # an unknown year raises
             return constraint_table(self._cr.row_meta, td["c"], td["sigma_c"],
-                                    self._lhs_prior_full(), year, lhs_post=res.c_star)
+                                    self._lhs_prior_full(), year,
+                                    lhs_post=self._sol.c_star)
         mask = (cf["year"] == str(year)).to_numpy()
         out = cf.loc[mask, _CONST_CSV_COLS].reset_index(drop=True)
         for col in ("type", "variant", "sense", "valuation"):

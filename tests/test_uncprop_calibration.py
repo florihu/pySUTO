@@ -244,10 +244,11 @@ class TestBirgeRatio:
         from test_uncprop_diag import _block_run, _propagate  # type: ignore
         from pysuto.diag import SolverDiag
         from pysuto.diag.stats import UncPropStatsDiagnostic
+        from pysuto.optrun import OptRun
         results, cr, acc = _block_run(tmp_path, monkeypatch)
         unc = _propagate(results, cr, tmp_path, monkeypatch)
         b = UncPropStatsDiagnostic(unc, results, cr, acc).birge().set_index("year")
-        od = SolverDiag(results, cr, acc=acc)._decomposition().set_index("year")
+        od = SolverDiag(OptRun.from_results(results, cr), acc=acc)._decomposition().set_index("year")
         for y in results:
             assert b.loc[y, "zsq_edges"] == pytest.approx(od.loc[y, "zsq_edges"], rel=1e-10)
             soft = od.loc[y, ["zsq_sum_rows", "zsq_soft_ratios"]].fillna(0.0).sum()

@@ -30,6 +30,8 @@ import pytest
 # Reuse the toy fixture pattern from test_solver.py
 from test_solver import _make_toy_run, make_solver  # type: ignore
 
+from pysuto.optrun import OptRun
+
 N_FIGURES = 12
 STEMS = [
     "sd_r_01_solver_health",
@@ -67,7 +69,7 @@ class TestPlotPortfolio:
     def test_all_pngs_produced(self, toy_results, tmp_path):
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        diag = SolverDiag(results, run, label="toy")
+        diag = SolverDiag(OptRun.from_results(results, run), label="toy")
         paths = diag.plot(odir=str(tmp_path))
         # 12 PNGs + 1 provenance .md; the toy has no acc and no typed row_meta,
         # so no ranking CSVs are written (frames are None).
@@ -80,7 +82,7 @@ class TestPlotPortfolio:
     def test_filenames_carry_plot_id(self, toy_results, tmp_path):
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        SolverDiag(results, run, label="toy").plot(odir=str(tmp_path))
+        SolverDiag(OptRun.from_results(results, run), label="toy").plot(odir=str(tmp_path))
         names = {os.path.basename(p) for p in os.listdir(tmp_path)}
         for stem in STEMS:
             assert f"{stem}.png" in names
@@ -88,7 +90,7 @@ class TestPlotPortfolio:
     def test_toy_frames_are_none_but_portfolio_complete(self, toy_results, tmp_path):
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        diag = SolverDiag(results, run, label="toy")
+        diag = SolverDiag(OptRun.from_results(results, run), label="toy")
         assert diag.acc is None
         assert diag.stats.edge_frame() is None
         assert diag.stats.constraint_frame() is None          # row_meta lacks time/type
@@ -106,7 +108,7 @@ class TestPlotPortfolio:
         results, run = toy_results
         bare = {t: dataclasses.replace(r, iter_history=None, convergence={})
                 for t, r in results.items()}
-        diag = SolverDiag(bare, run, label="toy")
+        diag = SolverDiag(OptRun.from_results(bare, run), label="toy")
         pngs = [p for p in diag.plot(odir=str(tmp_path)) if p.endswith(".png")]
         assert len(pngs) == N_FIGURES
         assert "solved=2, almost=0" in diag.summary()
@@ -114,7 +116,8 @@ class TestPlotPortfolio:
     def test_empty_label_does_not_crash_provenance(self, toy_results, tmp_path):
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        paths = SolverDiag(results, run).plot(odir=str(tmp_path), plot_ids=["SD-R-01"])
+        paths = SolverDiag(OptRun.from_results(results, run)).plot(
+            odir=str(tmp_path), plot_ids=["SD-R-01"])
         assert any(p.endswith("provenance.md") for p in paths)
 
 
@@ -127,7 +130,7 @@ class TestSummary:
     def test_summary_mentions_worst_eps_timestep(self, toy_results, capsys):
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        diag = SolverDiag(results, run, label="toy")
+        diag = SolverDiag(OptRun.from_results(results, run), label="toy")
         text = diag.summary()
         assert "worst ε" in text
         assert any(t in text for t in run.timestep_data.keys())
@@ -260,7 +263,7 @@ class TestBlockRunDiag:
         results, cr, acc = _solve_block_run(tmp_path, monkeypatch)
         assert all(r.cols_t is not None for r in results.values())
 
-        diag = SolverDiag(results, cr, label="block", acc=acc)
+        diag = SolverDiag(OptRun.from_results(results, cr), label="block", acc=acc)
         text = diag.summary()
         m = re.search(r"mass-balance rows:\s*([0-9.eE+-]+)", text)
         assert m, text
@@ -273,7 +276,7 @@ class TestBlockRunDiag:
         per-year edge / constraint table (those are written on demand, #46)."""
         from pysuto.diag import SolverDiag
         results, cr, acc = _solve_block_run(tmp_path, monkeypatch)
-        diag = SolverDiag(results, cr, label="block", acc=acc)
+        diag = SolverDiag(OptRun.from_results(results, cr), label="block", acc=acc)
         paths = diag.plot(odir=str(tmp_path / "diag"))
         assert len(paths) == N_FIGURES + 3 + 1 + 1
         for p in paths:
@@ -289,7 +292,7 @@ class TestBlockRunDiag:
     def test_worst_year_is_argmax_of_zsq_total(self, tmp_path, monkeypatch):
         from pysuto.diag import SolverDiag
         results, cr, acc = _solve_block_run(tmp_path, monkeypatch)
-        diag = SolverDiag(results, cr, label="block", acc=acc)
+        diag = SolverDiag(OptRun.from_results(results, cr), label="block", acc=acc)
         dec = diag._decomposition().set_index("year")
         assert dec["zsq_edges"].notna().all()
         first, worst, last = diag._resolve_timesteps(None)
@@ -300,13 +303,13 @@ class TestBlockRunDiag:
         from matplotlib.text import Annotation
         from pysuto.diag import SolverDiag
         results, cr, acc = _solve_block_run(tmp_path, monkeypatch)
-        fig = SolverDiag(results, cr, label="block", acc=acc)._fig_rocket()
+        fig = SolverDiag(OptRun.from_results(results, cr), label="block", acc=acc)._fig_rocket()
         assert not any(isinstance(t, Annotation) for ax in fig.axes for t in ax.texts)
 
     def test_regions_filter_suffixes_outputs(self, tmp_path, monkeypatch):
         from pysuto.diag import SolverDiag
         results, cr, acc = _solve_block_run(tmp_path, monkeypatch)
-        diag = SolverDiag(results, cr, label="block", acc=acc)
+        diag = SolverDiag(OptRun.from_results(results, cr), label="block", acc=acc)
         paths = diag.plot(odir=str(tmp_path / "diag"), regions=["A"],
                           plot_ids=["SD-R-08", "SD-R-13", "SD-T-07"])
         names = sorted(os.path.basename(p) for p in paths)
@@ -327,8 +330,8 @@ class TestCompare:
     def test_compare_renders_only_hueable_plots(self, toy_results, tmp_path):
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        d1 = SolverDiag(results, run, label="a")
-        d2 = SolverDiag(results, run, label="b")
+        d1 = SolverDiag(OptRun.from_results(results, run), label="a")
+        d2 = SolverDiag(OptRun.from_results(results, run), label="b")
         paths = SolverDiag.compare(
             {"a": d1, "b": d2},
             odir=str(tmp_path),
@@ -341,7 +344,7 @@ class TestCompare:
     def test_compare_rejects_non_hueable_ids(self, toy_results, tmp_path):
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        d1 = SolverDiag(results, run, label="a")
+        d1 = SolverDiag(OptRun.from_results(results, run), label="a")
         with pytest.raises(ValueError, match="non-hueable"):
             SolverDiag.compare(
                 {"a": d1},
@@ -352,8 +355,8 @@ class TestCompare:
     def test_compare_block_runs_with_regions(self, tmp_path, monkeypatch):
         from pysuto.diag import SolverDiag
         results, cr, acc = _solve_block_run(tmp_path, monkeypatch)
-        d1 = SolverDiag(results, cr, label="a", acc=acc)
-        d2 = SolverDiag(results, cr, label="b", acc=acc)
+        d1 = SolverDiag(OptRun.from_results(results, cr), label="a", acc=acc)
+        d2 = SolverDiag(OptRun.from_results(results, cr), label="b", acc=acc)
         paths = SolverDiag.compare({"a": d1, "b": d2}, odir=str(tmp_path / "cmp"), regions=["A"])
         assert len(paths) == len(HUEABLE)
         assert all(os.path.basename(p).endswith("__a.png") for p in paths)
@@ -368,7 +371,7 @@ class TestPlotSelection:
     def test_subset_renders_only_selected(self, toy_results, tmp_path):
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        diag = SolverDiag(results, run, label="toy")
+        diag = SolverDiag(OptRun.from_results(results, run), label="toy")
         paths = diag.plot(odir=str(tmp_path),
                           plot_ids=["SD-R-01", "SD-R-12", "SD-T-07"])
         pngs = sorted(os.path.basename(p) for p in paths if p.endswith(".png"))
@@ -383,7 +386,7 @@ class TestPlotSelection:
     def test_render_order_is_registry_order(self, toy_results, tmp_path):
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        diag = SolverDiag(results, run, label="toy")
+        diag = SolverDiag(OptRun.from_results(results, run), label="toy")
         paths = diag.plot(odir=str(tmp_path),
                           plot_ids=["SD-T-07", "SD-R-12", "SD-R-01"])
         pngs = [os.path.basename(p) for p in paths if p.endswith(".png")]
@@ -396,7 +399,7 @@ class TestPlotSelection:
     def test_unknown_id_raises(self, toy_results, tmp_path):
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        diag = SolverDiag(results, run, label="toy")
+        diag = SolverDiag(OptRun.from_results(results, run), label="toy")
         with pytest.raises(ValueError, match="Unknown plot_ids"):
             diag.plot(odir=str(tmp_path), plot_ids=["SD-R-01", "SD-X-99"])
 
@@ -465,7 +468,7 @@ class TestBoundaryPalette:
         import matplotlib.pyplot as plt
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        diag = SolverDiag(results, run, label="toy")
+        diag = SolverDiag(OptRun.from_results(results, run), label="toy")
         monkeypatch.setattr(diag, "_edge_frame", lambda: self._frame(diag._years))
         fig = diag._fig_boundary_flows()
         try:
@@ -481,7 +484,7 @@ class TestBoundaryPalette:
     def test_totals_data_honours_a_given_palette(self, toy_results, monkeypatch):
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        diag = SolverDiag(results, run, label="toy")
+        diag = SolverDiag(OptRun.from_results(results, run), label="toy")
         frame = self._frame(diag._years)
         given = {"Scrap": "#000000", "CO": "#111111", "other": "#222222"}
         sub = frame[frame["from_entity"] == "SB"]
@@ -504,7 +507,7 @@ class TestBoundaryPalette:
         import pandas as pd
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        diag = SolverDiag(results, run, label="toy")
+        diag = SolverDiag(OptRun.from_results(results, run), label="toy")
         frame = self._frame(diag._years)
         sb_in = frame["from_entity"] == "SB"
         frame.loc[sb_in, "valuation"] = "Mass"
@@ -568,8 +571,8 @@ class TestObjectiveAgreesWithTheSolver:
         monkeypatch.setattr(s, "load_run", lambda _rid: run)
         results = s.solve_all(run.run_id)
 
-        st = SolverDiag(results, run, acc=self._acc_over(run),
-                        conditioning=s.conditioning).stats
+        st = SolverDiag(OptRun.from_results(results, run, s.conditioning),
+                        acc=self._acc_over(run)).stats
         dec = objective_decomposition(st.edge_frame(), st.constraint_frame())
         for t, r in results.items():
             want = s.objective_at(run, t, r.F_opt, a_prior=r.a_prior)["total"]
@@ -665,7 +668,8 @@ class TestDiagSurface:
         """CLAUDE.md: ``print`` only in ``.summary()``; ``plot`` logs its paths."""
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        SolverDiag(results, run).plot(odir=str(tmp_path), plot_ids=["SD-R-01"])
+        SolverDiag(OptRun.from_results(results, run)).plot(
+            odir=str(tmp_path), plot_ids=["SD-R-01"])
         assert capsys.readouterr().out == ""
 
     def test_the_slack_norm_is_standardised_by_sigma_c(self, toy_results):
@@ -673,7 +677,7 @@ class TestDiagSurface:
         import numpy as np
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        diag = SolverDiag(results, run)
+        diag = SolverDiag(OptRun.from_results(results, run))
         for t, r in results.items():
             sc = run.timestep_data[t]["sigma_c"][np.asarray(r.rows_t)]
             soft = ~run.row_meta.iloc[r.rows_t]["is_hard"].to_numpy().astype(bool)
@@ -686,8 +690,8 @@ class TestDiagSurface:
         from pysuto.diag import SolverDiag
         results, run = toy_results
         acc = SimpleNamespace(valuation_roles=SimpleNamespace(gross="Mass", content="CC"))
-        assert SolverDiag(results, run, acc=acc)._unit(val) == unit
-        assert SolverDiag(results, run, acc=acc)._unit(None) == "kt"
+        assert SolverDiag(OptRun.from_results(results, run), acc=acc)._unit(val) == unit
+        assert SolverDiag(OptRun.from_results(results, run), acc=acc)._unit(None) == "kt"
 
     def test_fold_groups_sums_the_tail_into_other(self):
         import pandas as pd
