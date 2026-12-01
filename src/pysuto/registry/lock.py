@@ -20,7 +20,7 @@ import json
 import os
 from typing import Iterator
 
-from ._sidecar import _now_iso
+from pysuto._provenance import now_iso
 from pysuto.logging import get_logger
 
 _log = get_logger("pysuto.registry.lock")
@@ -104,7 +104,7 @@ def _create(path: str, driver: str) -> bool:
     if fd is None:
         return False
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"pid": os.getpid(), "driver": driver, "started_at": _now_iso()}, f)
+        json.dump({"pid": os.getpid(), "driver": driver, "started_at": now_iso()}, f)
     return True
 
 

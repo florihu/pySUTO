@@ -61,9 +61,9 @@ class TestDriverKnobs:
     def test_every_knob_value_can_be_recorded_in_the_sidecar(self, stage):
         """stage_config["overrides"] goes through the registries' JSON encoder."""
         import json
-        from pysuto.registry import _NpEncoder
+        from pysuto.registry import NpEncoder
         knobs, ns = _surface(stage)
-        back = json.loads(json.dumps({k: ns[k] for k in knobs}, cls=_NpEncoder))
+        back = json.loads(json.dumps({k: ns[k] for k in knobs}, cls=NpEncoder))
         assert set(back) == set(knobs)
 
     def test_an_unknown_knob_fails_before_anything_is_loaded(self, stage):

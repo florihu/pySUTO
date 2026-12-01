@@ -198,14 +198,10 @@ def test_stage_2_refuses_an_acc_built_from_an_older_input_version(case, run,
 def _register_imp_ref(case) -> str:
     """An imp run of the case built on toy v2 (its acc entry), recording no params."""
     from pysuto.registry import ImputationRunRegistry
-    from pysuto.registry._sidecar import build_sidecar
     reg = ImputationRunRegistry(storage_dir=str(case["data"] / "proc" / "imp"))
-    reg._write_sidecar(reg._make_run_dir("imp_ref"), build_sidecar(
-        run_id="imp_ref", stage="imp", label="", created_at="2026-11-11T00:00:00Z",
-        parents={"inputs": {"acc": case["entry"], "params": []}, "upstream": {}}))
-    reg._add_entry(run_id="imp_ref", label="", created_at="2026-11-11T00:00:00Z")
-    reg.save()
-    return "imp_ref"
+    return reg.adopt(
+        run_id="imp_ref", created_at="2026-11-11T00:00:00Z",
+        parents={"inputs": {"acc": case["entry"], "params": []}, "upstream": {}})
 
 
 def test_stage_2_pins_the_acc_version_an_earlier_imp_run_recorded(case, run):
@@ -303,28 +299,24 @@ def _qualname(fn) -> str:
 
 def _as_json(obj):
     import json
-    from pysuto.registry import _NpEncoder
-    return json.loads(json.dumps(obj, cls=_NpEncoder))
+    from pysuto.registry import NpEncoder
+    return json.loads(json.dumps(obj, cls=NpEncoder))
 
 
 def _register_feed_run(case) -> str:
     """A feed run of the case built on toy v2, covering its first two edges."""
     from pysuto import acc_store
     from pysuto.registry import DataFeedRegistry
-    from pysuto.registry._sidecar import build_sidecar
     n = acc_store.load("toy", storage_dir=case["acc_dir"]).n_edges
     f, sigma = np.zeros(n), np.zeros(n)
     f[:2], sigma[:2] = (5.0, 3.0), (0.5, 0.3)
     reg = DataFeedRegistry(odir=str(case["data"] / "proc" / "feed" / "registry"))
-    run_dir = reg._make_run_dir("feed_toy_ref")
-    np.savez(os.path.join(run_dir, "result.npz"), F_root=f, sigma_root=sigma)
-    reg._write_sidecar(run_dir, build_sidecar(
-        run_id="feed_toy_ref", stage="feed", label="", created_at="2026-11-11T00:00:00Z",
+    run_id = reg.adopt(
+        run_id="feed_toy_ref", created_at="2026-11-11T00:00:00Z",
         parents={"inputs": {"acc": case["entry"], "feed": {"id": "toy", "version": 1}},
-                 "upstream": {}}))
-    reg._add_entry(run_id="feed_toy_ref", label="", created_at="2026-11-11T00:00:00Z")
-    reg.save()
-    return "feed_toy_ref"
+                 "upstream": {}})
+    np.savez(os.path.join(reg[run_id].run_dir, "result.npz"), F_root=f, sigma_root=sigma)
+    return run_id
 
 
 def _register_imp_run(case) -> str:

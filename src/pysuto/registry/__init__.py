@@ -12,7 +12,7 @@ Public surface (re-exported here so call sites can keep using
 * :class:`UncPropRunRegistry`     — Stage 5
 * :class:`PsutRunRegistry`        — Stage 6
 * :class:`SweepRunRegistry`       — sweeps of chains
-* :class:`_RegistryEntry`         — trimmed index row
+* :class:`RegistryEntry`          — trimmed index row
 * :func:`make_run_id`             — ``{stage}_{ts}_{code}`` minter
 * :func:`build_sidecar`           — per-run ``metadata.json`` payload builder
 * :func:`stage_timer`             — marks a stage's start for the sidecar's wall time
@@ -29,10 +29,10 @@ defined in :class:`BaseOutputRegistry`:
 
 from pysuto.meta   import DataFeedMetadata
 from ._sidecar     import (
-    _NpEncoder,
-    _RegistryEntry,
-    _json_dump,
-    _json_load,
+    NpEncoder,
+    RegistryEntry,
+    json_dump,
+    json_load,
     build_sidecar,
     make_run_id,
     stage_timer,
@@ -57,10 +57,10 @@ __all__ = [
     "PsutRunRegistry",
     "SweepRunRegistry",
     "DataFeedMetadata",
-    "_RegistryEntry",
-    "_NpEncoder",
-    "_json_dump",
-    "_json_load",
+    "RegistryEntry",
+    "NpEncoder",
+    "json_dump",
+    "json_load",
     "make_run_id",
     "build_sidecar",
     "stage_timer",

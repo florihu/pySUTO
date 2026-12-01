@@ -1,12 +1,12 @@
 """
 _sidecar.py
 ===========
-Shared private helpers behind the output registries:
+The public helpers behind the output registries:
 
-* JSON IO (numpy-aware encoder, dump/load).
-* Wall-clock helpers (UTC ISO timestamp, compact stamp, short code).
+* JSON IO (the numpy-aware :class:`NpEncoder`, :func:`json_dump`, :func:`json_load`).
+* The compact run-id stamp; the timestamp and the short code live in ``_provenance``.
 * Run-id minting (``make_run_id``).
-* The trimmed top-level index row (:class:`_RegistryEntry`).
+* The trimmed top-level index row (:class:`RegistryEntry`).
 * The per-run sidecar payload builder (:func:`build_sidecar`), with the
   ``environment`` and ``footprint`` blocks every sidecar carries (#210) and the
   :func:`stage_timer` that measures a stage's wall time.
@@ -25,7 +25,6 @@ import subprocess
 import sys
 import threading
 import time
-import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -35,7 +34,7 @@ from typing import Any, Iterator, Optional
 
 import numpy as np
 
-from pysuto._provenance import now_iso
+from pysuto._provenance import short_code
 
 try:
     import resource
@@ -47,7 +46,7 @@ except ImportError:                      # Windows
 # JSON helpers
 # =============================================================================
 
-class _NpEncoder(json.JSONEncoder):
+class NpEncoder(json.JSONEncoder):
     """JSON encoder that handles numpy scalars, arrays, and date objects."""
 
     def default(self, obj: Any) -> Any:
@@ -62,39 +61,32 @@ class _NpEncoder(json.JSONEncoder):
         return super().default(obj)
 
 
-def _json_dump(obj: Any, path: str) -> None:
+def json_dump(obj: Any, path: str) -> None:
     """Write *obj* as JSON through a temp file and ``os.replace``, so a crash mid-write
     leaves the previous file whole (#279)."""
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     tmp = f"{path}.tmp-{os.getpid()}-{threading.get_ident()}"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(obj, f, indent=2, cls=_NpEncoder)
+            json.dump(obj, f, indent=2, cls=NpEncoder)
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
 
 
-def _json_load(path: str) -> Any:
+def json_load(path: str) -> Any:
     with open(path, encoding="utf-8") as f:
         return json.load(f)
-
-
-_now_iso = now_iso          # the name the registries import
 
 
 def _ts_compact() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
 
 
-def _short_code() -> str:
-    return uuid.uuid4().hex[:8]
-
-
 def make_run_id(stage: str) -> str:
     """Mint a harmonized run-id ``{stage}_{ts}_{code}``."""
-    return f"{stage}_{_ts_compact()}_{_short_code()}"
+    return f"{stage}_{_ts_compact()}_{short_code()}"
 
 
 # =============================================================================
@@ -102,7 +94,7 @@ def make_run_id(stage: str) -> str:
 # =============================================================================
 
 @dataclass
-class _RegistryEntry:
+class RegistryEntry:
     """One row in the top-level ``registry.json`` (4 fields on disk).
 
     On load, :attr:`run_dir` is filled in from ``{storage_dir}/{run_id}``
@@ -121,7 +113,7 @@ class _RegistryEntry:
         return {k: getattr(self, k) for k in self.INDEX_FIELDS}
 
     @classmethod
-    def from_index_dict(cls, d: dict, *, storage_dir: str = "") -> "_RegistryEntry":
+    def from_index_dict(cls, d: dict, *, storage_dir: str = "") -> "RegistryEntry":
         return cls(
             run_id     = d["run_id"],
             stage      = d["stage"],
