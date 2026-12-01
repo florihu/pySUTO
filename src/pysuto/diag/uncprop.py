@@ -51,6 +51,7 @@ from pysuto.logging import get_logger
 from pysuto.registry import (
     ConstraintRunRegistry, ImputationRunRegistry, OptimRunRegistry, UncPropRunRegistry,
 )
+from pysuto.uncprop import UncPropConfig, require_active_set
 
 from ._plot import _CAT8, _INK, _savefig, _seq_cmap
 from .solver import PlotSpec, _apply_modern_style, _short, _slug
@@ -133,8 +134,8 @@ class UncPropDiag:
         The imputation run behind the const run (``coverage`` +
         ``imputation_log``) — the source of the prior class. ``None`` → one
         class ``"all"``.
-    conditioning : dict | None
-        Stage 5's σ_a conditioning (its sidecar ``stage_config``).
+    config : UncPropConfig | None
+        What Stage 5 applied (its sidecar ``stage_config`` as a record).
     """
 
     # ---- Plot registry — single source of truth (insertion order = render order) ----
@@ -145,7 +146,7 @@ class UncPropDiag:
     }
 
     def __init__(self, uncprop_result, opt_results, constraint_run, label: str = "",
-                 acc=None, imp_result=None, conditioning: Optional[dict] = None,
+                 acc=None, imp_result=None, config: Optional[UncPropConfig] = None,
                  acc_dir: str = "data/proc/acc") -> None:
         self.label          = label
         self._unc           = uncprop_result
@@ -155,7 +156,7 @@ class UncPropDiag:
         self._acc_dir       = acc_dir
         self._acc_resolved  = acc is not None
         self._imp           = imp_result
-        self._conditioning  = conditioning
+        self._config        = config
         self._stats_obj: Optional[UncPropStatsDiagnostic] = None
         self._default_odir: Optional[str] = None
         self._cal_cache: dict = {}
@@ -192,7 +193,7 @@ class UncPropDiag:
         if self._stats_obj is None:
             self._stats_obj = UncPropStatsDiagnostic(
                 self._unc, self._opt, self._cr, self.acc,
-                imp_result=self._imp, conditioning=self._conditioning,
+                imp_result=self._imp, config=self._config,
             )
         return self._stats_obj
 
@@ -232,6 +233,8 @@ class UncPropDiag:
             )
 
         result      = unc_reg.load(uncprop_run_id)
+        require_active_set(result, uncprop_run_id)
+        config      = UncPropConfig.from_stage_config(sidecar.get("stage_config", {}))
         opt_results = OptimRunRegistry(opt_dir).load(opt_run_id)
         const_run   = ConstraintRunRegistry(const_dir).load(const_run_id)
 
@@ -248,7 +251,7 @@ class UncPropDiag:
 
         instance = cls(
             result, opt_results, const_run, label=label or uncprop_run_id, acc=acc,
-            imp_result=imp_result, conditioning=sidecar.get("stage_config", {}),
+            imp_result=imp_result, config=config,
             acc_dir=acc_dir,
         )
         instance._default_odir = os.path.join(uncprop_dir, uncprop_run_id, "diag")

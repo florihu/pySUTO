@@ -26,6 +26,8 @@ import scipy.sparse as sp
 from scipy.stats import norm
 from test_uncprop import _stub_runs  # type: ignore
 
+from pysuto.uncprop import UncPropConfig
+
 SCALE_TOTALS = ("supplytotout", "usetotout", "smelterscrap", "directrefscrap")
 
 # One node: edges e0, e1, e2; (coefficients, type, variant, is_hard, cone).
@@ -166,7 +168,17 @@ class TestDrawnFromTheModel:
 # 2. Σz² and dof — the QP objective at a* and the active-set constraint count
 # ---------------------------------------------------------------------------
 
-def _birge_stub(diagnostics):
+def _period_diagnostics(**counts):
+    """A year's :class:`PeriodDiagnostics`: the given counts, every other field 0."""
+    from pysuto.uncprop import PeriodDiagnostics
+    return PeriodDiagnostics(**{
+        "trace_prior": 0.0, "trace_post": 0.0, "max_resid_hard": 0.0, "psd_min_diag": 0.0,
+        "kappa_max": 0.0, "n_bound_active": 0, "n_bands_binding": 0, "n_hard_dependent": 0,
+        "n_rows_kept": 0, "n_scale_totals_left_out": 0, "n_forced_pinned": 0,
+        "n_forced_free": 0, **counts})
+
+
+def _birge_stub(**counts):
     """One year, edges e0–e2, rows: hard balance, two soft rows, one hard band.
 
     z_edges = (a* − a_prior)/σ_a = [2, −1, 0.5]          → Σ 5.25
@@ -188,7 +200,8 @@ def _birge_stub(diagnostics):
     unc = SimpleNamespace(alpha=0.05, per_timestep={"2020": SimpleNamespace(
         sigma_a_star=np.ones(3), lower=np.zeros(3), upper=np.ones(3),
         cols_t=np.arange(3), bound_active=np.zeros(3, dtype=bool),
-        diagnostics=diagnostics)})
+        lower_bound=np.full(3, np.nan), keep=np.ones(4, dtype=bool),
+        diagnostics=_period_diagnostics(**counts))})
     opt = {"2020": SimpleNamespace(F_opt=np.array([14.0, 4.0, 4.0]),
                                    a_prior=np.array([10.0, 5.0, 2.0]),
                                    residuals=np.array([1e-9, 3.0, -1.0, -7.0]),
@@ -199,8 +212,7 @@ def _birge_stub(diagnostics):
 class TestBirgeRatio:
 
     def test_zsq_is_edge_defects_plus_soft_residuals_over_dof(self):
-        st = _birge_stub({"n_rows_kept": 3, "n_bound_active": 2,
-                          "n_scale_totals_left_out": 0})
+        st = _birge_stub(n_rows_kept=3, n_bound_active=2, n_scale_totals_left_out=0)
         b = st.birge().set_index("year")
         y = b.loc["2020"]
         assert y["zsq_edges"] == pytest.approx(5.25, rel=1e-12)
@@ -215,14 +227,8 @@ class TestBirgeRatio:
 
     def test_dof_counts_the_scale_totals_an_ablation_left_out(self):
         """a* was fitted with them: the ablation must not change R."""
-        st = _birge_stub({"n_rows_kept": 2, "n_bound_active": 2,
-                          "n_scale_totals_left_out": 1})
+        st = _birge_stub(n_rows_kept=2, n_bound_active=2, n_scale_totals_left_out=1)
         assert st.birge().set_index("year").loc["2020", "dof"] == 5
-
-    def test_without_active_set_counts_the_ratio_is_undefined(self):
-        st = _birge_stub({})
-        b = st.birge().set_index("year")
-        assert np.isnan(b.loc["2020", "dof"]) and np.isnan(b.loc["all", "birge_ratio"])
 
     def test_zsq_is_the_clarabel_objective_at_a_star(self, tmp_path, monkeypatch):
         """Clarabel's objective ½xᵀPx + qᵀx omits Σ a_prior²/σ_a²; added back it
@@ -304,21 +310,21 @@ class TestDegeneratePins:
         np.testing.assert_array_equal(ts.bound_active, [False, True, False, False, True])
         y = st.birge().set_index("year").loc["2020"]
         assert (y["n_bound_active"], y["n_bound_active_at_prior"]) == (2, 1)
-        assert y["dof"] == ts.diagnostics["n_rows_kept"] + 1           # e4 only
+        assert y["dof"] == ts.diagnostics.n_rows_kept + 1           # e4 only
         assert y["zsq_edges"] == pytest.approx(4.0, rel=1e-12)        # e4: (0 − 2)/1
 
     def test_an_edge_pulled_onto_its_bound_adds_one_dof(self, tmp_path, monkeypatch):
         st, ts = _pin_stats([3.0, 1.0, 2.0, 4.0, 2.0], tmp_path, monkeypatch)
         y = st.birge().set_index("year").loc["2020"]
         assert (y["n_bound_active"], y["n_bound_active_at_prior"]) == (2, 0)
-        assert y["dof"] == ts.diagnostics["n_rows_kept"] + 2
+        assert y["dof"] == ts.diagnostics.n_rows_kept + 2
 
 
 # ---------------------------------------------------------------------------
 # 3. The Birge-scaled interval sits beside the stored one
 # ---------------------------------------------------------------------------
 
-def _interval_stub(conditioning=None):
+def _interval_stub(config=None):
     """One year, three edges; e1 and e2 have lower-bound rows (−a ≤ −l) with
     l = 2 and l = 0; e0 has none. a* = [5, 3, 3], σ* = [1, 1, 1]."""
     from pysuto.diag.stats import UncPropStatsDiagnostic
@@ -335,10 +341,11 @@ def _interval_stub(conditioning=None):
     )
     unc = SimpleNamespace(alpha=0.05, per_timestep={"2020": SimpleNamespace(
         sigma_a_star=np.ones(3), lower=lower, upper=a + z, cols_t=np.arange(3),
-        bound_active=np.zeros(3, dtype=bool), diagnostics={})})
+        bound_active=np.zeros(3, dtype=bool), lower_bound=np.array([np.nan, 2.0, 0.0]),
+        keep=np.ones(2, dtype=bool), diagnostics=_period_diagnostics())})
     opt = {"2020": SimpleNamespace(F_opt=a, a_prior=a.copy(), residuals=np.array([-1.0, -3.0]),
                                    cols_t=np.arange(3), rows_t=np.arange(2))}
-    return UncPropStatsDiagnostic(unc, opt, cr, conditioning=conditioning), lower, a + z
+    return UncPropStatsDiagnostic(unc, opt, cr, config=config), lower, a + z
 
 
 class TestBirgeInterval:
@@ -367,7 +374,7 @@ class TestBirgeInterval:
 
     def test_an_ablation_run_has_no_birge_interval(self):
         """Its σ_a* comes from the reduced S(t), its a* from the full fit."""
-        st, _, _ = _interval_stub(conditioning={"exclude_scale_totals": True})
+        st, _, _ = _interval_stub(config=UncPropConfig(exclude_scale_totals=True))
         with pytest.raises(ValueError, match="ablation"):
             st.birge_interval(st.edge_frame(), birge_ratio=4.0)
 
@@ -458,9 +465,9 @@ class TestScaleTotalAblation:
         np.testing.assert_allclose(base.sigma_a_star ** 2,
                                    _dense_sigma2(range(len(_ABL_ROWS))),
                                    rtol=1e-10, atol=1e-12)
-        assert abl.diagnostics["n_scale_totals_left_out"] == 4
-        assert base.diagnostics["n_scale_totals_left_out"] == 0
-        assert base.diagnostics["n_rows_kept"] - abl.diagnostics["n_rows_kept"] == 4
+        assert abl.diagnostics.n_scale_totals_left_out == 4
+        assert base.diagnostics.n_scale_totals_left_out == 0
+        assert base.diagnostics.n_rows_kept - abl.diagnostics.n_rows_kept == 4
 
     def test_default_keeps_the_scale_totals(self, tmp_path, monkeypatch):
         import inspect

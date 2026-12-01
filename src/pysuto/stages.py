@@ -480,13 +480,13 @@ def run_uncprop(case: CaseSpec, opt_run_id: str, label: str = "",
                                  overrides=dict(overrides or {}))
 
     contractions = [
-        1.0 - ts.diagnostics["trace_post"] / ts.diagnostics["trace_prior"]
+        1.0 - ts.diagnostics.trace_post / ts.diagnostics.trace_prior
         for ts in result.per_timestep.values()
-        if ts.diagnostics["trace_prior"] > 0.0
+        if ts.diagnostics.trace_prior > 0.0
     ]
     mean_contraction = sum(contractions) / len(contractions) if contractions else 0.0
     max_resid_hard = max(
-        ts.diagnostics["max_resid_hard"] for ts in result.per_timestep.values()
+        ts.diagnostics.max_resid_hard for ts in result.per_timestep.values()
     )
 
     _log.info(

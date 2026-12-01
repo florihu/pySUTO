@@ -126,7 +126,7 @@ class TestLivePortfolio:
 
     def test_redundant_balance_is_dropped_not_fatal(self, chain):
         unc = chain[0]
-        assert all(ts.diagnostics["n_hard_dependent"] == 1
+        assert all(ts.diagnostics.n_hard_dependent == 1
                    for ts in unc.per_timestep.values())
 
     def test_frame_bound_active_is_stage5s_pinned_set(self, diag, chain):
@@ -185,7 +185,7 @@ class TestCalibrationOutputs:
         diag.plot(odir=str(tmp_path / "d"), plot_ids=[])
         b = pd.read_csv(tmp_path / "d" / "birge.csv", dtype={"year": str}).set_index("year")
         assert list(b.index) == list(unc.per_timestep) + ["all"]
-        dof = sum(ts.diagnostics["n_rows_kept"] + ts.diagnostics["n_bound_active"]
+        dof = sum(ts.diagnostics.n_rows_kept + ts.diagnostics.n_bound_active
                   for ts in unc.per_timestep.values())
         assert b.loc["all", "dof"] == dof
         assert b.loc["all", "birge_ratio"] == pytest.approx(
@@ -195,9 +195,10 @@ class TestCalibrationOutputs:
             self, chain, diag, tmp_path):
         """z comes from the full fit, κ from the reduced S(t): z/√κ is not N(0, 1)."""
         from pysuto.diag import UncPropDiag
+        from pysuto.uncprop import UncPropConfig
         unc, results, cr, acc = chain
         abl = UncPropDiag(unc, results, cr, label="toy", acc=acc,
-                          conditioning={"exclude_scale_totals": True})
+                          config=UncPropConfig(exclude_scale_totals=True))
         names = [os.path.basename(p) for p in abl.plot(odir=str(tmp_path / "a"))]
         assert names == [f"{s}.png" for s in STEMS[:2]] + ["contraction_summary.csv",
                                                             "birge.csv"]
@@ -235,11 +236,37 @@ class TestFromUncpropId:
             const_dir=dirs["const"], imp_dir=dirs["imp"], acc=acc,
         )
         assert diag.label == unc_id
-        assert diag.stats._cond["sigma_a_floor_abs"] == pytest.approx(1e-6)
+        assert diag.stats._cfg.conditioning.sigma_a_floor_abs == pytest.approx(1e-6)
         paths = diag.plot()
         expected = os.path.join(dirs["uncprop"], unc_id, "diag")
         assert len(paths) == len(STEMS) + len(CSVS)
         assert all(p.startswith(expected) and os.path.exists(p) for p in paths)
+
+    def test_a_run_stored_without_its_active_set_is_refused(self, tmp_path, monkeypatch):
+        """A run written before Stage 5 persisted ``lower_bound`` / ``keep`` is re-run,
+        not recomputed from the const run."""
+        from pysuto.diag import UncPropDiag
+        from pysuto.registry import ConstraintRunRegistry
+        from pysuto.uncprop import KalmanUncProp
+
+        results, cr, acc = _block_run(tmp_path, monkeypatch)
+        dirs = {k: str(tmp_path / k) for k in ("const", "opt", "uncprop", "imp")}
+        ConstraintRunRegistry(dirs["const"]).register(cr)
+        s = make_solver(const_dir=dirs["const"], verbose_first_solve=False)
+        opt_run_id = s.persist(run_id=cr.run_id, results=results,
+                               output_dir=dirs["opt"], const_run_id=cr.run_id)
+        prop = KalmanUncProp(opt_dir=dirs["opt"], const_dir=dirs["const"],
+                             uncprop_dir=dirs["uncprop"])
+        unc_id = prop.persist(prop.compute(opt_run_id), opt_run_id)
+        for t in ("2020", "2021"):
+            path = os.path.join(dirs["uncprop"], unc_id, "timesteps", f"t_{t}.npz")
+            with np.load(path) as z:
+                kept = {k: z[k] for k in z.files if k != "lower_bound"}
+            np.savez(path, **kept)
+        with pytest.raises(ValueError, match="re-run Stage 5"):
+            UncPropDiag.from_uncprop_id(unc_id, uncprop_dir=dirs["uncprop"],
+                                        opt_dir=dirs["opt"], const_dir=dirs["const"],
+                                        imp_dir=dirs["imp"], acc=acc)
 
     def test_roundtrip_reads_prior_classes_from_the_imp_run(self, tmp_path, monkeypatch):
         """With the const run's agg_id registered, prior classes come from the

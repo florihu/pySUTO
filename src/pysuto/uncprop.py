@@ -72,7 +72,11 @@ Public API
 - :class:`KalmanUncProp` — closed-form GLS concrete subclass
 - :mod:`pysuto.posterior` — one year at the active set (``PosteriorSystem``):
   reduction, QR, κ, aggregates and draws
-- :class:`UncPropResult` / :class:`UncPropTimestep` — return dataclasses
+- :class:`UncPropResult` / :class:`UncPropTimestep` — return dataclasses; a year
+  carries its active set (``bound_active``, ``lower_bound``, ``keep``)
+- :func:`require_active_set` — refuses a run that stores no active set
+- :class:`PeriodDiagnostics` / :class:`UncPropConfig` — the records of a year's
+  diagnostics and of what Stage 5 applied (the sidecar's keys, once)
 - :class:`AggregateSpec` / :class:`AggregateMoments` — K linear totals of the
   edges and their posterior covariance (#81)
 - :func:`z_alpha` — the interval half-width factor, shared with
@@ -82,16 +86,14 @@ from __future__ import annotations
 
 import time
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Mapping, Optional
 
 import numpy as np
 import scipy.sparse as sp
 from scipy.stats import norm
 
-from ._conditioning import (
-    DEFAULT_CONDITIONING, condition_prior, condition_sigma_c, recorded_conditioning,
-)
+from ._conditioning import Conditioning
 from .constraints.naming import SENSE_EQ
 from .logging import get_logger
 from .posterior import PeriodRows, PosteriorSystem, lower_bound_mask
@@ -132,19 +134,100 @@ def z_alpha(alpha: float) -> float:
 # Return dataclasses
 # =============================================================================
 
+@dataclass(frozen=True)
+class PeriodDiagnostics:
+    """One year's diagnostics, the one definition of their keys: the sidecar's
+    ``stage_summary.per_timestep`` stores :meth:`as_dict`, and the stats diag reads the
+    fields. The first five are scalars of the year's posterior, the rest the active-set
+    counts of :class:`pysuto.posterior.PosteriorSystem`."""
+    trace_prior:             float
+    trace_post:              float
+    max_resid_hard:          float
+    psd_min_diag:            float      # min σ_a*, not a PSD check
+    kappa_max:               float
+    n_bound_active:          int
+    n_bands_binding:         int
+    n_hard_dependent:        int
+    n_rows_kept:             int
+    n_scale_totals_left_out: int
+    n_forced_pinned:         int
+    n_forced_free:           int
+
+    def as_dict(self) -> dict:
+        """The fields as the sidecar stores them."""
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: Mapping) -> "PeriodDiagnostics":
+        """The record of a sidecar's per-year entry; a missing or an unknown key raises
+        ``ValueError``."""
+        names = [f.name for f in fields(cls)]
+        if set(d) != set(names):
+            raise ValueError(
+                f"per-year diagnostics lack {sorted(set(names) - set(d))} and carry "
+                f"unknown {sorted(set(d) - set(names))}: the run was written before "
+                f"Stage 5 recorded its {len(names)} per-year diagnostics; re-run Stage 5 "
+                "on its opt run (the arrays stay readable with np.load)")
+        return cls(**{k: d[k] for k in names})
+
+
+@dataclass(frozen=True)
+class UncPropConfig:
+    """What Stage 5 applied, as its sidecar's ``stage_config`` records it: the σ
+    :class:`Conditioning` of the opt run, the active-set tolerances, the scale-total
+    ablation and the opt run's ``prior_mode``. The one place where the keys and their
+    defaults meet; the stats diag reads the record, never a dict."""
+    conditioning:         Conditioning = field(default_factory=Conditioning)
+    bind_tol:             float = DEFAULT_BIND_TOL
+    rank_tol:             float = DEFAULT_RANK_TOL
+    exclude_scale_totals: bool  = DEFAULT_EXCLUDE_SCALE_TOTALS
+    prior_mode:           Optional[str] = None
+
+    def as_stage_config(self) -> dict:
+        """The flat ``stage_config`` entries, the floors first."""
+        return {**self.conditioning.as_stage_config(),
+                "bind_tol":             self.bind_tol,
+                "rank_tol":             self.rank_tol,
+                "exclude_scale_totals": self.exclude_scale_totals,
+                "prior_mode":           self.prior_mode}
+
+    @classmethod
+    def from_stage_config(cls, stage_config: Mapping) -> "UncPropConfig":
+        """The record of an uncprop sidecar's ``stage_config``; a missing key raises
+        ``ValueError`` (a run from before the record lacks some)."""
+        floors = Conditioning().as_stage_config()
+        names  = [*floors, "bind_tol", "rank_tol", "exclude_scale_totals", "prior_mode"]
+        missing = [k for k in names if k not in stage_config]
+        if missing:
+            raise ValueError(f"the uncprop stage_config lacks {missing}: the run was "
+                             "written before Stage 5 recorded them; re-run Stage 5 "
+                             "on its opt run")
+        return cls(
+            conditioning         = Conditioning(
+                **{k: float(stage_config[k]) for k in floors}),
+            bind_tol             = float(stage_config["bind_tol"]),
+            rank_tol             = float(stage_config["rank_tol"]),
+            exclude_scale_totals = bool(stage_config["exclude_scale_totals"]),
+            prior_mode           = stage_config["prior_mode"],
+        )
+
+
 @dataclass
 class UncPropTimestep:
     """Per-timestep posterior summary.
 
     Year-local: sigma_a_star/lower/upper are the cols_t slice and ``cols_t``
-    carries the global edge index."""
+    carries the global edge index. ``bound_active``, ``lower_bound`` and ``keep``
+    are the year's active set at ``a*``, persisted so a reader never recomputes it."""
     timestep:     str
     sigma_a_star: np.ndarray            # posterior std (cols_t,)
     lower:        np.ndarray            # a* − z·σ, clipped at the bound's l
     upper:        np.ndarray            # a* + z·σ; clipped at the bound's u
-    diagnostics:  dict                  # trace_prior / trace_post / max_resid_hard / psd_min_diag / kappa_max / counts
+    diagnostics:  PeriodDiagnostics
     cols_t:       Optional[np.ndarray] = None  # global edge cols (the year's partition)
-    bound_active: Optional[np.ndarray] = None  # pinned by a binding lower bound
+    bound_active: Optional[np.ndarray] = None  # bool (cols_t,): pinned by a lower bound
+    lower_bound:  Optional[np.ndarray] = None  # (cols_t,): the bound row's l, or NaN
+    keep:         Optional[np.ndarray] = None  # bool (rows_t,): the rows of S(t)
 
 
 @dataclass
@@ -179,6 +262,24 @@ class UncPropResult:
     per_timestep:  dict[str, UncPropTimestep] = field(default_factory=dict)
     aggregates:    Optional[AggregateMoments] = None   # #81
     draws:         dict = field(default_factory=dict)   # year → (k, n_t) posterior deviations
+
+
+# The optional per-year arrays of an uncprop run, stored beside the three marginals;
+# the registry saves and loads them by these names.
+YEAR_ARRAYS = ("cols_t", "bound_active", "lower_bound", "keep")
+
+
+def require_active_set(result, run_id: str = "") -> None:
+    """Raise ``ValueError`` unless every year of ``result`` carries the persisted
+    active set (``bound_active``, ``lower_bound``, ``keep``) over the block path's
+    ``cols_t``: a run written before Stage 5 stored them is re-run, not recomputed."""
+    bare = [t for t, ts in result.per_timestep.items()
+            if any(getattr(ts, k) is None for k in YEAR_ARRAYS)]
+    if bare:
+        raise ValueError(
+            f"uncprop run {run_id!r} was written before Stage 5 persisted `lower_bound` "
+            f"and `keep` (year(s) {bare}): re-run Stage 5 on its opt run; the stored "
+            "arrays stay readable with np.load")
 
 
 # =============================================================================
@@ -255,13 +356,12 @@ class KalmanUncProp(BaseUncProp):
             ("sigma_a_floor_rel",      sigma_a_floor_rel),
             ("sigma_a_ceiling_factor", sigma_a_ceiling_factor),
             ("sigma_c_floor",          sigma_c_floor)) if v is not None}
-        for k, v in {**DEFAULT_CONDITIONING, **self._floor_override}.items():
-            setattr(self, k, v)
+        self.conditioning = replace(Conditioning(), **self._floor_override)
         self.bind_tol               = bind_tol
         self.rank_tol               = rank_tol
         self.exclude_scale_totals   = bool(exclude_scale_totals)
-        # Set by compute(): until then the floor attributes are the defaults, not the
-        # opt run's recorded ones, and persist() would store the wrong ones.
+        # Set by compute(): until then ``conditioning`` is the defaults, not the opt
+        # run's recorded floors, and persist() would store the wrong ones.
         self._computed   = False
         self._prior_mode: Optional[str] = None
 
@@ -307,10 +407,9 @@ class KalmanUncProp(BaseUncProp):
                 f"parents.upstream.const_run_id — uncprop cannot proceed."
             )
 
-        for k, v in {**recorded_conditioning(opt_sidecar.get("stage_config", {}),
-                                             opt_run_id),
-                     **self._floor_override}.items():
-            setattr(self, k, v)
+        recorded = Conditioning.from_stage_config(
+            opt_sidecar.get("stage_config", {}), opt_run_id)
+        self.conditioning = replace(recorded, **self._floor_override)
         self._prior_mode = opt_sidecar.get("stage_config", {}).get("prior_mode")
         if self._prior_mode == "warm":
             logger.warning(
@@ -374,12 +473,7 @@ class KalmanUncProp(BaseUncProp):
 
         Each year is one :class:`PosteriorSystem`, which serves its marginals,
         aggregates and draws; this method validates the partition and loops."""
-        _, sigma_a = condition_prior(
-            const_run.a0, const_run.sigma_a,
-            floor_abs      = self.sigma_a_floor_abs,
-            floor_rel      = self.sigma_a_floor_rel,
-            ceiling_factor = self.sigma_a_ceiling_factor,
-        )
+        _, sigma_a = self.conditioning.prior(const_run.a0, const_run.sigma_a)
 
         rm            = const_run.row_meta
         hard_mask     = rm["is_hard"].to_numpy().astype(bool)
@@ -425,7 +519,7 @@ class KalmanUncProp(BaseUncProp):
             )[rows_t]
             ps = PosteriorSystem.at_active_set(
                 rows, sigma_a[cols_t],
-                condition_sigma_c(raw_sc, floor=self.sigma_c_floor, hard_mask=rows.hard),
+                self.conditioning.sigma_c(raw_sc, rows.hard),
                 bind_tol     = self.bind_tol,
                 rank_tol     = self.rank_tol,
                 force_pinned = None if force_pinned is None else force_pinned[cols_t],
@@ -473,14 +567,14 @@ class KalmanUncProp(BaseUncProp):
                                "(> %.0e)", t_label, max_resid_hard, HARD_RESID_WARN_ABOVE)
             # Traces over this year's own edges (cols_t): adding the other
             # years' untouched σ² would dilute the trace contraction ~n_t-fold.
-            diagnostics = {
-                "trace_prior":    float(ps.sigma_a2.sum()),
-                "trace_post":     float(np.square(sigma_a_star_t).sum()),
-                "max_resid_hard": max_resid_hard,
-                "psd_min_diag":   float(sigma_a_star_t.min()),
-                "kappa_max":      kappa_max,
+            diagnostics = PeriodDiagnostics(
+                trace_prior    = float(ps.sigma_a2.sum()),
+                trace_post     = float(np.square(sigma_a_star_t).sum()),
+                max_resid_hard = max_resid_hard,
+                psd_min_diag   = float(sigma_a_star_t.min()),
+                kappa_max      = kappa_max,
                 **ps.counts,
-            }
+            )
 
             per_timestep[t_label] = UncPropTimestep(
                 timestep     = t_label,
@@ -490,10 +584,12 @@ class KalmanUncProp(BaseUncProp):
                 diagnostics  = diagnostics,
                 cols_t       = cols_t,
                 bound_active = ps.bound_active,
+                lower_bound  = ps.lower_bound,
+                keep         = ps.keep,
             )
 
-            trace_contraction = (1.0 - diagnostics["trace_post"] / diagnostics["trace_prior"]
-                                 if diagnostics["trace_prior"] > 0.0 else 0.0)
+            trace_contraction = (1.0 - diagnostics.trace_post / diagnostics.trace_prior
+                                 if diagnostics.trace_prior > 0.0 else 0.0)
             logger.info(
                 "t=%s  σ_post: min=%.3e med=%.3e max=%.3e  trace_contraction=%.3f  "
                 "time=%.2fs  (per-t: %d live of %d cols × %d of %d rows; "
@@ -504,8 +600,8 @@ class KalmanUncProp(BaseUncProp):
                 float(sigma_a_star_t.max()),
                 trace_contraction,
                 time.perf_counter() - t_start,
-                ps.n_live, rows.G.shape[1], ps.counts["n_rows_kept"], rows.G.shape[0],
-                ps.counts["n_bound_active"], ps.counts["n_hard_dependent"],
+                ps.n_live, rows.G.shape[1], diagnostics.n_rows_kept, rows.G.shape[0],
+                diagnostics.n_bound_active, diagnostics.n_hard_dependent,
             )
 
         moments = None
@@ -592,16 +688,15 @@ class KalmanUncProp(BaseUncProp):
             },
         }
         stage_config = {
-            "method":                 result.method,
-            "alpha":                  result.alpha,
-            "sigma_a_floor_abs":      self.sigma_a_floor_abs,
-            "sigma_a_floor_rel":      self.sigma_a_floor_rel,
-            "sigma_a_ceiling_factor": self.sigma_a_ceiling_factor,
-            "sigma_c_floor":          self.sigma_c_floor,
-            "bind_tol":               self.bind_tol,
-            "rank_tol":               self.rank_tol,
-            "exclude_scale_totals":   self.exclude_scale_totals,
-            "prior_mode":             self._prior_mode,
+            "method": result.method,
+            "alpha":  result.alpha,
+            **UncPropConfig(
+                conditioning         = self.conditioning,
+                bind_tol             = self.bind_tol,
+                rank_tol             = self.rank_tol,
+                exclude_scale_totals = self.exclude_scale_totals,
+                prior_mode           = self._prior_mode,
+            ).as_stage_config(),
         }
         if overrides is not None:
             stage_config["overrides"] = dict(overrides)
