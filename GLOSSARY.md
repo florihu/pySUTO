@@ -21,6 +21,11 @@ addressed by the 8-tuple
 `a` is the magnitude in a single valuation. _Note:_ lowercase "flow" (= edge) is distinct from the
 capitalised **`Flow` entity** (a commodity node — see Entity); disambiguate by capitalisation.
 
+**Edge series**:
+The edges that share `(from_id, to_id, valuation)` and differ only in `time`, ordered by time. The
+`TimeImputer` fills the gaps of one series; `EdgeCatalog.series` is the one grouping of edges into series.
+_Avoid_: "time series" (that is the data).
+
 **Entity** (`entity_from` / `entity_to`):
 The structural *kind* of a node — a class, one of `Process | Flow | SB`. `Process` + `Flow`
 are the industrial system; `SB` is the system boundary. (The `Flow` entity is a
@@ -1015,6 +1020,12 @@ stage consumes it, one object (`pysuto.relation.relation.Relation`) carrying its
 see **Sense**): a **constraint row** is a relation *emitted* into `G`; an imputation fill is a relation
 *solved* for its lone unknown. **Scale totals** and hard bounds are *emit-only* relations — never solved
 for a prior. _Avoid_: "constraint row" for the pre-stage object; "recipe" for a single relation.
+
+**Gated row** — a constraint row that is switched off in every year but its own `row_meta["time"]`
+(`activation.rows_at`): a soft row takes `c = 0` and `σ_c = SIGMA_C_INACTIVE`, a hard `le` band row
+`c = BOUND_C_INACTIVE`. Sum rows, soft ratio rows and ratio bands are gated; mass balances, flow
+bounds and hard ratio equalities are active in every year's solve. `G` never changes with the year.
+_Avoid_: "static / dynamic row", "deactivated row" as a row kind.
 
 **Writer scope** — the set of edges a relation source is *permitted* to write. Scopes may overlap;
 **cascade order** decides precedence among sources whose scope contains an edge; a write outside

@@ -44,7 +44,7 @@ import scipy.sparse as sp
 
 from ._conditioning import (
     SIGMA_A_CEILING_FACTOR, SIGMA_A_FLOOR_ABS, SIGMA_A_FLOOR_REL, SIGMA_C_FLOOR,
-    condition_prior, condition_sigma_c,
+    Conditioning,
 )
 from . import acc_store
 from .acc import EDGE_UNIVERSE_ROLE_KEYS
@@ -275,10 +275,8 @@ class Solver:
         self.prior_mode             = prior_mode
         self.n_workers              = n_workers
         self.qp_variables           = qp_variables
-        self.sigma_a_floor_abs      = sigma_a_floor_abs
-        self.sigma_a_floor_rel      = sigma_a_floor_rel
-        self.sigma_a_ceiling_factor = sigma_a_ceiling_factor
-        self.sigma_c_floor          = sigma_c_floor
+        self.conditioning           = Conditioning(
+            sigma_a_floor_abs, sigma_a_floor_rel, sigma_a_ceiling_factor, sigma_c_floor)
         self.verbose_first_solve    = verbose_first_solve
         # How the last solve_all ran (worker threads, backend and its settings,
         # wall-clock) and the inputs it read (the acc of a warm run); persist() writes
@@ -289,17 +287,6 @@ class Solver:
 
         self._const_registry = ConstraintRunRegistry(const_dir)
         self._opt_registry   = OptimRunRegistry(opt_dir)
-
-    @property
-    def conditioning(self) -> dict:
-        """The four σ floors / ceiling this solver applies, under the keys the opt
-        sidecar's ``stage_config`` records them."""
-        return {
-            "sigma_a_floor_abs":      self.sigma_a_floor_abs,
-            "sigma_a_floor_rel":      self.sigma_a_floor_rel,
-            "sigma_a_ceiling_factor": self.sigma_a_ceiling_factor,
-            "sigma_c_floor":          self.sigma_c_floor,
-        }
 
     # ------------------------------------------------------------------
     # Loading
@@ -313,43 +300,6 @@ class Solver:
             cr.G.shape, cr.G.shape[1], len(cr.timestep_data),
         )
         return cr
-
-    def _condition_prior(
-        self,
-        a_0:     np.ndarray,
-        sigma_a: np.ndarray,
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """:func:`pysuto._conditioning.condition_prior` with this solver's floors.
-
-        A method so the call sites need not repeat the three floor arguments; the
-        rules live in the shared helper so uncprop sees the same conditioned prior
-        the QP did.
-        """
-        return condition_prior(
-            a_0, sigma_a,
-            floor_abs      = self.sigma_a_floor_abs,
-            floor_rel      = self.sigma_a_floor_rel,
-            ceiling_factor = self.sigma_a_ceiling_factor,
-        )
-
-    def _soft_sigma_c(self, sigma_c: np.ndarray, soft: np.ndarray, t: str) -> np.ndarray:
-        """σ_c of period ``t``'s rows, conditioned on the ``soft`` rows (a hard row has
-        no σ_c in the QP; it gets 1.0, unused).
-
-        Hard ⇔ σ_c = 0, so a soft row whose σ_c is NaN or at or below the floor breaks
-        the spec and raises ``ValueError`` — the floor never turns it into a near-hard
-        row (ADR 0019, 0035: fix the input)."""
-        out = np.ones(sigma_c.size)
-        out[soft] = condition_sigma_c(sigma_c[soft], floor=self.sigma_c_floor)
-        bad = np.flatnonzero(soft & (out <= self.sigma_c_floor))
-        if bad.size:
-            raise ValueError(
-                f"period {t!r}: {bad.size} soft row(s) have sigma_c <= the floor "
-                f"{self.sigma_c_floor:g} (first positions in the period's rows "
-                f"{bad[:5].tolist()}); a soft row has sigma_c > 0 — fix the input and "
-                f"rebuild the constraint run"
-            )
-        return out
 
     # ------------------------------------------------------------------
     # Per-period parallel map
@@ -515,7 +465,7 @@ class Solver:
             "qp_variables":     self.qp_variables,
             "backend":          self.backend.name,
             "backend_settings": settings,
-            **self.conditioning,
+            **self.conditioning.as_stage_config(),
         }
         # Persisted before the backend split under these names (#70); kept.
         for k in ("max_threads", "direct_solve_method"):
@@ -545,7 +495,7 @@ class Solver:
                               "Parallel feasibility check")
             logger.info("Feasibility pre-check passed (%.1f s).", time.perf_counter() - t0)
 
-        a_0_global, sigma_a_global = self._condition_prior(
+        a_0_global, sigma_a_global = self.conditioning.prior(
             run.a_prior_global, run.sigma_a,
         )
         inv_sa_global = 1.0 / (sigma_a_global ** 2)
@@ -656,7 +606,7 @@ class Solver:
         if n_slack:
             soft     = np.zeros(sc_t.size, dtype=bool)
             soft[perm[:n_slack]] = True
-            sc_arr   = self._soft_sigma_c(sc_t, soft, t)
+            sc_arr   = self.conditioning.soft_sigma_c(sc_t, soft, t)
             inv_scf  = 1.0 / (sc_arr[perm[:n_slack]] ** 2)
         else:
             inv_scf = np.zeros(0)
@@ -781,7 +731,7 @@ class Solver:
         F = np.asarray(F, dtype=float)
         if F.shape != cols_t.shape:
             raise ValueError(f"period {t!r} has {cols_t.size} edges, F has shape {F.shape}")
-        a_0, sigma_a = self._condition_prior(run.a_prior_global, run.sigma_a)
+        a_0, sigma_a = self.conditioning.prior(run.a_prior_global, run.sigma_a)
         prior = a_0[cols_t] if a_prior is None else np.asarray(a_prior, dtype=float)
         edges = float((((F - prior) / sigma_a[cols_t]) ** 2).sum())
 
@@ -792,7 +742,7 @@ class Solver:
         free   = (sense == SENSE_EQ) & ~hard
         typ    = rm_t["type"].astype(str).to_numpy()
         c_t    = np.asarray(run.timestep_data[t]["c"], dtype=float)[rows_t]
-        sc_t   = self._soft_sigma_c(
+        sc_t   = self.conditioning.soft_sigma_c(
             np.asarray(run.timestep_data[t]["sigma_c"], dtype=float)[rows_t], free, t)
         resid  = run.G_blocks[t] @ F - c_t
         zsq    = np.where(free, (resid / sc_t) ** 2, 0.0)

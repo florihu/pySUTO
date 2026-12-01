@@ -58,9 +58,7 @@ from typing import NamedTuple, Optional
 import numpy as np
 import pandas as pd
 
-from pysuto._conditioning import (
-    DEFAULT_CONDITIONING, condition_sigma_c, recorded_conditioning,
-)
+from pysuto._conditioning import Conditioning
 from pysuto import acc_store
 from pysuto.acc import BoundaryRole, boundary_role_values
 from pysuto.constraints.naming import (
@@ -224,10 +222,10 @@ class SolverDiag:
         soft = ((rm_t["sense"].to_numpy() == SENSE_EQ)
                 & ~rm_t["is_hard"].to_numpy().astype(bool))
         sc = np.asarray(self._const_run.timestep_data[t]["sigma_c"], dtype=float)[rows][soft]
-        cond = {**DEFAULT_CONDITIONING, **(self._conditioning or {})}
+        cond = self._conditioning or Conditioning()
         eps = np.asarray(self._results[t].eps_opt, dtype=float)
         return float(np.linalg.norm(
-            eps / condition_sigma_c(sc, floor=float(cond["sigma_c_floor"]))))
+            eps / cond.sigma_c(sc)))
 
     @property
     def results(self) -> dict:
@@ -342,7 +340,7 @@ class SolverDiag:
             acc = acc_store.load(const_run.acc_id, storage_dir=acc_dir)
 
         instance = cls(results, const_run, label=label or opt_run_id, acc=acc,
-                       conditioning=recorded_conditioning(
+                       conditioning=Conditioning.from_stage_config(
                            sidecar.get("stage_config"), opt_run_id))
         instance._default_odir = os.path.join(output_dir, opt_run_id, "diag")
 

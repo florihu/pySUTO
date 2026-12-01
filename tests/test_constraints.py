@@ -120,6 +120,15 @@ def _make_toy_acc(with_bounds: bool = True):
     return acc
 
 
+def _year(builder, acc, f_agg, sigma_agg, t):
+    """The builder's block with the ``c`` / ``σ_c`` of year ``t`` (``rows_at``)."""
+    import dataclasses
+    from pysuto.constraints.activation import rows_at
+    block = builder.build(acc)
+    c, sigma_c = rows_at(block, t, f_agg, sigma_agg)
+    return dataclasses.replace(block, c=c, sigma_c=sigma_c)
+
+
 def _make_toy_agg_result(acc, seed: int = 42):
     """Return a minimal AggregationResult-like namespace for toy_acc."""
     rng     = np.random.default_rng(seed)
@@ -160,7 +169,7 @@ class TestMassBalanceBuilder:
         """G rows for a balanced toy solution sum to zero."""
         from pysuto.constraints import MassBalanceBuilder
         builder = MassBalanceBuilder()
-        block   = builder.build_static(toy_acc)
+        block   = builder.build(toy_acc)
 
         # A feasible balanced solution: supply = use for each node at each time
         # For node Ore/A (node 1): supply edge 0 (→1), use edge 2 (1→)
@@ -173,7 +182,7 @@ class TestMassBalanceBuilder:
     def test_mass_balance_excludes_sb(self, toy_acc):
         """SB nodes (Waste/SB/A = node 4) produce no G rows."""
         from pysuto.constraints import MassBalanceBuilder
-        block    = MassBalanceBuilder().build_static(toy_acc)
+        block    = MassBalanceBuilder().build(toy_acc)
         row_meta = block.row_meta
         # No constraint_id should reference node 4
         assert not any("node4" in str(cid) for cid in row_meta["constraint_id"]), \
@@ -182,7 +191,7 @@ class TestMassBalanceBuilder:
     def test_mass_balance_sense(self, toy_acc):
         """All mass balance rows have sense='eq' and is_hard=True."""
         from pysuto.constraints import MassBalanceBuilder
-        block = MassBalanceBuilder().build_static(toy_acc)
+        block = MassBalanceBuilder().build(toy_acc)
         assert (block.row_meta["sense"] == "eq").all()
         assert block.row_meta["is_hard"].all()
 
@@ -192,8 +201,8 @@ class TestMassBalanceBuilder:
         from pysuto.constraints import MassBalanceBuilder
         waste = [4, 9]                                   # Mining/A → Waste/SB, both years
         toy_acc.masks["massbal_scope"] = ~np.isin(np.arange(toy_acc.n_edges), waste)
-        full   = MassBalanceBuilder().build_static(toy_acc).G_rows.toarray()
-        masked = MassBalanceBuilder(mask="massbal_scope").build_static(toy_acc).G_rows.toarray()
+        full   = MassBalanceBuilder().build(toy_acc).G_rows.toarray()
+        masked = MassBalanceBuilder(mask="massbal_scope").build(toy_acc).G_rows.toarray()
         assert masked.shape == full.shape
         assert full[:, waste].any() and not masked[:, waste].any()
         keep = np.setdiff1d(np.arange(toy_acc.n_edges), waste)
@@ -202,7 +211,7 @@ class TestMassBalanceBuilder:
     def test_mass_balance_n_rows(self, toy_acc):
         """Expect one G row per balanced node per timestep (4 nodes × 2 times = 8)."""
         from pysuto.constraints import MassBalanceBuilder
-        block = MassBalanceBuilder().build_static(toy_acc)
+        block = MassBalanceBuilder().build(toy_acc)
         # Balanced: Mining/A(0), Ore/A(1), Mining/B(2), Ore/B(3) × 2 timesteps
         assert block.G_rows.shape[0] == 8, \
             f"Expected 8 rows; got {block.G_rows.shape[0]}"
@@ -210,14 +219,14 @@ class TestMassBalanceBuilder:
     def test_mass_balance_sigma_c_zero(self, toy_acc):
         """sigma_c is zero for hard constraints."""
         from pysuto.constraints import MassBalanceBuilder
-        block = MassBalanceBuilder().build_static(toy_acc)
+        block = MassBalanceBuilder().build(toy_acc)
         assert np.all(block.sigma_c == 0.0)
 
     def test_mass_balance_row_meta_has_time(self, toy_acc):
         """row_meta carries a `time` column; constraint_id follows the grammar
         `massbal_massbal_{sector}_{region}_{valuation}_{year}`."""
         from pysuto.constraints import MassBalanceBuilder
-        block = MassBalanceBuilder().build_static(toy_acc)
+        block = MassBalanceBuilder().build(toy_acc)
         rm = block.row_meta
         assert "time" in rm.columns
         for cid, t, v in zip(rm["constraint_id"], rm["time"], rm["valuation"]):
@@ -236,7 +245,7 @@ class TestSumConstraintBuilder:
         """Auto-derived useful-supply rows exclude waste (SB) edges."""
         from pysuto.constraints import SumConstraintBuilder
         builder = SumConstraintBuilder.from_acc_struct(toy_acc, sigma_fraction=0.05)
-        block   = builder.build_static(toy_acc)
+        block   = builder.build(toy_acc)
         G       = block.G_rows.toarray()
 
         # Waste edges (ids 4 and 9) should not appear in any G row
@@ -247,7 +256,7 @@ class TestSumConstraintBuilder:
         """from_mask_anchor: one row per (region_to, time, valuation) group of
         masked edges; c = Σ anchor over the group; σ_c = sigma_cv·|c|; groups
         whose anchor sums to ~0 are skipped; wrong-year rows deactivate in
-        build_dynamic."""
+        rows_at."""
         from pysuto.constraints import SumConstraintBuilder, SIGMA_C_INACTIVE
 
         n    = toy_acc.n_edges
@@ -267,7 +276,7 @@ class TestSumConstraintBuilder:
             group_keys=("region_to", "time", "valuation"),
             sigma_cv=cv, id_prefix="anchor",
         )
-        block = builder.build_static(toy_acc)
+        block = builder.build(toy_acc)
         rm    = block.row_meta
 
         # 3 non-zero groups; the zero-anchor group is dropped.
@@ -286,10 +295,10 @@ class TestSumConstraintBuilder:
             assert np.isclose(c, anchor[eids[0]])
             assert np.isclose(block.sigma_c[i], cv * abs(c))
 
-        # build_dynamic at 2020 deactivates the 2021 row; 2020 rows stay tight.
+        # rows_at at 2020 deactivates the 2021 row; 2020 rows stay tight.
         f   = np.zeros(n)
         s   = np.zeros(n)
-        b20 = builder.build_dynamic(toy_acc, f, s, "2020")
+        b20 = _year(builder, toy_acc, f, s, "2020")
         is2021 = (rm["time"].astype(str) == "2021").to_numpy()
         assert np.allclose(b20.sigma_c[is2021], SIGMA_C_INACTIVE, rtol=1e-12)
         assert np.allclose(b20.sigma_c[~is2021], block.sigma_c[~is2021], rtol=1e-12)
@@ -315,7 +324,7 @@ class TestSumConstraintBuilder:
             group_keys=("region_to", "time", "valuation"),
             sigma_cv=0.01, id_prefix="anchor",
             sigma_cv_resolver=resolver,
-        ).build_static(toy_acc)
+        ).build(toy_acc)
         rm = block.row_meta
         is_b = (rm["region"].astype(str) == "B").to_numpy()
         assert np.allclose(block.sigma_c[is_b], 0.15 * np.abs(block.c[is_b]), rtol=1e-12)
@@ -327,7 +336,7 @@ class TestSumConstraintBuilder:
         from pysuto.constraints import SumConstraintBuilder
         block = SumConstraintBuilder.from_acc_struct(
             toy_acc, sigma_fraction=0.05,
-        ).build_static(toy_acc)
+        ).build(toy_acc)
         rm = block.row_meta
         assert "time" in rm.columns
         assert rm["time"].notna().all()
@@ -336,7 +345,7 @@ class TestSumConstraintBuilder:
             assert str(cid).endswith(f"_{v}_{t}")
 
     def test_sum_sigma_c_varies_per_timestep(self, toy_acc):
-        """build_dynamic returns genuinely different σ_c per timestep:
+        """rows_at returns genuinely different σ_c per timestep:
         rows whose spec time matches the call's t are computed normally
         (`fraction_of_flow`); rows from other years are deactivated
         (σ_c = SIGMA_C_INACTIVE)."""
@@ -349,8 +358,8 @@ class TestSumConstraintBuilder:
         times = list(toy_acc.time_range)
         assert len(times) >= 2, "toy_acc needs ≥2 timesteps for this test"
 
-        b_t0 = builder.build_dynamic(toy_acc, f, sigma, times[0])
-        b_t1 = builder.build_dynamic(toy_acc, f, sigma, times[1])
+        b_t0 = _year(builder, toy_acc, f, sigma, times[0])
+        b_t1 = _year(builder, toy_acc, f, sigma, times[1])
 
         # σ_c should differ across t (different rows active).
         assert not np.allclose(b_t0.sigma_c, b_t1.sigma_c), \
@@ -384,8 +393,8 @@ class TestSumConstraintBuilder:
         r2.sigma_agg = np.ones(toy_acc.n_edges)
 
         builder = SumConstraintBuilder.from_acc_struct(toy_acc, sigma_fraction=0.1)
-        b1 = builder.build_dynamic(toy_acc, r1.f_agg, r1.sigma_agg, "2020")
-        b2 = builder.build_dynamic(toy_acc, r2.f_agg, r2.sigma_agg, "2020")
+        b1 = _year(builder, toy_acc, r1.f_agg, r1.sigma_agg, "2020")
+        b2 = _year(builder, toy_acc, r2.f_agg, r2.sigma_agg, "2020")
 
         assert b1.G_rows.shape[0] > 0, "Should have at least one dynamic row"
 
@@ -436,7 +445,7 @@ class TestSumConstraintBuilder:
             })
 
         builder = SumConstraintBuilder.from_csv(str(csv_path), toy_acc)
-        block   = builder.build_static(toy_acc)
+        block   = builder.build(toy_acc)
 
         assert block.G_rows.shape[0] >= 1, "Should produce at least 1 row"
         assert block.sigma_c[0] == pytest.approx(5.0)
@@ -445,7 +454,7 @@ class TestSumConstraintBuilder:
         """All sum constraint rows have sense='eq' and is_hard=False."""
         from pysuto.constraints import SumConstraintBuilder
         builder = SumConstraintBuilder.from_acc_struct(toy_acc, sigma_fraction=0.05)
-        block   = builder.build_static(toy_acc)
+        block   = builder.build(toy_acc)
         if block.G_rows.shape[0] > 0:
             assert (block.row_meta["sense"] == "eq").all()
             assert (~block.row_meta["is_hard"]).all()
@@ -525,7 +534,7 @@ class TestPerValuationSplit:
     def test_mass_balance_doubles_with_two_valuations(self, toy_acc_2val):
         """Same topology in 2 valuations → 2× the mass-balance rows."""
         from pysuto.constraints import MassBalanceBuilder
-        block = MassBalanceBuilder().build_static(toy_acc_2val)
+        block = MassBalanceBuilder().build(toy_acc_2val)
         # Balanced nodes: Mining/A, Ore/A, Mining/B, Ore/B (4)
         # times: 2 ; valuations: 2 → 4 × 2 × 2 = 16
         assert block.G_rows.shape[0] == 16
@@ -534,7 +543,7 @@ class TestPerValuationSplit:
     def test_mass_balance_rows_are_unit_coherent(self, toy_acc_2val):
         """No mass_balance G row touches edges of more than one valuation."""
         from pysuto.constraints import MassBalanceBuilder
-        block = MassBalanceBuilder().build_static(toy_acc_2val)
+        block = MassBalanceBuilder().build(toy_acc_2val)
         G = block.G_rows.tocsr()
         edge_val = toy_acc_2val.edge_index["valuation"].values
         for i in range(G.shape[0]):
@@ -546,7 +555,7 @@ class TestPerValuationSplit:
         from pysuto.constraints import SumConstraintBuilder
         block = SumConstraintBuilder.from_acc_struct(
             toy_acc_2val, sigma_fraction=0.05,
-        ).build_static(toy_acc_2val)
+        ).build(toy_acc_2val)
         # from_acc_struct builds rows per balanced-by-supply/use node. The
         # toy fixture has Ore/A and Ore/B balanced (supply lands at Ore;
         # use leaves Ore). Mining nodes have no incoming supply → not
@@ -562,7 +571,7 @@ class TestPerValuationSplit:
             rhs_out_entity={"Flow"},
             lhs_neg_out_entity_sub={"Nature"},
             sigma_fraction=0.05
-        ).build_static(toy_acc_2val)
+        ).build(toy_acc_2val)
         # Process nodes: Mining/A, Mining/B at 2 times × 2 valuations = 8.
         assert block.G_rows.shape[0] == 8
         assert set(block.row_meta["valuation"]) == {"Mass", "CC"}
@@ -571,7 +580,7 @@ class TestPerValuationSplit:
         from pysuto.constraints import SumConstraintBuilder
         block = SumConstraintBuilder.from_acc_struct(
             toy_acc_2val, sigma_fraction=0.05,
-        ).build_static(toy_acc_2val)
+        ).build(toy_acc_2val)
         G = block.G_rows.tocsr()
         edge_val = toy_acc_2val.edge_index["valuation"].values
         for i in range(G.shape[0]):
@@ -582,7 +591,7 @@ class TestPerValuationSplit:
         """row_meta picks up sector / region / entity / entity_sub from the
         node the row centers on (decoded from acc.node_index)."""
         from pysuto.constraints import MassBalanceBuilder, SumConstraintBuilder
-        mb = MassBalanceBuilder().build_static(toy_acc_2val)
+        mb = MassBalanceBuilder().build(toy_acc_2val)
         for col in ("valuation", "sector", "region", "entity", "entity_sub"):
             assert col in mb.row_meta.columns
 
@@ -598,7 +607,7 @@ class TestPerValuationSplit:
 
         sb = SumConstraintBuilder.from_acc_struct(
             toy_acc_2val, sigma_fraction=0.05,
-        ).build_static(toy_acc_2val)
+        ).build(toy_acc_2val)
         for col in ("valuation", "sector", "region", "entity"):
             assert col in sb.row_meta.columns
 
@@ -754,7 +763,7 @@ class TestRatioConstraintBuilder:
         from pysuto.constraints import RatioConstraintBuilder
         path    = self._write_params_csv(tmp_path, nominal=0.5, unc_type="sd", value_sd=0.05)
         builder = RatioConstraintBuilder.from_csv(path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        block   = builder.build_static(toy_acc)
+        block   = builder.build(toy_acc)
 
         assert block.G_rows.shape[0] > 0, "Should produce at least 1 row"
         G = block.G_rows.toarray()
@@ -769,7 +778,7 @@ class TestRatioConstraintBuilder:
         from pysuto.constraints import RatioConstraintBuilder
         path    = self._write_params_csv(tmp_path, nominal=1.0, unc_type="sd", value_sd=0.123)
         builder = RatioConstraintBuilder.from_csv(path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        block   = builder.build_static(toy_acc)
+        block   = builder.build(toy_acc)
         assert block.G_rows.shape[0] > 0
         assert block.sigma_c[0] == pytest.approx(0.123)
 
@@ -811,7 +820,7 @@ class TestRatioConstraintBuilder:
             })
 
         builder = RatioConstraintBuilder.from_csv(path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        block   = builder.build_static(toy_acc)
+        block   = builder.build(toy_acc)
         assert block.G_rows.shape[0] > 0
         expected = (1.2 - 0.8) / 4.0
         assert block.sigma_c[0] == pytest.approx(expected)
@@ -821,7 +830,7 @@ class TestRatioConstraintBuilder:
         from pysuto.constraints import RatioConstraintBuilder
         path    = self._write_params_csv(tmp_path)
         builder = RatioConstraintBuilder.from_csv(path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        block   = builder.build_static(toy_acc)
+        block   = builder.build(toy_acc)
         if block.G_rows.shape[0] > 0:
             assert (block.row_meta["sense"] == "eq").all()
             assert (~block.row_meta["is_hard"]).all()
@@ -860,7 +869,7 @@ class TestRatioConstraintBuilder:
         Σb − r·Σa = 0. toy_acc has Mining in regions A,B over 2 years → 4 rows."""
         from pysuto.constraints import RatioConstraintBuilder
         builder = RatioConstraintBuilder.from_csv(self._write_agg_csv(tmp_path), toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        block   = builder.build_static(toy_acc)
+        block   = builder.build(toy_acc)
         rm = block.row_meta
         assert block.G_rows.shape[0] == 4                      # 2 regions × 2 years
         assert rm["constraint_id"].nunique() == 4              # unique per bucket
@@ -919,13 +928,13 @@ class TestRatioConstraintBuilder:
         denominator keeps σ_c finite & soft (feasibility under the flat-prior-zero pin)."""
         from pysuto.constraints import RatioConstraintBuilder
         from pysuto.constraints.ratio import Z95_STOCK
-        from pysuto.constraints.sum import SIGMA_C_INACTIVE
+        from pysuto.constraints.activation import SIGMA_C_INACTIVE
 
         p95  = 0.1
         path = self._write_stock_bound_csv(tmp_path, value_max=p95)
         builder = RatioConstraintBuilder.from_csv(
             path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=100.0)
-        static = builder.build_static(toy_acc)
+        static = builder.build(toy_acc)
         assert static.G_rows.shape[0] == 2                     # region A × 2 years
         assert (static.row_meta["sense"] == "eq").all()  # soft equality, not a bound
 
@@ -935,7 +944,7 @@ class TestRatioConstraintBuilder:
         f[[0, 5]] = tput             # Mining→Ore supply (throughput), both years
         f[[4, 9]] = p95 * tput       # Mining→Waste/SB (net stock) at the band edge
 
-        blk    = builder.build_dynamic(toy_acc, f, s, "2020")
+        blk    = _year(builder, toy_acc, f, s, "2020")
         active = (blk.row_meta["time"].astype(str) == "2020").to_numpy()
         assert active.sum() == 1
 
@@ -949,7 +958,7 @@ class TestRatioConstraintBuilder:
         assert abs(resid) / sc == pytest.approx(Z95_STOCK, rel=1e-6)
 
         # Denominator collapse (flat-prior-zero pin): σ_c stays finite & soft, not 0.
-        blk0 = builder.build_dynamic(toy_acc, np.zeros(toy_acc.n_edges), s, "2020")
+        blk0 = _year(builder, toy_acc, np.zeros(toy_acc.n_edges), s, "2020")
         a0   = (blk0.row_meta["time"].astype(str) == "2020").to_numpy()
         sc0  = blk0.sigma_c[a0][0]
         assert sc0 == pytest.approx((p95 / Z95_STOCK) * 100.0, rel=1e-6)  # σ_r · abs_floor
@@ -962,14 +971,14 @@ class TestRatioConstraintBuilder:
         exchange-location rows at 553 kt."""
         from pysuto.constraints import RatioConstraintBuilder
         from pysuto.constraints.ratio import Z95_STOCK
-        from pysuto.constraints.sum import SIGMA_C_INACTIVE
+        from pysuto.constraints.activation import SIGMA_C_INACTIVE
 
         p95  = 0.1
         path = self._write_stock_bound_csv(tmp_path, value_max=p95)
         builder = RatioConstraintBuilder.from_csv(
             path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=0.1)
         s = np.ones(toy_acc.n_edges)
-        blk0 = builder.build_dynamic(toy_acc, np.zeros(toy_acc.n_edges), s, "2020")
+        blk0 = _year(builder, toy_acc, np.zeros(toy_acc.n_edges), s, "2020")
         a0   = (blk0.row_meta["time"].astype(str) == "2020").to_numpy()
         sc0  = blk0.sigma_c[a0][0]
         assert sc0 == pytest.approx((p95 / Z95_STOCK) * 0.1, rel=1e-6)
@@ -977,7 +986,7 @@ class TestRatioConstraintBuilder:
         # a real throughput is still scaled off the denominator, floor inactive
         f = np.zeros(toy_acc.n_edges)
         f[[0, 5]] = 10_000.0
-        blk = builder.build_dynamic(toy_acc, f, s, "2020")
+        blk = _year(builder, toy_acc, f, s, "2020")
         a   = (blk.row_meta["time"].astype(str) == "2020").to_numpy()
         assert blk.sigma_c[a][0] == pytest.approx((p95 / Z95_STOCK) * 10_000.0, rel=1e-6)
 
@@ -990,7 +999,7 @@ class TestRatioConstraintBuilder:
 
         path = self._write_stock_bound_csv(tmp_path, value_max=0.1)
         full = RatioConstraintBuilder.from_csv(
-            path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=0.1).build_static(toy_acc)
+            path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=0.1).build(toy_acc)
         assert full.G_rows.shape[0] == 2                       # region A × 2020, 2021
 
         covered = np.zeros(toy_acc.n_edges, dtype=bool)
@@ -998,7 +1007,7 @@ class TestRatioConstraintBuilder:
         covered[5] = True        # Mining/A→Ore 2021: a covered throughput keeps its row
         part = RatioConstraintBuilder.from_csv(
             path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=0.1,
-            covered=covered).build_static(toy_acc)
+            covered=covered).build(toy_acc)
         assert part.G_rows.shape[0] == 1
         assert part.row_meta["time"].astype(str).tolist() == ["2021"]
         kept = (full.row_meta["time"].astype(str) == "2021").to_numpy()
@@ -1034,7 +1043,7 @@ class TestRatioConstraintBuilder:
                 "value_nominal": "2.0", "unc_type": "sd", "value_sd": "0.5",
             })
         builder = RatioConstraintBuilder.from_csv(path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        block   = builder.build_static(toy_acc)
+        block   = builder.build(toy_acc)
         assert block.G_rows.shape[0] >= 1
         G = block.G_rows.toarray()
         row = G[0]
@@ -1063,11 +1072,11 @@ class TestRatioConstraintBuilder:
                 "Mining", "Process", "same", "Waste", "SB", "same", "same", "same",
                 "2.0", "sd", "0.5"])))
         builder = RatioConstraintBuilder.from_csv(path, toy_acc, hard=True, sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        static  = builder.build_static(toy_acc)
+        static  = builder.build(toy_acc)
         assert (static.row_meta["sense"] == "eq").all() and static.row_meta["is_hard"].all()
         assert static.row_meta["is_hard"].all()
         np.testing.assert_array_equal(static.sigma_c, 0.0)
-        dyn = builder.build_dynamic(toy_acc, np.ones(toy_acc.n_edges), None, "2020")
+        dyn = _year(builder, toy_acc, np.ones(toy_acc.n_edges), None, "2020")
         np.testing.assert_array_equal(dyn.sigma_c, 0.0)      # other year stays active
         np.testing.assert_array_equal(dyn.c, 0.0)
 
@@ -1082,23 +1091,23 @@ class TestRatioConstraintBuilder:
         return num, den, row.data[~(row.data > 0)][0], static.row_meta["time"].iloc[0]
 
     def test_ratio_sigma_c_scaled_symmetrically(self, toy_acc, tmp_path):
-        """build_dynamic rescales the relative σ_r = value_sd/r to flow space:
+        """rows_at rescales the relative σ_r = value_sd/r to flow space:
         σ_c = max(σ_r, rel_floor)·max(Σ|f_num|, r·Σ|f_denom|, abs_floor)."""
         from pysuto.constraints import RatioConstraintBuilder
         path    = self._write_params_csv(tmp_path, nominal=0.5, unc_type="sd", value_sd=0.05)
         builder = RatioConstraintBuilder.from_csv(
             path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        num, den, _, time = self._first_row(builder.build_static(toy_acc))
+        num, den, _, time = self._first_row(builder.build(toy_acc))
         f = np.zeros(toy_acc.n_edges)
         # numerator-dominant: |f_num| > r·|f_denom|
         f[num[0]] = 1000.0
         f[den[0]] = 100.0
-        dyn = builder.build_dynamic(toy_acc, f, None, time)
+        dyn = _year(builder, toy_acc, f, None, time)
         assert dyn.sigma_c[0] == pytest.approx((0.05 / 0.5) * 1000.0)
         # denominator-dominant: r·|f_denom| > |f_num|
         f[num[0]] = 10.0
         f[den[0]] = 4000.0
-        dyn = builder.build_dynamic(toy_acc, f, None, time)
+        dyn = _year(builder, toy_acc, f, None, time)
         assert dyn.sigma_c[0] == pytest.approx((0.05 / 0.5) * 0.5 * 4000.0)
 
     def test_ratio_sigma_c_floors(self, toy_acc, tmp_path):
@@ -1108,15 +1117,15 @@ class TestRatioConstraintBuilder:
         path    = self._write_params_csv(tmp_path, nominal=0.5, unc_type="sd", value_sd=0.001)
         builder = RatioConstraintBuilder.from_csv(
             path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        num, den, _, time = self._first_row(builder.build_static(toy_acc))
+        num, den, _, time = self._first_row(builder.build(toy_acc))
         f = np.zeros(toy_acc.n_edges)
         # rel floor: σ_r=0.001 < 0.02 → 0.02 used
         f[num[0]] = 1000.0
-        dyn = builder.build_dynamic(toy_acc, f, None, time)
+        dyn = _year(builder, toy_acc, f, None, time)
         assert dyn.sigma_c[0] == pytest.approx(0.02 * 1000.0)
         # abs floor: both priors zero → scale = 1.0
         f[:] = 0.0
-        dyn = builder.build_dynamic(toy_acc, f, None, time)
+        dyn = _year(builder, toy_acc, f, None, time)
         assert dyn.sigma_c[0] == pytest.approx(0.02 * 1.0)
 
     def test_ratio_sigma_is_relative_to_r(self, toy_acc, tmp_path):
@@ -1129,13 +1138,13 @@ class TestRatioConstraintBuilder:
                                          value_sd=0.0375)
         builder = RatioConstraintBuilder.from_csv(
             path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        static  = builder.build_static(toy_acc)
+        static  = builder.build(toy_acc)
         assert static.sigma_c[0] == pytest.approx(0.0375 / 0.275, rel=1e-12)
         num, den, _, time = self._first_row(static)
         f = np.zeros(toy_acc.n_edges)
         f[num[0]] = 0.275 * 1000.0      # numerator on the ratio
         f[den[0]] = 1000.0              # denominator
-        dyn = builder.build_dynamic(toy_acc, f, None, time)
+        dyn = _year(builder, toy_acc, f, None, time)
         assert dyn.sigma_c[0] == pytest.approx((0.0375 / 0.275) * 275.0, rel=1e-12)
         assert dyn.sigma_c[0] == pytest.approx(0.0375 * 1000.0, rel=1e-12)
 
@@ -1147,14 +1156,14 @@ class TestRatioConstraintBuilder:
                                          value_min=0.95, value_max=0.98)
         builder = RatioConstraintBuilder.from_csv(
             path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        static  = builder.build_static(toy_acc)
+        static  = builder.build(toy_acc)
         assert static.sigma_c[0] == pytest.approx(((0.98 - 0.95) / 4.0) / 0.965,
                                                   rel=1e-12)
         num, den, _, time = self._first_row(static)
         f = np.zeros(toy_acc.n_edges)
         f[num[0]] = 965.0
         f[den[0]] = 1000.0
-        dyn = builder.build_dynamic(toy_acc, f, None, time)
+        dyn = _year(builder, toy_acc, f, None, time)
         assert dyn.sigma_c[0] == pytest.approx(0.02 * 965.0, rel=1e-12)
 
     def test_ratio_zero_r_stated_exact_keeps_floor(self, toy_acc, tmp_path):
@@ -1165,13 +1174,13 @@ class TestRatioConstraintBuilder:
                                          value_min=0.0, value_max=0.0)
         builder = RatioConstraintBuilder.from_csv(
             path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=100.0)
-        static  = builder.build_static(toy_acc)
+        static  = builder.build(toy_acc)
         assert static.sigma_c[0] == 0.0
         num, den, _, time = self._first_row(static)
         f = np.zeros(toy_acc.n_edges)
         f[num[0]] = 50.0
         f[den[0]] = 1000.0
-        dyn = builder.build_dynamic(toy_acc, f, None, time)
+        dyn = _year(builder, toy_acc, f, None, time)
         assert dyn.sigma_c[0] == pytest.approx(0.02 * 100.0, rel=1e-12)
 
     def test_ratio_zero_r_with_sigma_raises(self, toy_acc, tmp_path):
@@ -1187,11 +1196,11 @@ class TestRatioConstraintBuilder:
         builder = RatioConstraintBuilder.from_csv(
             self._write_agg_csv(tmp_path), toy_acc,
             sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        num, den, den_coef, time = self._first_row(builder.build_static(toy_acc))
+        num, den, den_coef, time = self._first_row(builder.build(toy_acc))
         f = np.zeros(toy_acc.n_edges)
         f[num] = 100.0
         f[den] = 300.0
-        dyn = builder.build_dynamic(toy_acc, f, None, time)
+        dyn = _year(builder, toy_acc, f, None, time)
         expected = max(0.05 / 0.8, 0.02) * max(
             100.0 * len(num),
             -den_coef * 300.0 * len(den),
@@ -1248,7 +1257,7 @@ class TestRatioBoundBuilder:
         from pysuto.constraints import RatioBoundBuilder
         path    = self._write_bound_csv(tmp_path)
         builder = RatioBoundBuilder.from_csv(path, toy_acc)
-        block   = builder.build_static(toy_acc)
+        block   = builder.build(toy_acc)
         assert block.G_rows.shape[0] == 2, \
             f"Expected 2 rows (upper + lower); got {block.G_rows.shape[0]}"
 
@@ -1265,7 +1274,7 @@ class TestRatioBoundBuilder:
         from pysuto.constraints import RatioBoundBuilder
         path    = self._write_bound_csv(tmp_path, bu=2.0, bl=0.1)
         builder = RatioBoundBuilder.from_csv(path, toy_acc)
-        block   = builder.build_static(toy_acc)
+        block   = builder.build(toy_acc)
         G       = block.G_rows.toarray()
 
         # _write_bound_csv: a-edge (denominator) = Mining/A→Ore/A 2020 = eid 0,
@@ -1287,7 +1296,7 @@ class TestRatioBoundBuilder:
         from pysuto.constraints import RatioBoundBuilder
         path    = self._write_bound_csv(tmp_path)
         builder = RatioBoundBuilder.from_csv(path, toy_acc)
-        block   = builder.build_static(toy_acc)
+        block   = builder.build(toy_acc)
         assert (block.row_meta["sense"] == "le").all()
         assert block.row_meta["is_hard"].all()
 
@@ -1296,7 +1305,7 @@ class TestRatioBoundBuilder:
         from pysuto.constraints import RatioBoundBuilder
         path    = self._write_bound_csv(tmp_path)
         builder = RatioBoundBuilder.from_csv(path, toy_acc)
-        block   = builder.build_static(toy_acc)
+        block   = builder.build(toy_acc)
         assert np.all(block.sigma_c == 0.0)
 
     def test_signed_edge_carries_no_one_signed_hard_band(self, toy_acc, tmp_path):
@@ -1308,23 +1317,23 @@ class TestRatioBoundBuilder:
         pair still emits its two rows, and a band that spans zero stays hard."""
         from pysuto.constraints import RatioBoundBuilder
         path = self._write_bound_csv(tmp_path, bu=1.0, bl=0.995)
-        unsigned = RatioBoundBuilder.from_csv(path, toy_acc).build_static(toy_acc)
+        unsigned = RatioBoundBuilder.from_csv(path, toy_acc).build(toy_acc)
         assert unsigned.G_rows.shape[0] == 2
 
         toy_acc.bounds.l[2] = -1e6          # numerator Ore/A→Mining/A 2020 is signed
-        signed = RatioBoundBuilder.from_csv(path, toy_acc).build_static(toy_acc)
+        signed = RatioBoundBuilder.from_csv(path, toy_acc).build(toy_acc)
         assert signed.G_rows.shape[0] == 0
         assert signed.G_rows.shape[1] == toy_acc.n_edges
 
         spanning = self._write_bound_csv(tmp_path, bu=0.05, bl=-0.05)
-        kept = RatioBoundBuilder.from_csv(spanning, toy_acc).build_static(toy_acc)
+        kept = RatioBoundBuilder.from_csv(spanning, toy_acc).build(toy_acc)
         assert kept.G_rows.shape[0] == 2
 
         # an aggregated stock band (value_min = −k) spans zero and stays hard on a
         # signed numerator: one upper + one lower row per (region, year) bucket
         toy_acc.bounds.l[[4, 9]] = -1e6     # Mining/A→Waste/SB, the net-stock numerator
         stock = TestRatioConstraintBuilder._write_stock_bound_csv(tmp_path, value_max=0.05)
-        agg = RatioBoundBuilder.from_csv(stock, toy_acc).build_static(toy_acc)
+        agg = RatioBoundBuilder.from_csv(stock, toy_acc).build(toy_acc)
         assert agg.G_rows.shape[0] == 2 * len(toy_acc.time_range)
 
     # ── empty-band guard (regression: scrap dual-class collapse) ──
@@ -1368,7 +1377,7 @@ class TestRatioBoundBuilder:
         from pysuto.constraints import RatioBoundBuilder
         from pysuto.constraints.validate import validate_ratio_bounds
         path  = self._write_two_bound_csv(tmp_path, (0.4, 0.6), (0.9, 0.98))
-        block = RatioBoundBuilder.from_csv(path, toy_acc).build_static(toy_acc)
+        block = RatioBoundBuilder.from_csv(path, toy_acc).build(toy_acc)
         with pytest.raises(ValueError, match="empty interval"):
             validate_ratio_bounds(block.G_rows, block.row_meta)
 
@@ -1377,7 +1386,7 @@ class TestRatioBoundBuilder:
         from pysuto.constraints import RatioBoundBuilder
         from pysuto.constraints.validate import validate_ratio_bounds
         path  = self._write_bound_csv(tmp_path, bu=0.98, bl=0.4)
-        block = RatioBoundBuilder.from_csv(path, toy_acc).build_static(toy_acc)
+        block = RatioBoundBuilder.from_csv(path, toy_acc).build(toy_acc)
         validate_ratio_bounds(block.G_rows, block.row_meta)  # must not raise
 
     def test_value_min_gt_max_raises(self, toy_acc, tmp_path):
@@ -1423,7 +1432,7 @@ class TestRatioBoundBuilder:
                 "b_time": "2020", "b_valuation": "Mass",
                 "value_nominal": "0", "value_min": "-0.05", "value_max": "0.05",
             })
-        block = RatioBoundBuilder.from_csv(str(path), toy_acc).build_static(toy_acc)
+        block = RatioBoundBuilder.from_csv(str(path), toy_acc).build(toy_acc)
         assert block.G_rows.shape[0] == 2, "one (region,time,val) bucket × (upper, lower)"
         assert (block.row_meta["region"] == "A").all()   # set-scoped: region carried as a column
         G = block.G_rows.toarray()
@@ -1471,7 +1480,7 @@ class TestRatioBoundBuilder:
                 "value_nominal": "0.2", "value_min": str(bl), "value_max": str(bu),
             })
         block = RatioBoundBuilder.from_csv(str(path), toy_acc, kind="scrap_share") \
-                                 .build_static(toy_acc)
+                                 .build(toy_acc)
         assert block.G_rows.shape[0] == 2, "one bucket × (upper, lower)"
         assert block.row_meta["is_hard"].all() and (block.row_meta["sense"] == "le").all()
         G = block.G_rows.toarray()
@@ -1502,7 +1511,7 @@ class TestFlowBoundsBuilder:
         from pysuto.constraints import FlowBoundsBuilder
         toy_acc.bounds.l = toy_acc.bounds.l.copy()
         toy_acc.bounds.l[4] = -1e6
-        block = FlowBoundsBuilder().build_static(toy_acc)
+        block = FlowBoundsBuilder().build(toy_acc)
         G = block.G_rows.toarray()
         assert G.shape == (toy_acc.n_edges - 1, toy_acc.n_edges)
         assert not G[:, 4].any()
@@ -1516,7 +1525,7 @@ class TestFlowBoundsBuilder:
     def test_disabled_builder_emits_no_rows(self, toy_acc):
         """enforce_lower=False keeps the pre-ADR-0039 no-op."""
         from pysuto.constraints import FlowBoundsBuilder
-        block = FlowBoundsBuilder(enforce_lower=False).build_static(toy_acc)
+        block = FlowBoundsBuilder(enforce_lower=False).build(toy_acc)
         assert block.G_rows.shape[0] == 0
 
     def test_flow_bounds_carried_in_run(self, toy_acc, toy_agg_result):
@@ -1709,7 +1718,7 @@ class TestConstraintRunRegistry:
 # ---------------------------------------------------------------------------
 
 class TestRatioPerTimestepDeactivation:
-    """build_dynamic should flip σ_c (ratio_eq) / c (ratio_bound) for off-year
+    """rows_at should flip σ_c (ratio_eq) / c (ratio_bound) for off-year
     rows so per-t solves only see the in-year ratio constraints."""
 
     def _write_wildcard_params_csv(self, tmp_path, name="params.csv",
@@ -1750,11 +1759,11 @@ class TestRatioPerTimestepDeactivation:
         return str(path)
 
     def test_ratio_eq_sigma_c_inactive_for_off_year(self, toy_acc, tmp_path):
-        """build_dynamic at t=2020 sets σ_c=SIGMA_C_INACTIVE for 2021 rows."""
+        """rows_at at t=2020 sets σ_c=SIGMA_C_INACTIVE for 2021 rows."""
         from pysuto.constraints import RatioConstraintBuilder, SIGMA_C_INACTIVE
         path    = self._write_wildcard_params_csv(tmp_path)
         builder = RatioConstraintBuilder.from_csv(path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=1.0)
-        static  = builder.build_static(toy_acc)
+        static  = builder.build(toy_acc)
         # Sanity: wildcard expands to 2 rows (2020, 2021).
         assert static.G_rows.shape[0] == 2
         times = static.row_meta["time"].astype(str).to_numpy()
@@ -1762,7 +1771,7 @@ class TestRatioPerTimestepDeactivation:
 
         # f_agg = 1 everywhere → flow-space scale = max(1, r·1, abs_floor=1) = 1,
         # so the active row's σ_c equals the static σ_r.
-        dyn = builder.build_dynamic(toy_acc, np.ones(toy_acc.n_edges), None, "2020")
+        dyn = _year(builder, toy_acc, np.ones(toy_acc.n_edges), None, "2020")
         for i, t in enumerate(times):
             if t == "2020":
                 assert dyn.sigma_c[i] == static.sigma_c[i]
@@ -1773,16 +1782,16 @@ class TestRatioPerTimestepDeactivation:
         assert dyn.G_rows.shape == static.G_rows.shape
 
     def test_ratio_bound_c_inactive_for_off_year(self, toy_acc, tmp_path):
-        """build_dynamic at t=2020 sets c=BOUND_C_INACTIVE for 2021 rows."""
+        """rows_at at t=2020 sets c=BOUND_C_INACTIVE for 2021 rows."""
         from pysuto.constraints import RatioBoundBuilder, BOUND_C_INACTIVE
         path    = self._write_wildcard_params_csv(tmp_path, bl=0.1, bu=2.0)
         builder = RatioBoundBuilder.from_csv(path, toy_acc)
-        static  = builder.build_static(toy_acc)
+        static  = builder.build(toy_acc)
         # Wildcard expansion: 2 (years) × 2 (upper+lower) = 4 rows.
         assert static.G_rows.shape[0] == 4
         times = static.row_meta["time"].astype(str).to_numpy()
 
-        dyn = builder.build_dynamic(toy_acc, None, None, "2020")
+        dyn = _year(builder, toy_acc, None, None, "2020")
         for i, t in enumerate(times):
             if t == "2020":
                 assert dyn.c[i] == 0.0
@@ -1797,8 +1806,8 @@ class TestRatioPerTimestepDeactivation:
         from pysuto.constraints import RatioBoundBuilder
         path    = self._write_wildcard_params_csv(tmp_path, bl=0.1, bu=2.0)
         builder = RatioBoundBuilder.from_csv(path, toy_acc)
-        builder.build_static(toy_acc)
-        dyn = builder.build_dynamic(toy_acc, None, None, "2020")
+        builder.build(toy_acc)
+        dyn = _year(builder, toy_acc, None, None, "2020")
 
         x   = np.full(toy_acc.n_edges, 1e9)
         Ax  = dyn.G_rows @ x
@@ -1808,7 +1817,7 @@ class TestRatioPerTimestepDeactivation:
         assert np.all(Ax[inactive] <= dyn.c[inactive])
 
     def test_engine_per_t_dispatch_uses_dynamic(self, toy_acc, toy_agg_result, tmp_path):
-        """ConstraintEngine.run wires build_dynamic per timestep — verify the
+        """ConstraintEngine.run wires rows_at per timestep — verify the
         per-t sigma_c / c arrays differ between 2020 and 2021 solves."""
         from pysuto.constraints import (
             ConstraintEngine, MassBalanceBuilder,
@@ -1999,7 +2008,7 @@ class TestEnginePerTPartition:
                 "sigma_ck_value": "5.0", "sigma_ck_fraction": "",
             })
         builder = SumConstraintBuilder.from_csv(str(csv_path), toy_acc)
-        assert builder.build_static(toy_acc).row_meta["time"].isna().all()
+        assert builder.build(toy_acc).row_meta["time"].isna().all()
 
         engine = ConstraintEngine(toy_acc, storage_dir=str(tmp_path / "const"), sigma_a_cv_min=0.05, sigma_a_abs_floor=1e-6, sigma_c_cv_min=0.05, sigma_c_abs_floor=1e-3, nodata_anchor_cv=0.3)
         engine.register(builder)
@@ -2189,7 +2198,7 @@ class TestSupplyUseScaleTotal:
         block = SumConstraintBuilder.from_mask_anchor(
             toy_acc, mask=supply, anchor_values=f_agg,
             group_keys=self.GROUP_KEYS, sigma_cv=self.CV, id_prefix="supplytotout",
-        ).build_static(toy_acc)
+        ).build(toy_acc)
         rm = block.row_meta
 
         # supply edges {0,1,5,6} → one (Mining, region, year) group each = 4 rows
@@ -2219,7 +2228,7 @@ class TestSupplyUseScaleTotal:
         block = SumConstraintBuilder.from_mask_anchor(
             toy_acc, mask=use, anchor_values=f_agg,
             group_keys=self.GROUP_KEYS, sigma_cv=self.CV, id_prefix="usetotout",
-        ).build_static(toy_acc)
+        ).build(toy_acc)
         rm = block.row_meta
 
         assert block.G_rows.shape[0] == 4
@@ -2244,7 +2253,7 @@ class TestSupplyUseScaleTotal:
         block = SumConstraintBuilder.from_mask_anchor(
             acc, mask=use_mask, anchor_values=f_agg,
             group_keys=self.GROUP_KEYS, sigma_cv=self.CV, id_prefix="usetotout",
-        ).build_static(acc)
+        ).build(acc)
 
         assert block.G_rows.shape[0] == 1          # one flow node
         G = block.G_rows.toarray()
@@ -2265,7 +2274,7 @@ class TestSupplyUseScaleTotal:
         block = SumConstraintBuilder.from_mask_anchor(
             toy_acc, mask=supply, anchor_values=f_agg,
             group_keys=self.GROUP_KEYS, sigma_cv=self.CV, id_prefix="supplytotout",
-        ).build_static(toy_acc)
+        ).build(toy_acc)
         rm = block.row_meta
         assert block.G_rows.shape[0] == 3          # the zero group is skipped
         present = set(zip(rm["region"].astype(str), rm["time"].astype(str)))
@@ -2273,17 +2282,17 @@ class TestSupplyUseScaleTotal:
         assert present == {("A", "2020"), ("B", "2020"), ("A", "2021")}
 
     def test_scale_total_per_year_deactivation(self, toy_acc, toy_agg_result):
-        """Rows are year-locked: build_dynamic at 2020 deactivates 2021 rows."""
+        """Rows are year-locked: rows_at at 2020 deactivates 2021 rows."""
         from pysuto.constraints import SumConstraintBuilder, SIGMA_C_INACTIVE
         supply, _ = self._masks(toy_acc)
         builder = SumConstraintBuilder.from_mask_anchor(
             toy_acc, mask=supply, anchor_values=toy_agg_result.f_agg,
             group_keys=self.GROUP_KEYS, sigma_cv=self.CV, id_prefix="supplytotout",
         )
-        block = builder.build_static(toy_acc)
+        block = builder.build(toy_acc)
         rm    = block.row_meta
         zeros = np.zeros(toy_acc.n_edges)
-        b20   = builder.build_dynamic(toy_acc, zeros, zeros, "2020")
+        b20   = _year(builder, toy_acc, zeros, zeros, "2020")
         is2021 = (rm["time"].astype(str) == "2021").to_numpy()
         assert np.allclose(b20.sigma_c[is2021], SIGMA_C_INACTIVE, rtol=1e-12)
         assert np.allclose(b20.sigma_c[~is2021], block.sigma_c[~is2021], rtol=1e-12)
@@ -2297,7 +2306,7 @@ class TestSupplyUseScaleTotal:
         block = SumConstraintBuilder.from_mask_anchor(
             toy_acc_2val, mask=supply, anchor_values=f_agg,
             group_keys=self.GROUP_KEYS, sigma_cv=self.CV, id_prefix="supplytotout",
-        ).build_static(toy_acc_2val)
+        ).build(toy_acc_2val)
         rm = block.row_meta
         # Mining×{A,B} × {2020,2021} × {Mass,CC} = 8 rows
         assert block.G_rows.shape[0] == 8
@@ -2393,7 +2402,7 @@ class TestScrapLevelAnchor:
         return SumConstraintBuilder.from_mask_anchor(
             acc, mask=mask, anchor_values=f, group_keys=self.GROUP_KEYS,
             sigma_cv=self.CV, id_prefix=prefix, sigma_cv_resolver=resolver,
-        ).build_static(acc)
+        ).build(acc)
 
     @staticmethod
     def _edges(acc, frm, to):
@@ -2467,7 +2476,7 @@ class TestScrapLevelAnchor:
             acc, mask=(smelt | cfr), anchor_values=f,
             group_keys=("sector_from", "region_from", "time", "valuation"),
             sigma_cv=self.CV, id_prefix="scrapout",
-        ).build_static(acc)
+        ).build(acc)
         m20 = [i for i, r in merged.row_meta.iterrows()
                if r["region"] == "A" and str(r["time"]) == "2020"]
         assert len(m20) == 1
@@ -2529,9 +2538,9 @@ class TestScrapLevelAnchor:
             acc, mask=smelt, anchor_values=f, group_keys=self.GROUP_KEYS,
             sigma_cv=self.CV, id_prefix="smelterscrap",
         )
-        block = builder.build_static(acc)
+        block = builder.build(acc)
         zeros = np.zeros(acc.n_edges)
-        b20   = builder.build_dynamic(acc, zeros, zeros, "2020")
+        b20   = _year(builder, acc, zeros, zeros, "2020")
         is2021 = (block.row_meta["time"].astype(str) == "2021").to_numpy()
         assert np.allclose(b20.sigma_c[is2021], SIGMA_C_INACTIVE, rtol=1e-12)
         assert np.allclose(b20.sigma_c[~is2021], block.sigma_c[~is2021], rtol=1e-12)

@@ -3,7 +3,8 @@ import pandas as pd
 import numpy as np
 from types import SimpleNamespace
 
-from pysuto.conc import ConcordanceTable, WeightMatrix, node_ids
+from pysuto.acc import node_ids_of
+from pysuto.conc import ConcordanceTable, WeightMatrix, apply_fan_policy
 from pysuto.feedpipe import build_F_src, matched_raw_total
 
 # The Supply_Use vocabulary of the raw rows: each value mapped to the endpoint it
@@ -962,17 +963,80 @@ class TestFromRawRefuses:
                                       user_weights_df=uw, **maps)
 
 
-class TestNodeIds:
-    def test_resolves_tuples_in_row_order(self, mock_acc_struct):
-        ids = node_ids(mock_acc_struct.node_to_id,
-                       ["Refining", "Mining", "Ore"], ["P", "P", "F"], ["B", "A", "B"])
+class TestNodeIdsOf:
+    def test_resolves_rows_in_order_from_the_named_end(self, mock_acc_struct):
+        frame = pd.DataFrame({"root_sector_to": ["Refining", "Mining", "Ore"],
+                              "root_entity_to": ["P", "P", "F"],
+                              "root_region_to": ["B", "A", "B"]})
+        ids = node_ids_of(mock_acc_struct, frame, "to")
         np.testing.assert_array_equal(ids, [8, 0, 2])
         assert ids.dtype == np.int64
 
+    def test_a_prefix_selects_other_columns(self, mock_acc_struct):
+        frame = pd.DataFrame({"src_sector_from": ["Ore"], "src_entity_from": ["F"],
+                              "src_region_from": ["A"]})
+        np.testing.assert_array_equal(
+            node_ids_of(mock_acc_struct, frame, "from", prefix="src_"), [1])
+
     def test_an_unknown_node_raises_naming_it(self, mock_acc_struct):
+        frame = pd.DataFrame({"root_sector_from": ["Ore", "Smelting"],
+                              "root_entity_from": ["F", "F"],
+                              "root_region_from": ["A", "A"]})
         with pytest.raises(KeyError, match="Smelting"):
-            node_ids(mock_acc_struct.node_to_id,
-                     ["Ore", "Smelting"], ["F", "F"], ["A", "A"])
+            node_ids_of(mock_acc_struct, frame, "from")
+
+
+def _fan_tab(rows):
+    """Concordance rows ``(src_sector_to, root_sector_from, weight_mode, weight, raw_id)``
+    of one src edge, the other src and root columns constant."""
+    cols = {c: "x" for c in ConcordanceTable.SRC_COLS}
+    return pd.DataFrame([{**cols, "src_sector_to": s, "root_sector_from": r,
+                          "weight_mode": m, "weight_value": w, "raw_id": i}
+                         for s, r, m, w, i in rows])
+
+
+class TestApplyFanPolicyAlone:
+    def test_no_option_keeps_every_row(self):
+        tab = _fan_tab([("S", "a", "uniform", np.nan, 1),
+                        ("S", "b", "uniform", np.nan, 1)])
+        out, undistributed = apply_fan_policy(tab)
+        assert out.equals(tab)
+        assert undistributed == []
+
+    def test_unweighted_fan_leaves_and_its_raw_ids_are_listed(self):
+        tab = _fan_tab([("S", "a", "uniform", np.nan, 7),
+                        ("S", "b", "uniform", np.nan, 7)])
+        with pytest.warns(UserWarning, match="unweighted fan"):
+            out, undistributed = apply_fan_policy(tab, drop_unweighted_fans=True)
+        assert out.empty
+        assert undistributed == [7]
+
+    def test_weighted_fan_drops_its_uniform_legs(self):
+        tab = _fan_tab([("S", "a", "user", 0.5, 1), ("S", "b", "uniform", np.nan, 1)])
+        with pytest.warns(UserWarning, match="unweighted leg"):
+            out, undistributed = apply_fan_policy(tab, drop_unweighted_fans=True)
+        assert out["root_sector_from"].tolist() == ["a"]
+        assert undistributed == []
+
+    def test_a_fan_whose_weights_sum_to_zero_is_not_distributed(self):
+        tab = _fan_tab([("S", "a", "user", 0.0, 3),
+                        ("S", "b", "uniform", np.nan, 3)])
+        with pytest.warns(UserWarning, match="1 unweighted fan"):
+            out, undistributed = apply_fan_policy(tab, drop_unweighted_fans=True)
+        assert out.empty
+        assert undistributed == [3]
+
+    def test_leg_filter_keeps_the_required_supplier(self):
+        tab = _fan_tab([("S", "a", "uniform", np.nan, 1),
+                        ("S", "b", "uniform", np.nan, 1)])
+        with pytest.warns(UserWarning, match="dropped 1 cross-sector"):
+            out, _ = apply_fan_policy(tab, leg_filter={"S": "b"})
+        assert out["root_sector_from"].tolist() == ["b"]
+
+    def test_leg_filter_with_no_matching_leg_raises(self):
+        tab = _fan_tab([("S", "a", "uniform", np.nan, 1)])
+        with pytest.raises(ValueError, match="no root leg"):
+            apply_fan_policy(tab, leg_filter={"S": "z"})
 
 
 class TestConcordanceUnit:
