@@ -16,7 +16,7 @@ Public surface (re-exported here so call sites can keep using
 * :func:`make_run_id`             — ``{stage}_{ts}_{code}`` minter
 * :func:`build_sidecar`           — per-run ``metadata.json`` payload builder
 * :func:`stage_timer`             — marks a stage's start for the sidecar's wall time
-* :func:`stage_lock` / :class:`LockHeld` — the advisory lock a stage driver takes
+* :func:`stage_lock` / :func:`stage_locked` / :class:`LockHeld` — the advisory lock a stage driver takes
 
 Every output registry shares one run-id pattern and one sidecar schema,
 defined in :class:`BaseOutputRegistry`:
@@ -45,7 +45,7 @@ from .optim        import OptimRunRegistry
 from .uncprop      import UncPropRunRegistry
 from .psut         import PsutRunRegistry
 from .sweep        import SweepRunRegistry
-from .lock         import LockHeld, stage_lock
+from .lock         import LockHeld, stage_lock, stage_locked
 
 __all__ = [
     "BaseOutputRegistry",
@@ -66,4 +66,5 @@ __all__ = [
     "stage_timer",
     "LockHeld",
     "stage_lock",
+    "stage_locked",
 ]

@@ -10,7 +10,7 @@ run directory may leave ``<data-dir>/proc`` (``relocatable``, a sweep's scratch 
 and which flags are its own. Three consumers read it and keep no copy:
 
 * ``python -m pysuto <step>`` (:mod:`pysuto.__main__`): :meth:`Step.add_arguments`
-  builds the subcommand and :meth:`Step.execute` runs it under the stage lock;
+  builds the subcommand and :meth:`Step.execute` runs it (the stage function holds the lock);
 * :class:`pysuto.pipeline.Pipeline`: it starts each step as a fresh child
   ``python -m pysuto <step> ...`` with the command line :meth:`Step.argv` writes,
   so the pipeline and the person at the shell speak one grammar;
@@ -30,8 +30,6 @@ from pysuto.case import add_case_arg, case_from_args
 from pysuto.config import load_config
 from pysuto.knobs import add_knob_args, overrides_from_cli, write_run_id
 from pysuto.logging import start_run_log
-from pysuto.registry import stage_lock
-from pysuto.registry.lock import children_join
 
 
 @dataclass(frozen=True)
@@ -161,7 +159,8 @@ class Step:
         """Run this stage in this process and return its run id (``feed``: the feed run
         ids, one per line). ``knobs`` are the overrides, which the stage function applies
         to its knobs; ``dirs`` maps a stage to its run directory; ``options`` are the
-        values of this step's flags. Takes no lock and starts no log."""
+        values of this step's flags. The stage function takes the stage lock; this starts
+        no log."""
         # cycle: stages imports DataLayout from this module
         from pysuto import stages
         kwargs = {f"{s}_dir": path for s, path in (dirs or {}).items()
@@ -173,8 +172,8 @@ class Step:
                                             **kwargs)
 
     def execute(self, args, parser) -> str:
-        """Run the step ``args`` (the parsed subcommand) describe, under the stage lock
-        of its data dir, and return its run id. A bad ``--set`` or case ends the command
+        """Run the step ``args`` (the parsed subcommand) describe and return its run id
+        (the stage function holds the stage lock of the data dir). A bad ``--set`` or case ends the command
         through ``parser.error`` (exit 2) before anything is loaded."""
         case = case_from_args(parser, args)
         layout = DataLayout(args.data_dir)
@@ -191,14 +190,10 @@ class Step:
                 if getattr(args, f"{s}_dir") is not None}
         options = {f.dest: getattr(args, f.dest) for f in self.flags
                    if getattr(args, f.dest) is not None}
-        # registries have no locking: the stage lock serialises the steps, and the
-        # processes a step starts (copper's Stage 1 builders) join its hold
-        with stage_lock(self.name, root=layout.proc) as lock_path, \
-                children_join(lock_path):
-            start_run_log(layout.data_dir, f"step_{self.name}")
-            run_id = self.run(case, args.upstream if self.upstream else None,
-                              args.label or case.id, knobs, data_dir=args.data_dir,
-                              dirs=dirs, **options)
+        start_run_log(layout.data_dir, f"step_{self.name}")
+        run_id = self.run(case, args.upstream if self.upstream else None,
+                          args.label or case.id, knobs, data_dir=args.data_dir,
+                          dirs=dirs, **options)
         write_run_id(args.run_id_file, run_id)
         return run_id
 

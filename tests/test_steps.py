@@ -209,35 +209,12 @@ def test_a_section_knob_reaches_the_stage_as_an_override(tmp_path, monkeypatch):
 def test_a_step_refuses_to_start_while_the_data_dir_s_lock_is_held(
         name, args, tmp_path, monkeypatch):
     from pysuto import steps
-    from pysuto.registry import LockHeld, stage_lock
+    from lock_holder import held_by_another_thread
+    from pysuto.registry import LockHeld
     monkeypatch.setattr(steps, "start_run_log", lambda *a: None)
-    with stage_lock("held_by_test", root=str(tmp_path / "proc")):
+    with held_by_another_thread(str(tmp_path / "proc")):
         with pytest.raises(LockHeld, match="held_by_test"):
             main([name, "--case", "toy", "--data-dir", str(tmp_path), *args])
-
-
-def test_the_feed_step_lets_the_builders_its_hook_starts_join_its_lock(
-        tmp_path, monkeypatch):
-    """A Stage 1 hook (copper's) starts builder scripts that take the stage lock; run as a
-    subcommand by hand, the feed step holds the lock and its children join that hold."""
-    import subprocess
-    import sys
-    from pysuto import steps
-    from pysuto.registry.lock import HOLDER_ENV
-    monkeypatch.delenv(HOLDER_ENV, raising=False)       # not inside another holder
-    monkeypatch.setattr(steps, "start_run_log", lambda *a: None)
-    proc = str(tmp_path / "proc")
-    child = ("import sys; from pysuto.registry import stage_lock\n"
-             "with stage_lock('build_trade_shares', root=sys.argv[1]): pass\n")
-
-    def hook(case, up, label, **kw):
-        done = subprocess.run([sys.executable, "-c", child, proc],
-                              capture_output=True, text=True)
-        assert done.returncode == 0, done.stderr
-        return "feed_x"
-
-    monkeypatch.setattr("pysuto.stages.run_feed", hook)
-    assert main(["feed", "--case", "toy", "--data-dir", str(tmp_path)]) == 0
 
 
 # ---------------------------------------------------------------------------

@@ -80,6 +80,7 @@ from pysuto.registry import (
     OptimRunRegistry,
     PsutRunRegistry,
     UncPropRunRegistry,
+    stage_locked,
     stage_timer,
 )
 from pysuto.clarabel_backend import ClarabelBackend
@@ -264,6 +265,11 @@ def upstream_run_id(sidecar: dict, key: str) -> str:
     return value
 
 
+def _locked(name: str):
+    """The stage lock of the run tree's ``proc``, held for the whole stage call."""
+    return stage_locked(name, lambda args: str(args["self"].root / "proc"))
+
+
 @dataclass(frozen=True)
 class ToyRun:
     """One toy chain in a run tree: where it lives, which case it runs and under which
@@ -333,6 +339,7 @@ class ToyRun:
         return ConstraintRunRegistry(str(tree["const"])).load(
             upstream_run_id(sidecar, "const_run_id"))
 
+    @_locked("feed")
     def stage1(self, seed: int = SEED, coproduct: bool = False) -> "dict[str, str]":
         """Stage 1: :func:`~pysuto.tutorial.toy_world.run_stage1`, at the case's Lp
         exponent. The core chain only: a variant would write the core's feeds, so it
@@ -363,6 +370,7 @@ class ToyRun:
         return run_const(self.case, imp_run_id, self.label, data_dir=str(self.root),
                          logger=_log)
 
+    @_locked("opt")
     @stage_timer()
     def stage4(self, const_run_id: Optional[str] = None) -> str:
         """Stage 4: one QP per year from the cold prior, solved by Clarabel at the ADR
@@ -401,6 +409,7 @@ class ToyRun:
                   ", ".join(f"{t} {r.solver_status}" for t, r in results.items()))
         return run_id
 
+    @_locked("uncprop")
     @stage_timer()
     def stage5(self, opt_run_id: Optional[str] = None) -> str:
         """Stage 5: the posterior σ and the (1 − α) interval of every edge at the QP's
@@ -415,6 +424,7 @@ class ToyRun:
         _log.info("stage 5: %s", run_id)
         return run_id
 
+    @_locked("psut")
     @stage_timer()
     def stage6(self, opt_run_id: Optional[str] = None, png: bool = True) -> str:
         """Stage 6: the tidy PSUT of the opt run, persisted; its market-share PIOT up to

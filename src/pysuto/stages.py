@@ -14,9 +14,9 @@ The bodies of the stages as library functions over a :class:`pysuto.case.CaseSpe
 * :func:`run_uncprop` — Stage 5: the posterior σ and intervals of an opt run.
 * :func:`run_psut` — Stage 6: the tidy PSUT of an opt run, optionally its Sankeys.
 
-The command ``python -m pysuto <step>`` keeps the argument parsing, the stage lock, the
-log handler and the knob protocol (:mod:`pysuto.steps`, the one table of the stages) and
-calls these functions with the case object it resolved; each step of
+Every function holds the stage lock of ``<data_dir>/proc`` for its call (#261). The
+command ``python -m pysuto <step>`` keeps the argument parsing, the log handler and the
+knob protocol (:mod:`pysuto.steps`, the one table of the stages) and calls these functions with the case object it resolved; each step of
 ``python -m pysuto run`` is the same command in a child process of its own
 (:mod:`pysuto.pipeline`). The library never imports ``pysuto.tutorial``
 (architecture.md). A case declares every value Stages 2 and 3 read as a field of its
@@ -53,12 +53,20 @@ from pysuto.logging import get_logger
 from pysuto.psut import PSUT
 from pysuto.registry import (ConstraintRunRegistry, DataFeedRegistry,
                              ImputationRunRegistry, OptimRunRegistry, PsutRunRegistry,
-                             stage_timer)
+                             stage_locked, stage_timer)
 from pysuto.solver import Solver
 from pysuto.steps import DataLayout
 from pysuto.uncprop import KalmanUncProp
 
 
+def _locked(name: str):
+    """The stage lock of ``<data_dir>/proc`` for the whole call: registries have no
+    locking of their own, so a second live driver is refused (:class:`LockHeld`) and the
+    processes the stage starts join the hold. Every ``run_*`` wears it."""
+    return stage_locked(name, lambda args: DataLayout(args["data_dir"]).proc)
+
+
+@_locked("feed")
 def run_feed(case: CaseSpec, upstream=None, label: str = "", *,
              data_dir: str = "data") -> str:
     """Run the case's Stage 1 hook on ``data_dir``; return the feed run ids it registered,
@@ -67,6 +75,7 @@ def run_feed(case: CaseSpec, upstream=None, label: str = "", *,
     return "\n".join(case.stage1(data_dir).values())
 
 
+@_locked("imp")
 @stage_timer()
 def run_imp(case: CaseSpec, feed_ids: list, label: str,
             overrides: Optional[dict] = None, *, data_dir: str = "data",
@@ -211,6 +220,7 @@ def run_imp(case: CaseSpec, feed_ids: list, label: str,
     return run_id
 
 
+@_locked("const")
 @stage_timer()
 def run_const(case: CaseSpec, imp_run_id: str, label: str,
               overrides: Optional[dict] = None, *, data_dir: str = "data",
@@ -343,6 +353,7 @@ def run_const(case: CaseSpec, imp_run_id: str, label: str,
 FIGS_DIR = os.path.join("figs", "psut")
 
 
+@_locked("opt")
 @stage_timer()
 def run_opt(case: CaseSpec, const_run_id: str, label: str = "",
             overrides: Optional[dict] = None, *, prior_mode: str = "cold",
@@ -443,6 +454,7 @@ def run_opt(case: CaseSpec, const_run_id: str, label: str = "",
     return optim_run_id
 
 
+@_locked("uncprop")
 @stage_timer()
 def run_uncprop(case: CaseSpec, opt_run_id: str, label: str = "",
                 overrides: Optional[dict] = None, *, data_dir: str = "data",
@@ -511,6 +523,7 @@ def run_uncprop(case: CaseSpec, opt_run_id: str, label: str = "",
     return uncprop_run_id
 
 
+@_locked("psut")
 @stage_timer()
 def run_psut(case: CaseSpec, opt_run_id: str, label: str = "",
              primary: Optional[str] = None, timesteps: Optional[list] = None, *,

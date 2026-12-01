@@ -312,7 +312,7 @@ python -m pysuto opt --case scripts/copper.py --data-dir data --const-run-id <id
     --set TOL_GAP_REL=1e-6 --set QP_VARIABLES=flows
 ```
 
-Every stage subcommand takes `--case` (required), `--data-dir` (required), `--label` (default the case id) and `--run-id-file`, and prints the run id it persisted (`feed`: the feed run ids, one per line). It takes the stage lock of `<data-dir>/proc`. What differs between stages follows from the table:
+Every stage subcommand takes `--case` (required), `--data-dir` (required), `--label` (default the case id) and `--run-id-file`, and prints the run id it persisted (`feed`: the feed run ids, one per line). The stage function it calls holds the stage lock of `<data-dir>/proc` (#261), so a notebook that calls `pysuto.stages.run_*` is refused the same way. What differs between stages follows from the table:
 
 | Option | `feed` | `imp` (2) | `const` (3) | `opt` (4) | `uncprop` (5) | `psut` (6) |
 |---|---|---|---|---|---|---|

@@ -28,6 +28,9 @@ from pysuto.registry.lock import HOLDER_ENV
 from pysuto.input_registry import InputRegistries
 from pysuto.registry import LockHeld
 
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from lock_holder import held_by_another_thread  # noqa: E402
+
 _SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 sys.path.insert(0, str(_SCRIPTS / "parse" / "baci_parse"))
 sys.path.insert(0, str(_SCRIPTS / "parse"))
@@ -58,7 +61,7 @@ def _feed_run(proc, label, stamp, baci_version=None):
 # ---------------------------------------------------------------------------
 
 def test_a_hand_run_holds_the_stage_lock_and_a_second_one_is_refused(tmp_path):
-    with stage_lock("build_trade_shares", root=str(tmp_path / "proc")):
+    with held_by_another_thread(str(tmp_path / "proc"), "build_trade_shares"):
         assert (tmp_path / "proc" / ".stage.lock").is_file()
         with pytest.raises(LockHeld, match="build_trade_shares"):
             with stage_lock("build_ore_grade", root=str(tmp_path / "proc")):
