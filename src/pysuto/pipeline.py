@@ -67,7 +67,8 @@ from pysuto.case import case_reference, resolve_case
 from pysuto.logging import get_logger, utf8_stdio_env
 from pysuto.registry import SweepRunRegistry, stage_lock
 from pysuto.registry.lock import HOLDER_ENV
-from pysuto.steps import ALL_STEPS, STEP_TABLE, DataLayout, find_step
+from pysuto.layout import DataLayout
+from pysuto.steps import ALL_STEPS, STEP_TABLE, find_step
 
 _log = get_logger("pysuto.pipeline")
 

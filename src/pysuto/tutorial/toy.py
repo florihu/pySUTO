@@ -83,10 +83,11 @@ from pysuto.registry import (
     stage_timer,
 )
 from pysuto.clarabel_backend import ClarabelBackend
+from pysuto.diag.psut import write_sankey
 from pysuto.solver import Solver
 from pysuto.stages import run_const, run_imp
 from pysuto.tutorial.toy_world import (
-    ACC_ID, CONTENT, FEED_IDS, SEED, UNITS, SyntheticFeed, load_acc,
+    ACC_ID, CONTENT, FEED_IDS, SEED, SyntheticFeed, load_acc,
     register_synthetic_feed, run_stage1, run_tree)
 from pysuto.uncprop import KalmanUncProp
 
@@ -423,8 +424,7 @@ class ToyRun:
         beside the PSUT run (Plotly, kaleido). Returns the psut run id."""
         tree = self.tree
         opt_run_id = opt_run_id or self.latest("opt")
-        psut = PSUT.from_opt_run(opt_run_id, primary=CONTENT, opt_dir=str(tree["opt"]),
-                                 const_dir=str(tree["const"]), acc_dir=str(tree["acc"]))
+        psut = PSUT.from_opt_run(opt_run_id, data_dir=str(self.root), primary=CONTENT)
         run_id = PsutRunRegistry(str(tree["psut"])).register(
             psut,
             parents = {"inputs":   {"acc": psut.acc_ref},
@@ -438,16 +438,8 @@ class ToyRun:
         _log.info("stage 6: %s; PIOT %s — Z %s, A %s, L %s", run_id, period,
                   piot.Z(period).shape, piot.A(period).shape, piot.L(period).shape)
         if png:
-            path = tree["psut"] / run_id / f"sankey_supply_use_{period}_{CONTENT}.png"
-            try:
-                psut.sankey(period, unit=UNITS[CONTENT]).write_image(
-                    str(path), width=1400, height=800, scale=1.5)
-            except Exception as exc:
-                raise RuntimeError(
-                    f"stage 6: the Sankey PNG {path} was requested and could not be "
-                    f"written ({type(exc).__name__}: {exc}); kaleido needs Chrome or "
-                    f"Chromium (`plotly_get_chrome`), or pass png=False") from exc
-            _log.info("stage 6: Sankey → %s", path)
+            stem = tree["psut"] / run_id / f"sankey_supply_use_{period}_{CONTENT}"
+            write_sankey(psut, period, str(stem), html=False, strict_png=True)
         return run_id
 
 

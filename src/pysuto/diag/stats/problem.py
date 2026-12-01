@@ -41,7 +41,8 @@ from pysuto import acc_store
 from pysuto.constraints.naming import (
     SENSE_LE, TYPE_BOUND, TYPE_MASSBAL, TYPE_RATIO, TYPE_SUM,
 )
-from pysuto.registry import ConstraintRunRegistry, ImputationRunRegistry, OptimRunRegistry
+from pysuto.optrun import load_opt_run
+from pysuto.registry import ImputationRunRegistry
 from pysuto.uncprop import DEFAULT_BIND_TOL as BIND_TOL_KT
 
 # Provenance categories in display order; an imputer outside the list is
@@ -170,19 +171,14 @@ class ProblemStatsDiagnostic:
     ) -> "ProblemStatsDiagnostic":
         """Follow the opt run's ``parents.upstream`` to its const and imp runs
         and load the year from disk."""
-        opt_reg  = OptimRunRegistry(opt_dir)
-        upstream = opt_reg.load_sidecar(opt_run_id).get("parents", {}).get("upstream", {})
-        const_run_id = upstream.get("const_run_id")
-        if not const_run_id:
-            raise KeyError(f"opt run '{opt_run_id}' sidecar lacks "
-                           "parents.upstream.const_run_id")
-        const_run = ConstraintRunRegistry(const_dir).load(const_run_id)
+        run = load_opt_run(opt_run_id, opt_dir=opt_dir, const_dir=const_dir)
+        const_run = run.const_run
         if not const_run.agg_id:
-            raise KeyError(f"const run '{const_run_id}' records no imp run "
+            raise KeyError(f"const run '{const_run.run_id}' records no imp run "
                            "(parents.upstream)")
         imp_result = ImputationRunRegistry(imp_dir).load(const_run.agg_id)
         acc = acc_store.load(id=const_run.acc_id, storage_dir=acc_dir)
-        results = opt_reg.load(opt_run_id)
+        results = run.solution.periods
         if year not in results:
             raise KeyError(f"opt run '{opt_run_id}' has no period {year!r}")
         return cls(results[year], const_run, imp_result, acc, year, chain_order)

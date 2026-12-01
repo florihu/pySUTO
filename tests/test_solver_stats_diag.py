@@ -20,6 +20,7 @@ import pytest
 
 from pysuto._conditioning import Conditioning
 from pysuto.diag import SolverStatsDiagnostic
+from pysuto.optrun import OptRun, OptSolution
 
 
 # ---------------------------------------------------------------------------
@@ -78,9 +79,31 @@ class Res96Stub:
     c_star = np.array([100, 0, 0, 52], dtype=float)
 
 
+def _stats(results, constraint_run, acc_struct=None, years=None, conditioning=None):
+    """A ``SolverStatsDiagnostic`` of stub per-year results that hold global-length
+    vectors: each year keeps its own edges (``AccStub``'s ``time``) and rows
+    (``row_meta["time"]``) as the year-local ``OptimResult`` the opt run stores."""
+    from types import SimpleNamespace
+    edge_time = AccStub().edge_meta["time"].to_numpy()
+    row_time = constraint_run.row_meta["time"].astype(str).to_numpy()
+    periods = {}
+    for y, stub in results.items():
+        cols = np.flatnonzero(edge_time == str(y))
+        rows = np.flatnonzero(row_time == str(y))
+        glob_ap = getattr(stub, "a_prior", None)
+        resid = getattr(stub, "residuals", np.zeros(len(row_time)))
+        periods[y] = SimpleNamespace(
+            F_opt=np.asarray(stub.F_opt)[cols], c_star=np.asarray(stub.c_star)[rows],
+            residuals=np.asarray(resid)[rows], cols_t=cols, rows_t=rows,
+            a_prior=None if glob_ap is None else np.asarray(glob_ap)[cols])
+    run = OptRun(OptSolution.from_periods(periods, constraint_run), constraint_run,
+                 conditioning or Conditioning())
+    return SolverStatsDiagnostic(run, acc_struct, years=years)
+
+
 @pytest.fixture
 def diag():
-    return SolverStatsDiagnostic(
+    return _stats(
         {"1995": ResStub(), "1996": Res96Stub()}, CRStub(), AccStub(),
         years=("1995",),
     )
@@ -99,14 +122,14 @@ _CONST_COLS = ["constraint_id", "type", "variant", "sense", "is_hard", "valuatio
 # ---------------------------------------------------------------------------
 
 def test_years_all_resolves_to_result_keys():
-    d = SolverStatsDiagnostic(
+    d = _stats(
         {"1995": ResStub(), "1996": Res96Stub()}, CRStub(), AccStub(), years="all",
     )
     assert d.years == ["1995", "1996"]
 
 
 def test_years_accept_ints():
-    d = SolverStatsDiagnostic(
+    d = _stats(
         {"1995": ResStub()}, CRStub(), AccStub(), years=(1995,),
     )
     assert d.years == ["1995"]
@@ -114,7 +137,7 @@ def test_years_accept_ints():
 
 def test_unknown_year_raises():
     with pytest.raises(KeyError, match="2024"):
-        SolverStatsDiagnostic({"1995": ResStub()}, CRStub(), AccStub(), years=("2024",))
+        _stats({"1995": ResStub()}, CRStub(), AccStub(), years=("2024",))
 
 
 # ---------------------------------------------------------------------------
@@ -153,7 +176,7 @@ def test_edge_table_sigma_zero_is_conditioned_like_the_qp(diag):
 def test_the_frames_divide_by_the_floors_the_solver_recorded():
     """A recorded σ_a floor and σ_c floor reach z, so Σz² is the QP's objective where
     a floor binds (U4-S5-1). Soft σ_c are 10 (sumA) and 2 (ratioA); hard rows keep theirs."""
-    d = SolverStatsDiagnostic(
+    d = _stats(
         {"1995": ResStub(), "1996": Res96Stub()}, CRStub(), AccStub(), years=("1995",),
         conditioning=Conditioning(sigma_a_floor_abs=0.5, sigma_c_floor=4.0))
     e = d.edge_table("1995").set_index("edge_id")
@@ -217,7 +240,7 @@ def test_constraint_table_missing_valuation_nan(diag):
 # ---------------------------------------------------------------------------
 
 def test_write_emits_pair_per_year(tmp_path):
-    d = SolverStatsDiagnostic(
+    d = _stats(
         {"1995": ResStub(), "1996": Res96Stub()}, CRStub(), AccStub(), years="all",
     )
     paths = d.write(str(tmp_path))
@@ -243,14 +266,13 @@ class Res96WithResid(Res96Stub):
 
 
 class WarmRes(ResStub):
-    """Legacy full-length per-period prior: e0 moved to 11 (a0 was 10)."""
+    """The period's prior (global-length here): e0 moved to 11 (a0 was 10)."""
     a_prior = np.array([11, 0, 5, 3, 7, 0, 8, 9, 0], dtype=float)
-    cols_t = None
 
 
 @pytest.fixture
 def frames_diag():
-    return SolverStatsDiagnostic(
+    return _stats(
         {"1995": ResWithResid(), "1996": Res96WithResid()}, CRStub(), AccStub(), years="all",
     )
 
@@ -289,7 +311,7 @@ def test_constraint_frame_lhs_prior_t_cold_equals_lhs_prior(frames_diag):
 
 
 def test_constraint_frame_lhs_prior_t_warm_differs():
-    d = SolverStatsDiagnostic({"1995": WarmRes(), "1996": Res96Stub()}, CRStub(), AccStub(), years="all")
+    d = _stats({"1995": WarmRes(), "1996": Res96Stub()}, CRStub(), AccStub(), years="all")
     cf = d.constraint_frame().set_index("constraint_id")
     assert cf.loc["sumA", "lhs_prior"] == pytest.approx(25.0)      # G·a0 (CSV column, frozen)
     assert cf.loc["sumA", "lhs_prior_t"] == pytest.approx(26.0)    # G·a_prior(1995)
@@ -305,7 +327,7 @@ def test_constraint_frame_unidentified_rows_get_minus_one():
             {"constraint_id": "mbA",   "type": "massbal", "variant": "massbal", "sense": "eq", "is_hard": True, "time": "1995", "valuation": "Mass"},
             {"constraint_id": "effB",  "type": "ratio", "variant": "effx",   "sense": "eq", "is_hard": False, "time": "1995", "valuation": "CC"},
         ])
-    d = SolverStatsDiagnostic({"1995": ResWithResid()}, CRDup(), AccStub(), years="all")
+    d = _stats({"1995": ResWithResid()}, CRDup(), AccStub(), years="all")
     cf = d.constraint_frame().set_index("constraint_id")
     assert cf.loc["effA", "identity"] == -1 and cf.loc["effB", "identity"] == -1
     assert cf.loc["sumA", "identity"] >= 0 and cf.loc["mbA", "identity"] >= 0
@@ -326,7 +348,7 @@ def test_edge_frame_identity_and_label(frames_diag):
 
 
 def test_acc_none_disables_only_the_edge_side():
-    d = SolverStatsDiagnostic({"1995": ResWithResid()}, CRStub(), None, years="all")
+    d = _stats({"1995": ResWithResid()}, CRStub(), None, years="all")
     assert d.edge_frame() is None
     with pytest.raises(RuntimeError, match="edge_meta"):
         d.edge_table("1995")
