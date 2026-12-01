@@ -22,8 +22,10 @@ import pandas as pd
 import pytest
 import scipy.sparse as sp
 
+from pysuto._conditioning import Conditioning
 from pysuto.diag.stats import UncPropStatsDiagnostic
 from pysuto.diag.stats.uncprop import classify_priors, quadrant
+from pysuto.uncprop import PeriodDiagnostics, UncPropConfig
 
 
 # ---------------------------------------------------------------------------
@@ -51,14 +53,32 @@ def _cr(sigma_a=(2, 1, 1, 2, 1, 1)):
     )
 
 
+def _diag(n_rows_kept=0, n_bound_active=0):
+    return PeriodDiagnostics(
+        trace_prior=0.0, trace_post=0.0, max_resid_hard=0.0, psd_min_diag=0.0, kappa_max=0.0,
+        n_bound_active=n_bound_active, n_bands_binding=0, n_hard_dependent=0,
+        n_rows_kept=n_rows_kept, n_scale_totals_left_out=0, n_forced_pinned=0,
+        n_forced_free=0)
+
+
+def _ts(sigma_a_star, **kw):
+    """A year of a persisted uncprop run: the active set defaults to nothing pinned,
+    no lower-bound row and every row kept."""
+    n = len(sigma_a_star)
+    return SimpleNamespace(**{
+        "sigma_a_star": sigma_a_star, "bound_active": np.zeros(n, dtype=bool),
+        "lower_bound": np.full(n, np.nan), "keep": np.ones(3, dtype=bool),
+        "diagnostics": _diag(), **kw})
+
+
 def _unc():
     ts = {
-        "1995": SimpleNamespace(sigma_a_star=np.array([1.0, 1.0, 0.5]),
+        "1995": _ts(sigma_a_star=np.array([1.0, 1.0, 0.5]),
                                 lower=np.array([0.0, 2.5, 2.0]),
                                 upper=np.array([4.0, 6.5, 4.0]),
                                 cols_t=np.array([0, 1, 2]),
                                 bound_active=np.array([False, False, False])),
-        "1996": SimpleNamespace(sigma_a_star=np.array([2.0, 0.0, 1.0]),
+        "1996": _ts(sigma_a_star=np.array([2.0, 0.0, 1.0]),
                                 lower=np.array([2.0, 0.0, 7.0]),
                                 upper=np.array([10.0, 0.0, 11.0]),
                                 cols_t=np.array([3, 4, 5]),
@@ -155,12 +175,19 @@ def test_bound_active_is_stage5s_persisted_mask(frame):
                                   [False, False, False, False, True, False])
 
 
-def test_no_persisted_mask_means_nothing_pinned():
+def test_a_run_without_the_persisted_active_set_is_refused():
     unc = _unc()
-    for ts in unc.per_timestep.values():
-        ts.bound_active = None                                      # the full-G path
-    f = UncPropStatsDiagnostic(unc, _opt(), _cr()).edge_frame()
-    assert not f["bound_active"].any()
+    unc.per_timestep["1996"].lower_bound = None                     # written before #256
+    with pytest.raises(ValueError, match="re-run Stage 5"):
+        UncPropStatsDiagnostic(unc, _opt(), _cr())
+
+
+def test_the_lower_bounds_are_the_persisted_ones_scattered_through_cols_t():
+    unc = _unc()
+    unc.per_timestep["1995"].lower_bound = np.array([np.nan, 2.0, 0.0])
+    unc.per_timestep["1996"].lower_bound = np.array([np.nan, 0.5, np.nan])
+    got = UncPropStatsDiagnostic(unc, _opt(), _cr())._lower_bounds()
+    np.testing.assert_array_equal(got, [np.nan, 2.0, 0.0, np.nan, 0.5, np.nan])
 
 
 def test_prior_classes(frame):
@@ -189,13 +216,16 @@ def test_without_imp_and_acc_every_edge_is_one_class_and_valuation():
 def test_sigma_a_is_conditioned_with_the_given_floor():
     cr = _cr(sigma_a=(0.1, 1, 1, 2, 1, 1))
     f = UncPropStatsDiagnostic(_unc(), _opt(), cr,
-                               conditioning={"sigma_a_floor_abs": 0.5}).edge_frame()
+                               config=UncPropConfig(conditioning=Conditioning(
+                                   sigma_a_floor_abs=0.5))).edge_frame()
     assert f.loc[f["edge_id"] == 0, "sigma_a"].item() == pytest.approx(0.5)
 
 
 def test_legacy_full_length_arrays_cover_every_edge():
     unc = SimpleNamespace(alpha=0.05, per_timestep={"1995": SimpleNamespace(
-        sigma_a_star=np.ones(6), lower=np.zeros(6), upper=np.ones(6), cols_t=None)})
+        sigma_a_star=np.ones(6), lower=np.zeros(6), upper=np.ones(6), cols_t=None,
+        bound_active=np.zeros(6, dtype=bool), lower_bound=np.full(6, np.nan),
+        keep=np.ones(3, dtype=bool), diagnostics=_diag())})
     opt = {"1995": SimpleNamespace(F_opt=np.arange(6, dtype=float), a_prior=None,
                                    cols_t=None)}
     f = UncPropStatsDiagnostic(unc, opt, _cr()).edge_frame()
@@ -337,7 +367,7 @@ def _with_counts(n_rows_kept):
     soft rows to read, so ``birge()`` runs on the stubs."""
     unc = _unc()
     for ts in unc.per_timestep.values():
-        ts.diagnostics = {"n_rows_kept": n_rows_kept, "n_bound_active": 0}
+        ts.diagnostics = _diag(n_rows_kept=n_rows_kept)
     cr = _cr()
     cr.timestep_data = {}
     cr.row_meta = cr.row_meta.assign(sense=["le", "le", "eq"], is_hard=True)
@@ -354,9 +384,9 @@ def test_a_warm_run_without_its_a_prior_cannot_take_a0_for_the_prior():
     opt = _opt()
     del opt["1995"].a_prior
     with pytest.raises(ValueError, match="prior_mode='warm'"):
-        UncPropStatsDiagnostic(_unc(), opt, _cr(), conditioning={"prior_mode": "warm"}) \
+        UncPropStatsDiagnostic(_unc(), opt, _cr(), config=UncPropConfig(prior_mode="warm")) \
             .edge_frame()
-    cold = UncPropStatsDiagnostic(_unc(), opt, _cr(), conditioning={"prior_mode": "cold"})
+    cold = UncPropStatsDiagnostic(_unc(), opt, _cr(), config=UncPropConfig(prior_mode="cold"))
     np.testing.assert_array_equal(cold.edge_frame().query("year == '1995'")["a_prior"],
                                   [10.0, 4.0, 0.0])
 
@@ -365,12 +395,3 @@ def test_the_birge_ratio_is_undefined_without_degrees_of_freedom():
     unc, cr = _with_counts(0)
     with pytest.raises(ValueError, match="degrees of freedom"):
         UncPropStatsDiagnostic(unc, _opt(), cr).birge()
-
-
-def test_a_stage_config_without_bind_tol_or_sigma_c_floor_is_logged(caplog):
-    unc, cr = _with_counts(3)
-    with caplog.at_level("WARNING"):
-        b = UncPropStatsDiagnostic(unc, _opt(), cr,
-                                   conditioning={"sigma_a_floor_abs": 1e-8}).birge()
-    assert "bind_tol, sigma_c_floor" in caplog.text
-    assert b.loc[b["year"] == "all", "dof"].iloc[0] == 6

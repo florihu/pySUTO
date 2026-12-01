@@ -30,10 +30,10 @@ class UncPropRunRegistry(BaseOutputRegistry):
             ├── metadata.json                ← harmonized sidecar
             └── timesteps/
                 └── t_{label}.npz            (sigma_a_star, lower, upper
-                                                  [, cols_t, bound_active])
+                                      [, cols_t, bound_active, lower_bound, keep])
 
-    Diagnostics scalars (``trace_prior``, ``trace_post``, ``max_resid_hard``,
-    ``psd_min_diag``) live in the sidecar's ``stage_summary.per_timestep``
+    Diagnostics scalars and counts (:class:`pysuto.uncprop.PeriodDiagnostics`) live
+    in the sidecar's ``stage_summary.per_timestep``
     so ``load_sidecar`` alone reconstructs a trace-contraction dashboard without
     touching the arrays. ``a*`` is *not* persisted here — readers join on
     the upstream ``opt_run_id`` recorded in ``parents.upstream``.
@@ -74,17 +74,16 @@ class UncPropRunRegistry(BaseOutputRegistry):
                 "upper":        ts.upper,
             }
             # Block path (year-local) carries cols_t and its active set; legacy omits them.
-            if ts.cols_t is not None:
-                arrays["cols_t"] = ts.cols_t
-            if ts.bound_active is not None:
-                arrays["bound_active"] = ts.bound_active
+            for name in ("cols_t", "bound_active", "lower_bound", "keep"):
+                if getattr(ts, name) is not None:
+                    arrays[name] = getattr(ts, name)
             np.savez(os.path.join(ts_dir, f"t_{t}.npz"), **arrays)
 
         # ── 2. summary (caller's per_timestep + ordered keys) ─────────
         summary = (stage_summary or {}) | {"timesteps": list(result.per_timestep.keys())}
         if "per_timestep" not in summary:
             summary["per_timestep"] = {
-                t: dict(ts.diagnostics) for t, ts in result.per_timestep.items()
+                t: ts.diagnostics.as_dict() for t, ts in result.per_timestep.items()
             }
 
         # ── 3. sidecar ────────────────────────────────────────────────
@@ -110,7 +109,9 @@ class UncPropRunRegistry(BaseOutputRegistry):
 
     def load(self, run_id: str) -> "UncPropResult":
         """Reconstruct an ``UncPropResult`` from .npz + sidecar."""
-        from pysuto.uncprop import UncPropResult, UncPropTimestep   # lazy: break cycle
+        from pysuto.uncprop import (   # lazy: break cycle
+            PeriodDiagnostics, UncPropResult, UncPropTimestep,
+        )
         if run_id not in self._index:
             raise KeyError(f"UncProp run '{run_id}' not in registry")
 
@@ -129,10 +130,9 @@ class UncPropRunRegistry(BaseOutputRegistry):
                 sigma_a_star = npz["sigma_a_star"],
                 lower        = npz["lower"],
                 upper        = npz["upper"],
-                diagnostics  = dict(per_ts.get(t, {})),
-                cols_t       = npz["cols_t"] if "cols_t" in npz.files else None,
-                bound_active = (npz["bound_active"] if "bound_active" in npz.files
-                                else None),
+                diagnostics  = PeriodDiagnostics.from_dict(per_ts[t]),
+                **{name: (npz[name] if name in npz.files else None)
+                   for name in ("cols_t", "bound_active", "lower_bound", "keep")},
             )
 
         return UncPropResult(

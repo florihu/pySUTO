@@ -20,7 +20,8 @@ import pandas as pd
 import pytest
 import scipy.sparse as sp
 
-from pysuto._conditioning import DEFAULT_CONDITIONING
+from pysuto._conditioning import DEFAULT_CONDITIONING, Conditioning
+from pysuto.uncprop import PeriodDiagnostics, UncPropConfig, require_active_set
 
 
 # ---------------------------------------------------------------------------
@@ -223,6 +224,12 @@ def _solve_and_persist(const_run, tmp_path, stage_config=None):
 # 6) Plumbing — registry round-trip
 # ---------------------------------------------------------------------------
 
+_DIAGNOSTICS = PeriodDiagnostics(
+    trace_prior=1.0, trace_post=0.14, max_resid_hard=1e-9, psd_min_diag=0.1, kappa_max=0.9,
+    n_bound_active=1, n_bands_binding=0, n_hard_dependent=2, n_rows_kept=3,
+    n_scale_totals_left_out=0, n_forced_pinned=0, n_forced_free=0)
+
+
 class TestRegistryRoundtrip:
 
     def test_register_then_load_returns_same_arrays(self, tmp_path):
@@ -232,10 +239,12 @@ class TestRegistryRoundtrip:
         sigma = np.array([0.1, 0.2, 0.3])
         lower = np.array([-0.5, 0.0, 0.8])
         upper = np.array([ 0.5, 1.0, 1.6])
+        lower_bound = np.array([np.nan, 0.0, 0.5])
+        keep        = np.array([True, False, True, True])
         ts = UncPropTimestep(
             timestep="2020", sigma_a_star=sigma, lower=lower, upper=upper,
-            diagnostics={"trace_prior": 1.0, "trace_post": 0.14,
-                         "max_resid_hard": 1e-9, "psd_min_diag": 0.1},
+            diagnostics=_DIAGNOSTICS, cols_t=np.arange(3),
+            bound_active=np.array([False, True, False]), lower_bound=lower_bound, keep=keep,
         )
         result = UncPropResult(
             method="kalman", alpha=0.05, per_timestep={"2020": ts},
@@ -258,12 +267,99 @@ class TestRegistryRoundtrip:
         assert set(loaded.per_timestep) == {"2020"}
         np.testing.assert_array_equal(loaded.per_timestep["2020"].sigma_a_star, sigma)
         np.testing.assert_array_equal(loaded.per_timestep["2020"].lower, lower)
+        got = loaded.per_timestep["2020"]
+        assert got.diagnostics == _DIAGNOSTICS
+        np.testing.assert_array_equal(got.lower_bound, lower_bound)
+        np.testing.assert_array_equal(got.keep, keep)
+        assert got.keep.dtype == bool
         np.testing.assert_array_equal(loaded.per_timestep["2020"].upper, upper)
 
         sidecar = reg2.load_sidecar(rid)
         parents = sidecar["parents"]["upstream"]
         assert parents["opt_run_id"]   == "opt_x"
         assert parents["const_run_id"] == "const_y"
+
+
+class TestPersistedFacts:
+    """Stage 5 persists each year's active set and the two records pin the sidecar's
+    keys (#256)."""
+
+    def test_the_diagnostics_record_is_the_one_definition_of_the_keys(self):
+        from dataclasses import fields
+        d = _DIAGNOSTICS.as_dict()
+        assert list(d) == [f.name for f in fields(PeriodDiagnostics)]
+        assert PeriodDiagnostics.from_dict(d) == _DIAGNOSTICS
+        with pytest.raises(ValueError, match="n_rows_kept"):
+            PeriodDiagnostics.from_dict({k: v for k, v in d.items() if k != "n_rows_kept"})
+        with pytest.raises(ValueError, match="surplus"):
+            PeriodDiagnostics.from_dict({**d, "surplus": 1})
+
+    def test_the_posterior_systems_counts_are_the_records_count_fields(self, tmp_path,
+                                                                       monkeypatch):
+        _, _, result = _compute_block_toy(tmp_path, monkeypatch)
+        # PeriodDiagnostics(**ps.counts) built without a TypeError; its counts are ints
+        d = result.per_timestep["2020"].diagnostics
+        assert all(isinstance(v, int) for k, v in d.as_dict().items() if k.startswith("n_"))
+
+    def test_the_config_roundtrips_its_stage_config(self):
+        cfg = UncPropConfig(conditioning=Conditioning(**_TUNED), bind_tol=1e-5,
+                            rank_tol=1e-9, exclude_scale_totals=True, prior_mode="cold")
+        flat = cfg.as_stage_config()
+        assert list(flat) == [*DEFAULT_CONDITIONING, "bind_tol", "rank_tol",
+                              "exclude_scale_totals", "prior_mode"]
+        assert UncPropConfig.from_stage_config({"method": "kalman", "alpha": 0.05, **flat}) == cfg
+        with pytest.raises(ValueError, match="bind_tol"):
+            UncPropConfig.from_stage_config({k: v for k, v in flat.items() if k != "bind_tol"})
+
+    def test_the_defaults_of_the_config_are_the_drivers(self):
+        import inspect
+        from pysuto.uncprop import KalmanUncProp
+        params = inspect.signature(KalmanUncProp.__init__).parameters
+        cfg = UncPropConfig()
+        assert (params["bind_tol"].default, params["rank_tol"].default,
+                params["exclude_scale_totals"].default) == (
+            cfg.bind_tol, cfg.rank_tol, cfg.exclude_scale_totals)
+
+    def test_a_computed_year_persists_the_active_set_the_reduction_found(self, tmp_path):
+        from pysuto.posterior import lower_bound_mask, lower_bound_values
+        from pysuto.registry import UncPropRunRegistry
+        from pysuto.uncprop import KalmanUncProp
+
+        run = _make_toy_3edge_2t()
+        opt_run_id, dirs = _solve_and_persist(run, tmp_path)
+        prop = KalmanUncProp(opt_dir=dirs["opt"], const_dir=dirs["const"],
+                             uncprop_dir=dirs["uncprop"])
+        result = prop.compute(opt_run_id)
+        run_id = prop.persist(result, opt_run_id)
+        loaded = UncPropRunRegistry(dirs["uncprop"]).load(run_id)
+        is_lower = lower_bound_mask(run.row_meta)
+        for t, ts in loaded.per_timestep.items():
+            rows_t = np.flatnonzero(run.row_meta["time"].astype(str).to_numpy() == t)
+            np.testing.assert_array_equal(
+                ts.lower_bound,
+                lower_bound_values(run.G_blocks[t].tocsr(),
+                                   np.asarray(run.timestep_data[t]["c"])[rows_t],
+                                   is_lower[rows_t]))
+            assert ts.keep.dtype == bool and ts.keep.shape == rows_t.shape
+            assert ts.diagnostics.n_rows_kept == int(ts.keep.sum())
+            assert ts.diagnostics.n_bound_active == int(ts.bound_active.sum())
+        require_active_set(loaded)
+
+    def test_a_run_without_the_persisted_facts_is_refused(self, tmp_path):
+        from pysuto.registry import UncPropRunRegistry
+        from pysuto.uncprop import UncPropResult, UncPropTimestep
+
+        bare = UncPropTimestep(timestep="2020", sigma_a_star=np.ones(2), lower=np.zeros(2),
+                               upper=np.ones(2), diagnostics=_DIAGNOSTICS,
+                               cols_t=np.arange(2), bound_active=np.zeros(2, dtype=bool))
+        reg = UncPropRunRegistry(str(tmp_path / "uncprop"))
+        rid = reg.register(UncPropResult(method="kalman", alpha=0.05,
+                                         per_timestep={"2020": bare}),
+                           parents={"inputs": {}, "upstream": {}})
+        loaded = reg.load(rid)
+        assert loaded.per_timestep["2020"].lower_bound is None
+        with pytest.raises(ValueError, match="re-run Stage 5"):
+            require_active_set(loaded, rid)
 
 
 # ---------------------------------------------------------------------------
@@ -344,8 +440,8 @@ class TestLoadFromOptRunId:
         _, _, result = _compute_block_toy(tmp_path, monkeypatch)
         for t in ("2020", "2021"):
             diag = result.per_timestep[t].diagnostics
-            assert diag["trace_prior"] == pytest.approx(3.0)
-            assert diag["trace_post"]  == pytest.approx(2.0)
+            assert diag.trace_prior == pytest.approx(3.0)
+            assert diag.trace_post  == pytest.approx(2.0)
 
     def test_missing_const_run_id_raises(self, tmp_path):
         """If opt sidecar has no upstream.const_run_id, compute() should fail
@@ -393,7 +489,7 @@ class TestRecordedConditioning:
         prop = KalmanUncProp(opt_dir=dirs["opt"], const_dir=dirs["const"],
                              uncprop_dir=dirs["uncprop"])
         result = prop.compute(opt_run_id)
-        assert {k: getattr(prop, k) for k in _TUNED} == _TUNED
+        assert prop.conditioning == Conditioning(**_TUNED)
 
         run_id = prop.persist(result, opt_run_id)
         cfg = UncPropRunRegistry(dirs["uncprop"]).load_sidecar(run_id)["stage_config"]
@@ -408,7 +504,7 @@ class TestRecordedConditioning:
                              uncprop_dir=dirs["uncprop"])
         with caplog.at_level(logging.WARNING, logger="pysuto.conditioning"):
             prop.compute(opt_run_id)
-        assert {k: getattr(prop, k) for k in DEFAULT_CONDITIONING} == DEFAULT_CONDITIONING
+        assert prop.conditioning.as_stage_config() == DEFAULT_CONDITIONING
         assert "records no" in caplog.text and opt_run_id in caplog.text
 
     def test_an_explicit_argument_overrides_the_record(self, tmp_path):
@@ -419,8 +515,8 @@ class TestRecordedConditioning:
         prop = KalmanUncProp(opt_dir=dirs["opt"], const_dir=dirs["const"],
                              uncprop_dir=dirs["uncprop"], sigma_c_floor=7e-9)
         prop.compute(opt_run_id)
-        assert prop.sigma_c_floor == 7e-9
-        assert prop.sigma_a_floor_abs == _TUNED["sigma_a_floor_abs"]
+        assert prop.conditioning.sigma_c_floor == 7e-9
+        assert prop.conditioning.sigma_a_floor_abs == _TUNED["sigma_a_floor_abs"]
 
     def test_the_solver_defaults_are_the_conditioning_defaults(self):
         import inspect
@@ -527,15 +623,15 @@ class TestActiveSet:
     def test_bind_tol_is_the_pin_boundary(self, tmp_path, monkeypatch):
         inside  = _four_edge_posterior([3, 3 - 0.9e-6, 0.9e-6, 4], monkeypatch, tmp_path)
         outside = _four_edge_posterior([3, 3 - 1.1e-6, 1.1e-6, 4], monkeypatch, tmp_path)
-        assert inside.diagnostics["n_bound_active"] == 1 and inside.sigma_a_star[2] == 0.0
-        assert outside.diagnostics["n_bound_active"] == 0 and outside.sigma_a_star[2] > 0.0
+        assert inside.diagnostics.n_bound_active == 1 and inside.sigma_a_star[2] == 0.0
+        assert outside.diagnostics.n_bound_active == 0 and outside.sigma_a_star[2] > 0.0
 
     def test_binding_band_acts_as_an_equality(self, tmp_path, monkeypatch):
         ts = _four_edge_posterior([8, 8, 0, 4], monkeypatch, tmp_path)   # e1 − 2·e3 = 0
         ref = _dense_posterior([0, 3, 4, 5], _FOUR_EDGE_SIGMA_A2, [True, True, True, False])
         np.testing.assert_allclose(ts.sigma_a_star ** 2, ref, rtol=1e-10, atol=1e-12)
         d = ts.diagnostics
-        counts = (d["n_bound_active"], d["n_bands_binding"], d["n_hard_dependent"])
+        counts = (d.n_bound_active, d.n_bands_binding, d.n_hard_dependent)
         assert counts == (1, 1, 0)
 
     def test_linearly_dependent_hard_rows_are_dropped(self, tmp_path, monkeypatch):
@@ -546,7 +642,7 @@ class TestActiveSet:
         ts = _four_edge_posterior([5, 3, 2, 4], monkeypatch, tmp_path, extra_rows=dupes)
         ref = _dense_posterior([0, 5], _FOUR_EDGE_SIGMA_A2, [True, False])
         np.testing.assert_allclose(ts.sigma_a_star ** 2, ref, rtol=1e-10, atol=1e-12)
-        assert ts.diagnostics["n_hard_dependent"] == 2
+        assert ts.diagnostics.n_hard_dependent == 2
 
     def test_rank_is_tested_on_the_rows_not_their_prior_variance(self, tmp_path,
                                                                  monkeypatch):
@@ -556,7 +652,7 @@ class TestActiveSet:
                 ([1, 0], "massbal", "massbal", True, "zero", 0.0, 0.0)]
         sigma_a2 = np.array([1e6, 1e-6])
         ts = _one_year_posterior(rows, sigma_a2, [0.0, 0.0], monkeypatch, tmp_path)
-        assert ts.diagnostics["n_hard_dependent"] == 0
+        assert ts.diagnostics.n_hard_dependent == 0
         assert (ts.sigma_a_star ** 2 <= 1e-6 * sigma_a2).all()          # κ ≥ 1 − 1e-6
 
     def test_contraction_is_exact_where_S_is_singular_to_working_precision(
@@ -578,7 +674,7 @@ class TestActiveSet:
                 kappa = 1.0 - 1.0 / (k + s2 / 1e12)
                 ts = _one_year_posterior(rows + extra, sigma_a2, [0.0, 0.0, 0.0],
                                          monkeypatch, tmp_path)
-                assert ts.diagnostics["n_hard_dependent"] == 0
+                assert ts.diagnostics.n_hard_dependent == 0
                 np.testing.assert_allclose(ts.sigma_a_star[:2] ** 2,
                                            (1.0 - kappa) * sigma_a2[:2], rtol=1e-10)
                 assert (ts.sigma_a_star ** 2 <= sigma_a2).all()
@@ -731,7 +827,7 @@ class TestAggregates:
         ref = _dense_posterior([0, 5], _FOUR_EDGE_SIGMA_A2, [True, False])
         np.testing.assert_allclose(ts.sigma_a_star ** 2, ref, rtol=1e-10, atol=1e-12)
         np.testing.assert_array_equal(ts.bound_active, [False] * 4)
-        assert (ts.diagnostics["n_forced_free"], ts.diagnostics["n_forced_pinned"]) == (1, 0)
+        assert (ts.diagnostics.n_forced_free, ts.diagnostics.n_forced_pinned) == (1, 0)
 
     def test_force_pinned_pins_a_slack_bound(self, tmp_path, monkeypatch):
         """The reference keeps e1's bound row r2 as a hard equality."""
@@ -742,7 +838,7 @@ class TestAggregates:
         assert ts.sigma_a_star[1] == 0.0
         np.testing.assert_allclose(ts.sigma_a_star ** 2, ref, rtol=1e-10, atol=1e-12)
         np.testing.assert_array_equal(ts.bound_active, [False, True, False, False])
-        assert (ts.diagnostics["n_forced_free"], ts.diagnostics["n_forced_pinned"]) == (0, 1)
+        assert (ts.diagnostics.n_forced_free, ts.diagnostics.n_forced_pinned) == (0, 1)
 
     def test_aggregate_rows_must_span_every_edge(self, tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="one row per edge"):
@@ -814,7 +910,7 @@ class TestGuardsAndDiagnostics:
                              tmp_path, aggregates=_agg_spec(),
                              draws={"2020": 4000}, rng=np.random.default_rng(285))
         ts = r.per_timestep["2020"]
-        assert ts.diagnostics["n_rows_kept"] == 0
+        assert ts.diagnostics.n_rows_kept == 0
         np.testing.assert_allclose(ts.sigma_a_star, np.sqrt(_FOUR_EDGE_SIGMA_A2), rtol=1e-12)
         np.testing.assert_allclose(r.aggregates.cov_post, r.aggregates.cov_prior, rtol=1e-12)
         d = r.draws["2020"]
@@ -847,14 +943,14 @@ class TestGuardsAndDiagnostics:
         r = _one_year_result(_FOUR_EDGE_ROWS, _FOUR_EDGE_SIGMA_A2, [5, 3, 2, 4], monkeypatch,
                              tmp_path)
         d = r.per_timestep["2020"].diagnostics
-        assert 0.0 < d["kappa_max"] <= 1.0 + 1e-12
-        assert d["max_resid_hard"] < 1e-6
+        assert 0.0 < d.kappa_max <= 1.0 + 1e-12
+        assert d.max_resid_hard < 1e-6
 
     def test_a_violated_hard_equality_is_logged(self, tmp_path, monkeypatch, caplog):
         with caplog.at_level("WARNING"):
             r = _one_year_result(_FOUR_EDGE_ROWS, _FOUR_EDGE_SIGMA_A2, [5, 3, 1, 4],
                                  monkeypatch, tmp_path)     # e0 - e1 - e2 = 1, not 0
-        assert r.per_timestep["2020"].diagnostics["max_resid_hard"] == pytest.approx(1.0)
+        assert r.per_timestep["2020"].diagnostics.max_resid_hard == pytest.approx(1.0)
         assert "hard equality row is violated" in caplog.text
 
     def test_persist_before_compute_is_refused(self, tmp_path):

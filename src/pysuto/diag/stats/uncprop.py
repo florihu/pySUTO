@@ -8,7 +8,7 @@ One row per edge × year of a persisted ``UncPropResult``, joined to the opt run
 ``a*`` and prior and to the const run's σ_a. Vocabulary follows GLOSSARY.md:
 
 * ``sigma_a``      — the prior σ **conditioned** with the rules Stage 5 (and the
-  QP) applied (:func:`pysuto._conditioning.condition_prior`), so ``kappa`` and
+  QP) applied (:meth:`pysuto._conditioning.Conditioning.prior`), so ``kappa`` and
   ``z`` are the numbers the posterior was computed from;
 * ``kappa``        — **posterior contraction** ``1 − σ_a*² / σ_a²``;
 * ``z``            — the standardised **defect** ``(a* − a_prior) / σ_a``;
@@ -19,8 +19,7 @@ One row per edge × year of a persisted ``UncPropResult``, joined to the opt run
 * ``quadrant``     — prior-carried / confirmed / overruled / unexplained move,
   cut at :data:`KAPPA_CUT` and :data:`Z_CUT`;
 * ``bound_active`` — the edges Stage 5 pinned (σ_a* = 0) because their lower
-  bound binds at ``a*``, read from the persisted active set (all ``False``
-  where Stage 5 recorded none: the full-G path);
+  bound binds at ``a*``, read from the persisted active set;
 * ``std_shift``    — the **standardised shift** ``z/√κ`` (NaN where κ = 0): under
   the active-set linearisation ``a* − a_prior ~ N(0, σ_a²·κ)``, so it is
   N(0, 1) when σ is right;
@@ -38,7 +37,7 @@ active-set problem's independent constraints (Stage 5's ``n_rows_kept`` +
 ``n_scale_totals_left_out`` + the bound-active edges whose prior is off the bound);
 :meth:`~UncPropStatsDiagnostic.birge_interval` the Birge-scaled interval
 ``a* ± z_α·√R·σ_a*`` beside the stored one. On a scale-total ablation run
-(``exclude_scale_totals`` in the conditioning) ``z`` comes from the full fit but
+(``exclude_scale_totals`` in the config) ``z`` comes from the full fit but
 ``κ`` from the reduced ``S(t)``, so ``z/√κ`` is not N(0, 1) there and the
 calibration and the Birge interval are not produced; the Birge ratio still is.
 """
@@ -49,11 +48,9 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
-from pysuto._conditioning import condition_prior, condition_sigma_c
 from pysuto.constraints.naming import soft_row_mask
 from pysuto.logging import get_logger
-from pysuto.posterior import lower_bound_mask, lower_bound_values
-from pysuto.uncprop import DEFAULT_BIND_TOL, z_alpha
+from pysuto.uncprop import UncPropConfig, require_active_set, z_alpha
 
 logger = get_logger("pysuto.diag.stats.uncprop")
 
@@ -155,27 +152,31 @@ class UncPropStatsDiagnostic:
     imp_result : optional
         The imputation run behind the const run — ``coverage`` and
         ``imputation_log.as_dataframe()``. ``None`` → prior class ``"all"``.
-    conditioning : dict, optional
-        ``sigma_a_floor_abs`` / ``sigma_a_floor_rel`` / ``sigma_a_ceiling_factor``
-        as Stage 5 used them (the uncprop sidecar's ``stage_config``); missing
-        keys take :func:`condition_prior`'s defaults.
+    config : UncPropConfig, optional
+        What Stage 5 applied (:meth:`UncPropConfig.from_stage_config` of the uncprop
+        sidecar); ``None`` takes the record's defaults.
+
+    The result must carry each year's persisted active set (``bound_active``,
+    ``lower_bound``, ``keep``): the diag reads them, it never recomputes them, and
+    raises ``ValueError`` on a run from before they were stored.
     """
 
     def __init__(self, uncprop_result, opt_results, constraint_run, acc_struct=None,
-                 imp_result=None, conditioning=None) -> None:
+                 imp_result=None, config=None) -> None:
+        require_active_set(uncprop_result)
         self._unc   = uncprop_result
         self._opt   = {str(k): v for k, v in opt_results.items()}
         self._cr    = constraint_run
         self._acc   = acc_struct
         self._imp   = imp_result
-        self._cond  = dict(conditioning or {})
+        self._cfg   = config or UncPropConfig()
         self.years  = [str(t) for t in uncprop_result.per_timestep]
         missing = [y for y in self.years if y not in self._opt]
         if missing:
             raise KeyError(f"opt results lack the uncprop year(s) {missing}")
         self._frame_cache = None
         self._birge_cache = None
-        self.ablation = bool(self._cond.get("exclude_scale_totals", False))
+        self.ablation = self._cfg.exclude_scale_totals
         self.z_alpha = z_alpha(float(uncprop_result.alpha))
 
     # ------------------------------------------------------------------
@@ -183,11 +184,7 @@ class UncPropStatsDiagnostic:
     # ------------------------------------------------------------------
 
     def _sigma_a(self) -> np.ndarray:
-        kw = {"floor_abs":      self._cond.get("sigma_a_floor_abs"),
-              "floor_rel":      self._cond.get("sigma_a_floor_rel"),
-              "ceiling_factor": self._cond.get("sigma_a_ceiling_factor")}
-        _, s = condition_prior(self._cr.a0, self._cr.sigma_a,
-                               **{k: float(v) for k, v in kw.items() if v is not None})
+        _, s = self._cfg.conditioning.prior(self._cr.a0, self._cr.sigma_a)
         return s
 
     def _prior_classes(self):
@@ -223,7 +220,7 @@ class UncPropStatsDiagnostic:
             a_post = F if year_local else F[cols]
             ap = getattr(res, "a_prior", None)
             if ap is None:
-                if self._cond.get("prior_mode") == "warm":
+                if self._cfg.prior_mode == "warm":
                     raise ValueError(
                         f"year {y}: the opt result carries no a_prior, but the run was "
                         "solved with prior_mode='warm', whose prior is the previous "
@@ -242,9 +239,7 @@ class UncPropStatsDiagnostic:
                 "sigma_a_star": np.asarray(ts.sigma_a_star, dtype=float),
                 "lower":        np.asarray(ts.lower, dtype=float),
                 "upper":        np.asarray(ts.upper, dtype=float),
-                "bound_active": (np.asarray(ts.bound_active, dtype=bool)
-                                 if getattr(ts, "bound_active", None) is not None
-                                 else np.zeros(cols.size, dtype=bool)),
+                "bound_active": np.asarray(ts.bound_active, dtype=bool),
             }))
         f = pd.concat(parts, ignore_index=True)
 
@@ -349,8 +344,7 @@ class UncPropStatsDiagnostic:
         ``zsq_total`` is the QP objective at ``a*``.
 
         ``dof = n_rows_kept + n_scale_totals_left_out + n_bound_active −
-        n_bound_active_at_prior`` from Stage 5's per-year diagnostics, NaN where
-        Stage 5 recorded none (the full-G path). An ablation's left-out scale totals
+        n_bound_active_at_prior`` from Stage 5's per-year diagnostics. An ablation's left-out scale totals
         count, because ``a*`` was fitted with them. A bound-active edge whose prior
         already sits on its bound (``|a_prior − l| ≤ bind_tol``) does not: its
         ``a* = l = a_prior`` is zero by construction, not a draw
@@ -362,12 +356,7 @@ class UncPropStatsDiagnostic:
             return self._birge_cache
         f = self.edge_frame()
         lb = self._lower_bounds()[f["edge_id"].to_numpy()]
-        if self._cond:
-            absent = [k for k in ("bind_tol", "sigma_c_floor") if k not in self._cond]
-            if absent:
-                logger.warning("the uncprop stage_config records no %s: the Birge ratio "
-                               "takes the library default(s)", ", ".join(absent))
-        bind_tol = float(self._cond.get("bind_tol", DEFAULT_BIND_TOL))
+        bind_tol = self._cfg.bind_tol
         with np.errstate(invalid="ignore"):
             at_prior = (f["bound_active"].to_numpy()
                         & (np.abs(f["a_prior"].to_numpy() - lb) <= bind_tol))
@@ -376,8 +365,6 @@ class UncPropStatsDiagnostic:
         soft_r = soft_row_mask(self._cr.row_meta)
         tdata  = {str(k): v for k, v in self._cr.timestep_data.items()}
         per_ts = {str(k): v for k, v in self._unc.per_timestep.items()}
-        floor  = self._cond.get("sigma_c_floor")
-        kw     = {} if floor is None else {"floor": float(floor)}
 
         rows = []
         for y in self.years:
@@ -387,20 +374,20 @@ class UncPropStatsDiagnostic:
             if rows_t is not None:
                 rows_t = np.asarray(rows_t, dtype=np.int64)
                 soft   = soft_r[rows_t]
-                sc     = condition_sigma_c(
-                    np.asarray(tdata[y]["sigma_c"], dtype=float)[rows_t], **kw)
+                sc     = self._cfg.conditioning.sigma_c(
+                    np.asarray(tdata[y]["sigma_c"], dtype=float)[rows_t])
                 r      = np.asarray(res.residuals, dtype=float)[soft] / sc[soft]
                 n_soft, zsq_r = int(soft.sum()), float(np.sum(r ** 2))
-            d = getattr(per_ts[y], "diagnostics", None) or {}
+            d = per_ts[y].diagnostics
             rows.append({
                 "year":                    y,
                 "n_edges":                 int(n_e[y]),
                 "zsq_edges":               float(zsq_e[y]),
                 "n_soft_rows":             n_soft,
                 "zsq_soft_rows":           zsq_r,
-                "n_rows_kept":             d.get("n_rows_kept", np.nan),
-                "n_scale_totals_left_out": d.get("n_scale_totals_left_out", 0),
-                "n_bound_active":          d.get("n_bound_active", np.nan),
+                "n_rows_kept":             d.n_rows_kept,
+                "n_scale_totals_left_out": d.n_scale_totals_left_out,
+                "n_bound_active":          d.n_bound_active,
                 "n_bound_active_at_prior": int(n_at[y]),
             })
         b = pd.DataFrame(rows)
@@ -453,24 +440,13 @@ class UncPropStatsDiagnostic:
         return pd.DataFrame({"lower_birge": lower, "upper_birge": upper}, index=frame.index)
 
     def _lower_bounds(self) -> np.ndarray:
-        """Each edge's lower-bound row ``l`` (NaN without one), by Stage 5's own
-        extraction (:func:`pysuto.posterior.lower_bound_values`) over each year's
-        block of the partition; all NaN for a const run without ``G_blocks``."""
+        """Each edge's lower-bound row ``l`` (NaN without one), scattered from the
+        ``lower_bound`` Stage 5 persisted for each year over its ``cols_t``."""
         out = np.full(int(self._cr.G.shape[1]), np.nan)
-        blocks = {str(k): v for k, v in (getattr(self._cr, "G_blocks", None) or {}).items()}
-        if not blocks:
-            return out
-        is_lower = lower_bound_mask(self._cr.row_meta)
-        tdata = {str(k): v for k, v in self._cr.timestep_data.items()}
-        for y in self.years:
-            res = self._opt[y]
-            rows_t, cols_t = getattr(res, "rows_t", None), getattr(res, "cols_t", None)
-            if rows_t is None or cols_t is None:
-                continue
-            rows_t = np.asarray(rows_t, dtype=np.int64)
-            c_t = np.asarray(tdata[y]["c"], dtype=float)[rows_t]
-            out[np.asarray(cols_t, dtype=np.int64)] = lower_bound_values(
-                blocks[y].tocsr(), c_t, is_lower[rows_t])
+        for ts in self._unc.per_timestep.values():
+            cols = (np.arange(out.size) if ts.cols_t is None
+                    else np.asarray(ts.cols_t, dtype=np.int64))
+            out[cols] = ts.lower_bound
         return out
 
     @staticmethod

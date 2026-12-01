@@ -117,7 +117,9 @@ def _arrays(run_dir: Path) -> dict:
 
 
 def _same(a, b) -> bool:
-    return a.equals(b) if isinstance(a, pd.DataFrame) else np.array_equal(a, b)
+    if isinstance(a, pd.DataFrame):
+        return a.equals(b)
+    return np.array_equal(a, b, equal_nan=a.dtype.kind == "f")     # a NaN equals itself
 
 
 def test_the_library_stages_4_to_6_reproduce_the_command_chain_bit_for_bit(chain):
