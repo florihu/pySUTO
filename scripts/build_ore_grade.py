@@ -79,7 +79,7 @@ import pandas as pd
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from pysuto import acc_store
-from copper_feed import ORE_GRADE_LABELS
+from copper_labels import ORE_GRADE_LABELS
 from pysuto.config import load_config
 from feedprep.run_context import BuilderRun
 from feedprep.ore_grade import (
@@ -92,7 +92,7 @@ from pysuto.relation.params import read_params
 # USER CONFIGURATION
 # ---------------------------------------------------------------------------
 # The margins (MARGIN_REL, MARGIN_REL_CARRY) are ``feedprep.ore_grade``'s; the sector
-# labels the case's, ``copper_feed``.
+# labels the case's, ``copper_labels``.
 
 
 def _eff_nominals(run: BuilderRun) -> tuple[float, float]:
