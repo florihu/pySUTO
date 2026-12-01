@@ -855,6 +855,7 @@ def _toy_optim_results():
             convergence   = {"primal_residual": 1e-9},
             cols_t        = np.array([0, 1]),
             rows_t        = np.array([0, 1]),
+            a_prior       = np.array([1.0, 2.0]),
         )
     return out
 
@@ -955,7 +956,7 @@ if __name__ == "__main__":
 
 class TestPreBlockRunsAreRefused:
     """A run on disk without the year-local block format raises one ``ValueError`` that
-    names the run, the missing piece and the release that reads the format (#228)."""
+    names the run, the missing piece and the release that reads the format."""
 
     @staticmethod
     def _registered_const(tmp_path):
@@ -997,6 +998,9 @@ class TestPreBlockRunsAreRefused:
         z = np.load(p)
         np.savez(p, **{k: z[k] for k in z.files if k not in ("cols_t", "rows_t")})
         with pytest.raises(ValueError, match=rf"{run_id}.*cols_t.*pysuto 0\.1\.1"):
+            reg.load(run_id)
+        np.savez(p, **{k: z[k] for k in z.files if k != "a_prior"})
+        with pytest.raises(ValueError, match=rf"{run_id}.*a_prior.*pysuto 0\.1\.1"):
             reg.load(run_id)
 
 

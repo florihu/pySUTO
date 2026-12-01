@@ -157,7 +157,7 @@ def _optim_results(acc, F):
             timestep=t, F_opt=r.F_opt, eps_opt=np.zeros(0), c_star=np.zeros(0),
             residuals=np.zeros(0), objective=0.0, iterations=0, solve_time_s=0.0,
             solver_status="Solved", convergence={}, cols_t=r.cols_t,
-            rows_t=np.zeros(0, dtype=np.int64),
+            rows_t=np.zeros(0, dtype=np.int64), a_prior=r.F_opt.copy(),
         )
     return out
 

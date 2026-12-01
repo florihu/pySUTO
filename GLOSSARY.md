@@ -329,7 +329,7 @@ with placeholders), "yearly solution vector".
 The full flow solution over all `[E]` edges, formed by the **disjoint union** of
 every period slice (each edge is solved exactly once, in its own year). Assembled
 on demand by consumers (e.g. `SolverDiag`); never stored as a single per-t array.
-_Avoid_: "the global F_opt", "the full vector" (collides with the legacy full-G output).
+_Avoid_: "the global F_opt", "the full vector".
 
 **Cross-year placeholder**:
 A non-`t` edge value left at the prior `a_0` inside a per-t file. The pre-fix block

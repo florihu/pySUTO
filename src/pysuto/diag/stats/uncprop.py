@@ -199,7 +199,6 @@ class UncPropStatsDiagnostic:
         if self._frame_cache is not None:
             return self._frame_cache
 
-        a0      = np.asarray(self._cr.a0, dtype=float)
         sigma_a = self._sigma_a()
         classes = self._prior_classes()
 
@@ -215,18 +214,7 @@ class UncPropStatsDiagnostic:
                 )
             F = np.asarray(res.F_opt, dtype=float)
             a_post = F
-            ap = getattr(res, "a_prior", None)
-            if ap is None:
-                if self._cfg.prior_mode == "warm":
-                    raise ValueError(
-                        f"year {y}: the opt result carries no a_prior, but the run was "
-                        "solved with prior_mode='warm', whose prior is the previous "
-                        "year's optimum, not a0: the prior cannot be rebuilt"
-                    )
-                a_prior = a0[cols]
-            else:
-                ap = np.asarray(ap, dtype=float)
-                a_prior = ap
+            a_prior = np.asarray(res.a_prior, dtype=float)
             parts.append(pd.DataFrame({
                 "edge_id":     cols,
                 "year":         y,

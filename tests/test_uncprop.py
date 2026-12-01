@@ -149,6 +149,7 @@ def _compute_block_toy(tmp_path, monkeypatch, **compute_kw):
             objective=0.0, iterations=0, solve_time_s=0.0,
             solver_status="Solved", convergence={},
             cols_t=np.array([0, 1, 2]), rows_t=np.array([0]),
+            a_prior=np.array([1.0, 1.0, 2.0]),
         ),
         "2021": OptimResult(
             timestep="2021", F_opt=np.array([1.5, 1.5, 2.5]),
@@ -156,6 +157,7 @@ def _compute_block_toy(tmp_path, monkeypatch, **compute_kw):
             objective=0.0, iterations=0, solve_time_s=0.0,
             solver_status="Solved", convergence={},
             cols_t=np.array([3, 4, 5]), rows_t=np.array([1]),
+            a_prior=np.array([1.5, 1.5, 2.5]),
         ),
     }
     prop = KalmanUncProp(
@@ -484,7 +486,7 @@ class TestLoadFromOptRunId:
             c_star=np.zeros(0), residuals=np.zeros(0),
             objective=0.0, iterations=0, solve_time_s=0.0,
             solver_status="Solved", convergence={},
-            cols_t=np.arange(1), rows_t=np.arange(0),
+            cols_t=np.arange(1), rows_t=np.arange(0), a_prior=np.zeros(1),
         )}
         opt_reg = OptimRunRegistry(opt_dir)
         opt_run_id = opt_reg.register(
@@ -609,7 +611,7 @@ def _one_year_result(rows, sigma_a2, a_star, monkeypatch, tmp_path, **compute_kw
         timestep="2020", F_opt=a_star, eps_opt=np.zeros(0), c_star=c,
         residuals=G @ a_star - c, objective=0.0, iterations=0, solve_time_s=0.0,
         solver_status="Solved", convergence={},
-        cols_t=np.arange(n), rows_t=np.arange(len(rows)),
+        cols_t=np.arange(n), rows_t=np.arange(len(rows)), a_prior=a_star,
     )}
     prop = KalmanUncProp(opt_dir=str(tmp_path / "opt"), const_dir=str(tmp_path / "const"),
                          uncprop_dir=str(tmp_path / "uncprop"))
@@ -883,7 +885,7 @@ class TestAggregates:
             timestep="2020", F_opt=np.ones(2), eps_opt=np.zeros(0), c_star=np.zeros(1),
             residuals=np.zeros(1), objective=0.0, iterations=0, solve_time_s=0.0,
             solver_status="Solved", convergence={},
-            cols_t=np.arange(2), rows_t=np.arange(1),
+            cols_t=np.arange(2), rows_t=np.arange(1), a_prior=np.ones(2),
         )}
         prop = KalmanUncProp(opt_dir=str(tmp_path / "opt"), const_dir=str(tmp_path / "const"),
                              uncprop_dir=str(tmp_path / "uncprop"))

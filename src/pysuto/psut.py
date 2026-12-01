@@ -163,9 +163,9 @@ class PSUT(TidyView):
     ) -> "PSUT":
         """Build from ``{timestep: result}`` (the solver's output shape).
 
-        Each result's ``F_opt`` is placed on global edge ids — through
-        ``cols_t`` — and every edge of that timestep, in every valuation, becomes one row
-        carrying its block. An edge no block rule matches raises, and so does a
+        Each result's ``F_opt`` is placed on global edge ids through ``cols_t``, and
+        every edge of that timestep, in every valuation, becomes one row carrying its
+        block. An edge no block rule matches raises, and so does a
         non-finite ``F_opt`` or a procedural (mode B) accounting structure, which
         binds no roles. ``primary=None`` means the content valuation
         (``acc.valuation_roles.content``).

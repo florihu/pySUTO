@@ -378,17 +378,6 @@ def test_classify_priors_raises_on_an_edge_id_outside_the_edge_range():
         classify_priors(np.ones(3, dtype=bool), log, np.zeros(3), np.ones(3))
 
 
-def test_a_warm_run_without_its_a_prior_cannot_take_a0_for_the_prior():
-    opt = _opt()
-    del opt["1995"].a_prior
-    with pytest.raises(ValueError, match="prior_mode='warm'"):
-        UncPropStatsDiagnostic(_unc(), opt, _cr(), config=UncPropConfig(prior_mode="warm")) \
-            .edge_frame()
-    cold = UncPropStatsDiagnostic(_unc(), opt, _cr(), config=UncPropConfig(prior_mode="cold"))
-    np.testing.assert_array_equal(cold.edge_frame().query("year == '1995'")["a_prior"],
-                                  [10.0, 4.0, 0.0])
-
-
 def test_the_birge_ratio_is_undefined_without_degrees_of_freedom():
     unc, cr = _with_counts(0)
     with pytest.raises(ValueError, match="degrees of freedom"):

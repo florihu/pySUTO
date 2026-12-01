@@ -1068,7 +1068,7 @@ Before solving, every requested period's hard subsystem (its hard equalities and
 
 When the `ConstraintRun` carries a per-t partition (`G_blocks`, `edge_cols_by_t` — built in Stage 3 whenever constraints have no cross-time coupling), `solve_all` dispatches to `_solve_all_via_blocks`: each year is solved as an independent QP over only that year's edges (`cols_t`) and rows (`rows_t`), ~30× smaller than the global QP. Because the edge set partitions **disjointly by time**, every edge is solved exactly once — in its own year — and the complete `a*` is the disjoint union of the per-period slices. Under `prior_mode="warm"` the previous year's `F_opt` is carried into the next year's prior by edge template (`AccountingStructure.warm_start_gather`, so the const run must name an acc that loads: otherwise the run raises, there is no positional fallback; the chain follows the order of the requested `timesteps`, the first requested period taking the cold seed, so a subset or an unordered list chains as given); under `"cold"` every year starts from its own `f_agg` slice.
 
-Each per-t `OptimResult` therefore persists **only that period's solved values**: `F_opt` over `cols_t` `[E_t]`, `residuals` / `c_star` over `rows_t` `[M_t]`, plus the `cols_t` / `rows_t` global-index arrays — with **no cross-year prior placeholders**. (Earlier block runs stored the full `[E]` vector with non-`t` edges frozen at the prior `a_0`; this surfaced the prior mass-balance infeasibility on every *other* year's rows and a spurious bimodal `a` distribution — see [`docs/rep/analysis_opt_20260527_095157_40846da4_20260528_block-solver-massbal-artifact.md`](rep/analysis_opt_20260527_095157_40846da4_20260528_block-solver-massbal-artifact.md).) The legacy full-G path (empty `G_blocks`) was removed with ADR 0042: a constraint run without a per-t partition raises. `OptSolution.from_periods` ([optrun.py](../src/pysuto/optrun.py)) scatters the disjoint per-period slices into one complete `a*` / `residuals` / `c_star` once, so every diagnostic (and the mass-balance residual) reads the true, placeholder-free solution; a stored opt run whose period lacks `cols_t` / `rows_t` raises on load (`OptimRunRegistry.load`), and no diagnostic reads a full-vector result.
+Each per-t `OptimResult` therefore persists **only that period's solved values**: `F_opt` over `cols_t` `[E_t]`, `residuals` / `c_star` over `rows_t` `[M_t]`, plus the `cols_t` / `rows_t` global-index arrays — with **no cross-year prior placeholders**. The legacy full-G path (empty `G_blocks`) was removed with ADR 0042: a constraint run without a per-t partition raises. `OptSolution.from_periods` ([optrun.py](../src/pysuto/optrun.py)) scatters the disjoint per-period slices into one complete `a*` / `residuals` / `c_star` once, so every diagnostic (and the mass-balance residual) reads the true, placeholder-free solution; a stored opt run whose period lacks `cols_t` / `rows_t` raises on load (`OptimRunRegistry.load`; `a_prior` is required too), and no diagnostic reads a full-vector result.
 
 ##### Parallel solve
 
@@ -1192,7 +1192,7 @@ The identity of a row is `(variant, sector, region, valuation, …)` node-scoped
 
 **Cone** ([GLOSSARY.md](../GLOSSARY.md))
 
-A const run persisted before #11 stored the cone as `cone_type`; `ConstraintRunRegistry.load` raises on it.
+`ConstraintRunRegistry.load` refuses a `row_meta` without `sense`.
 
 **Sink** ([GLOSSARY.md](../GLOSSARY.md))
 

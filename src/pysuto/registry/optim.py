@@ -88,8 +88,7 @@ class OptimRunRegistry(BaseOutputRegistry):
             # The year-local result carries the global index arrays of its period.
             arrays["cols_t"] = res.cols_t
             arrays["rows_t"] = res.rows_t
-            if res.a_prior is not None:
-                arrays["a_prior"] = res.a_prior
+            arrays["a_prior"] = res.a_prior
             np.savez(os.path.join(ts_dir, f"t_{t}.npz"), **arrays)
 
         # ── 2. summary (caller's per_timestep + ordered keys) ─────────
@@ -140,8 +139,9 @@ class OptimRunRegistry(BaseOutputRegistry):
         results: Dict[str, "OptimResult"] = {}
         for t in summary.get("timesteps", []):
             npz = np.load(os.path.join(ts_dir, f"t_{t}.npz"))
-            if "cols_t" not in npz.files or "rows_t" not in npz.files:
-                raise pre_block_error("opt", run_id, f"cols_t / rows_t in period {t!r}")
+            for name in ("cols_t", "rows_t", "a_prior"):
+                if name not in npz.files:
+                    raise pre_block_error("opt", run_id, f"{name} in period {t!r}")
             per = per_ts[t]          # a KeyError names a sidecar without its solve record
             status = str(per.get("solver_status", ""))
             if "backend" in per:
@@ -163,7 +163,7 @@ class OptimRunRegistry(BaseOutputRegistry):
                 iter_history  = npz["iter_history"] if "iter_history" in npz.files else None,
                 cols_t        = npz["cols_t"],
                 rows_t        = npz["rows_t"],
-                a_prior       = npz["a_prior"] if "a_prior" in npz.files else None,
+                a_prior       = npz["a_prior"],
                 backend        = backend,
                 backend_status = backend_status,
             )

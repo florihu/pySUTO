@@ -425,7 +425,7 @@ def _ablation_run():
         timestep="2020", F_opt=_ABL_A_STAR, eps_opt=np.zeros(0), c_star=c,
         residuals=G @ _ABL_A_STAR - c, objective=0.0, iterations=0, solve_time_s=0.0,
         solver_status="Solved", convergence={}, cols_t=np.arange(4),
-        rows_t=np.arange(len(_ABL_ROWS)),
+        rows_t=np.arange(len(_ABL_ROWS)), a_prior=_ABL_A_STAR.copy(),
     )}
     return cr, opt
 
