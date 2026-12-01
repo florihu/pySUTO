@@ -42,7 +42,8 @@ from typing import Optional, Sequence
 import numpy as np
 import pandas as pd
 
-from .psut import PSUT, boundary_labels
+from .blocks import FINAL_DEMAND, FLOW, PROCESS, axis_labels, pivot
+from .psut import PSUT
 from .tidyview import Provenance, TidyView
 
 CONSTRUCTS = ("market_share", "suh_product")
@@ -222,48 +223,27 @@ class PIOT(TidyView):
     # Matrix views
     # ------------------------------------------------------------------
 
-    def _labels(self, entity: str, name: str) -> pd.MultiIndex:
-        n = self.nodes[self.nodes["entity"] == entity].sort_values(["region", "sector"])
-        return pd.MultiIndex.from_arrays(
-            [n["region"].to_numpy(), n["sector"].to_numpy()], names=["region", name]
-        )
-
     def Z(self, period=None, valuation=None) -> pd.DataFrame:
         """Process-by-process transactions of one (period, valuation): rows
         the supplying process ``p``, columns the using process ``q``, summed
         over commodities and over the domestic/traded split."""
         period, valuation = self.resolve(period, valuation)
-        procs = self._labels("Process", "process")
+        procs = axis_labels(self.nodes, PROCESS)
         tbl = self.table
         sub = tbl[(tbl["block"] == "Z") & (tbl["period"] == period)
                   & (tbl["valuation"] == valuation)]
-        if sub.empty:
-            return pd.DataFrame(0.0, index=procs, columns=procs)
-        m = sub.pivot_table(index=["from_region", "from_sector"],
-                            columns=["to_region", "to_sector"],
-                            values="val", aggfunc="sum", fill_value=0.0)
-        m = m.reindex(index=procs, columns=procs, fill_value=0.0)
-        m.index.names = m.columns.names = procs.names
-        return m.astype(float)
+        return pivot(sub, procs, procs)
 
     def D(self, period=None, valuation=None) -> pd.DataFrame:
         """Market shares of one (period, valuation): rows ``(region, process)``,
         columns ``(region, flow)``; each column sums to 1 where the commodity
         is supplied at all."""
         period, valuation = self.resolve(period, valuation)
-        procs = self._labels("Process", "process")
-        flows = self._labels("Flow", "flow")
         sh = self.shares
         sub = sh[(sh["period"] == period) & (sh["valuation"] == valuation)]
-        if sub.empty:
-            return pd.DataFrame(0.0, index=procs, columns=flows)
-        m = sub.pivot_table(index=["region", "process"],
-                            columns=["commodity_region", "commodity"],
-                            values="share", aggfunc="sum", fill_value=0.0)
-        m = m.reindex(index=procs, columns=flows, fill_value=0.0)
-        m.index.names   = procs.names
-        m.columns.names = flows.names
-        return m.astype(float)
+        return pivot(sub, axis_labels(self.nodes, PROCESS), axis_labels(self.nodes, FLOW),
+                     index=("region", "process"),
+                     columns=("commodity_region", "commodity"), values="share")
 
     # ------------------------------------------------------------------
     # Levels A and L — the industry-by-industry calculus (issues #21/#22)
@@ -274,7 +254,7 @@ class PIOT(TidyView):
         into a use or a final use. Equals the PSUT's ``S`` row sum when the
         PSUT is flow-balanced. In the unit of ``valuation`` (:meth:`unit_of`)."""
         period, valuation = self.resolve(period, valuation)
-        procs = self._labels("Process", "process")
+        procs = axis_labels(self.nodes, PROCESS)
         t = self._slice(period, valuation)
         out = (t[t["block"].isin(["Z", "Y"])]
                  .groupby(["from_region", "from_sector"])["val"].sum())
@@ -286,19 +266,9 @@ class PIOT(TidyView):
         processes (``by=None``) or the process × final-demand-node matrix
         (``by='fd'``)."""
         period, valuation = self.resolve(period, valuation)
-        procs = self._labels("Process", "process")
-        fds   = boundary_labels(self.nodes, "Y")
         t = self._slice(period, valuation)
-        t = t[t["block"] == "Y"]
-        if t.empty:
-            m = pd.DataFrame(0.0, index=procs, columns=fds)
-        else:
-            m = t.pivot_table(index=["from_region", "from_sector"],
-                              columns=["to_region", "to_sector"],
-                              values="val", aggfunc="sum", fill_value=0.0)
-            m = m.reindex(index=procs, columns=fds, fill_value=0.0)
-            m.index.names, m.columns.names = procs.names, fds.names
-        m = m.astype(float)
+        m = pivot(t[t["block"] == "Y"], axis_labels(self.nodes, PROCESS),
+                  axis_labels(self.nodes, FINAL_DEMAND))
         if by is None:
             return m.sum(axis=1).rename("y")
         if by == "fd":

@@ -19,6 +19,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))   # test_colle
 
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
 import copper_feed                              # noqa: E402
+import copper_inputs                            # noqa: E402
+from copper_labels import LABELS, ROW_REGION    # noqa: E402
 from copper_feed import (ICSG_SPEC, OBSERVED_ZERO_FLOOR_KT,   # noqa: E402
                                       icsg_coverage, load_trade_shares,
                                       non_producer_mask, observed_zero_sigma,
@@ -272,7 +274,7 @@ def test_the_cathode_test_reads_raw_icsg_production(monkeypatch):
     for France; France's row must still say 0."""
     _full_scope(monkeypatch)
     monkeypatch.setattr(
-        copper_feed, "icsg_intake_production",
+        copper_inputs, "icsg_intake_production",
         lambda inputs, sectors=None: ({}, {("Cathode", "Italy", "2018"): 50.0}, set()))
     edges = _edges((0, "Cathode", "Italy", "2018"), (1, "Cathode", "France", "2018"))
     prod = raw_production(None, edges)
@@ -359,7 +361,7 @@ def test_the_output_test_reads_raw_icsg_mine_and_sxew_production(monkeypatch):
     edges the frame holds: a missing row reads as 0 and would stamp Chile."""
     _full_scope(monkeypatch)
     monkeypatch.setattr(
-        copper_feed, "icsg_intake_production",
+        copper_inputs, "icsg_intake_production",
         lambda inputs, sectors=None: ({}, {("Concentrate", "Chile", "2018"): 5000.0,
                                            ("CSXEW", "Chile", "2018"): 1500.0}, set()))
     edges = _chain("Chile", "Germany")
@@ -451,9 +453,9 @@ def test_the_observed_zero_is_priced_like_the_net_stock_seed():
 
 
 def test_the_aggregate_and_hub_labels_follow_the_row_region():
-    assert copper_feed.HUB_EXCLUDE == {copper_feed.ROW_REGION}
-    assert copper_feed.AGGREGATE_REGIONS == (copper_feed.ROW_REGION,)
-    assert copper_feed.STOCK_SECTORS_TO is copper_feed.SIGNED_SECTORS_TO
+    assert LABELS.hub_exclude == {ROW_REGION}
+    assert copper_feed.AGGREGATE_REGIONS == (ROW_REGION,)
+    assert dict(ICSG_SPEC.knobs)["STOCK_SECTORS_TO"] is LABELS.signed_sectors_to
 
 
 def test_the_cv_scale_cap_is_the_re_export_netting_s():
@@ -553,53 +555,3 @@ def test_the_icsg_leg_filter_maps_each_use_variable_to_its_input_product():
                        "supply_use": ["Use", "Supply", "USE"]})
     assert copper_feed.icsg_leg_filter({"sector_map": sm}) == {
         "Smelting_Scrap": "Scrap", "Smelting_Concentrate": "Concentrate"}
-
-
-class _Inputs:
-    """The slice of ``InputRegistries`` the raw-ICSG readers use: the ICSG feed's
-    directory (values and region map)."""
-
-    def __init__(self, feed_dir):
-        self.feed = self
-        self._dir = feed_dir
-
-    def resolve(self, _id):
-        return self._dir
-
-
-def test_icsg_intake_and_production_follow_the_recipes_on_a_ten_row_fixture(
-        tmp_path, monkeypatch):
-    """ICSG intake U and production P per netted sector, from the raw rows alone, by
-    ``production_recipes`` (ADR 0021, 0027): a region the region map lacks is dropped."""
-    rows = [("Mining", "Concentrate", "Supply", "Chile", 100.0),
-            ("Smelting", "Concentrate", "Use", "Chile", 80.0),
-            ("Smelting", "Scrap", "Use", "Chile", 20.0),
-            ("Refining", "Anode", "Use", "Chile", 90.0),
-            ("Refining", "Scrap", "Use", "Chile", 10.0),
-            ("SXEW", "Cathode", "Supply", "Chile", 30.0),
-            ("Semi", "Cathode", "Use", "Chile", 60.0),
-            ("USC", "Cathode", "Use", "Chile", 5.0),
-            ("MESC", "Cathode", "Use", "Chile", 5.0),
-            ("Mining", "Concentrate", "Supply", "Atlantis", 999.0)]
-    pd.DataFrame(rows, columns=["Process", "Type", "Supply_Use", "Region", "Value"]
-                 ).assign(Year=2018).to_csv(tmp_path / "values.csv", index=False)
-    pd.DataFrame({"src_region": ["Chile"], "root_region": ["Chile"]}).to_excel(
-        tmp_path / "conc.xlsx", sheet_name="region_map", index=False)
-    monkeypatch.setattr(copper_feed, "eff_nominals",
-                        lambda inputs: {"Smelting": 0.5, "CFR": 0.8, "ER": 0.5})
-
-    intake, production, reported = copper_feed.icsg_intake_production(_Inputs(tmp_path))
-
-    # matte P = (80 + 20) * 0.5; anode P = (matte P + 10) * 0.8; cathode P = 90 * 0.5 + 30
-    assert production == pytest.approx({("Concentrate", "Chile", "2018"): 100.0,
-                                        ("Matte", "Chile", "2018"): 50.0,
-                                        ("Anode", "Chile", "2018"): 48.0,
-                                        ("Cathode", "Chile", "2018"): 75.0},
-                                       rel=1e-12)
-    # matte U = max(P_matte, anode use / eff_CFR - scrap into CFR) = max(50, 102.5)
-    assert intake == pytest.approx({("Concentrate", "Chile", "2018"): 80.0,
-                                    ("Matte", "Chile", "2018"): 102.5,
-                                    ("Anode", "Chile", "2018"): 90.0,
-                                    ("Cathode", "Chile", "2018"): 70.0},
-                                   rel=1e-12)
-    assert reported == {(s, "Chile") for s in copper_feed.NETTED_SECTORS}

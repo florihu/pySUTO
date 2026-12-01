@@ -22,7 +22,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "src"))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))   # scripts/
-from copper_feed import AGGREGATES_ID, BACI_ID, GROSS_VALUATION, ROW_REGION
+from copper_labels import AGGREGATES_ID, BACI_ID, GROSS_VALUATION, ROW_REGION
 from pysuto.input_registry import InputRegistries
 from feedprep.run_context import BuilderRun
 from pysuto.relation.param_relation import conc_for, conc_nominal_lookup

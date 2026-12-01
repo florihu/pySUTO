@@ -18,18 +18,13 @@ backend. Cold runs probe and solve their periods on a thread pool of ``n_workers
 (**parallel solve**, #70), each period in its own backend call; warm runs are a chain
 and run serially, with the backend asked to reuse its factorisation across periods.
 
-Row layout (solver-neutral, :func:`row_layout`): ``row_meta`` carries only ``sense`` and
-``is_hard``, and a period's QP rows are, in this order,
-
-* soft equalities ``G a − ε = c`` — one slack ``ε`` each, a free decision variable;
-* hard equalities (mass balance);
-* hard ``≤`` rows (ratio bounds and flow lower bounds, ADR 0039; the upper bounds and
-  the zero pin reach only the feasibility probe).
+Each period's rows, σ conditioning, QP, probe and score live in
+:class:`pysuto.period.PeriodQP` (row layout and its three groups included); the
+orchestrator builds one per period and reads its answer back through it.
 
 Public API
 ----------
 - :class:`OptimResult` — per-timestep solution + diagnostics
-- :func:`row_layout` — ``(sense, is_hard)`` → row permutation / slack count / group sizes
 - :class:`Solver` — load, solve_all, persist
 """
 from __future__ import annotations
@@ -40,7 +35,6 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 import numpy as np
-import scipy.sparse as sp
 
 from ._conditioning import (
     SIGMA_A_CEILING_FACTOR, SIGMA_A_FLOOR_ABS, SIGMA_A_FLOOR_REL, SIGMA_C_FLOOR,
@@ -50,80 +44,13 @@ from . import acc_store
 from .acc import EDGE_UNIVERSE_ROLE_KEYS
 from .acc_store import check_built_acc
 from .constraints import ConstraintRun
-from .constraints.naming import SENSE_EQ, SENSE_LE, TYPE_RATIO, TYPE_SUM
 from .input_registry import InputRegistry
-from .qp import SOLVED, SOLVED_INACCURATE, QPBackend, QPProblem
+from .period import QP_VARIABLES, PeriodQP
+from .qp import SOLVED, SOLVED_INACCURATE, QPBackend
 from .registry import ConstraintRunRegistry, OptimRunRegistry
 from .logging import get_logger
 
 logger = get_logger("pysuto.solver")
-
-# Diagonal of the feasibility probe's P (not the slack ε of the QP).
-_PROBE_DIAG = 1e-10
-
-
-# ============================================================================
-# Row realisation: (sense, is_hard) → how the QP carries the row
-# ============================================================================
-# Which of the three row groups a row belongs to. Groups are laid out in this order
-# in the QP; a soft equality carries one slack column (``Gx - ε = c``).
-GROUP_SOFT_EQ = 0
-GROUP_HARD_EQ = 1
-GROUP_LE      = 2
-_N_GROUPS     = 3
-
-# Total over {sense} × {is_hard}. ``None`` is a named gap, not a default.
-_ROW_GROUP = {
-    (SENSE_EQ, False): GROUP_SOFT_EQ,
-    (SENSE_EQ, True):  GROUP_HARD_EQ,
-    (SENSE_LE, True):  GROUP_LE,
-    (SENSE_LE, False): None,
-}
-
-
-@dataclass(frozen=True)
-class RowLayout:
-    """Solver-neutral layout of one set of rows: ``perm`` maps the QP row order
-    ``[soft eq; hard eq; le]`` to original row positions; ``n_slack`` (= soft
-    equalities), ``n_eq`` (hard equalities) and ``n_le`` (``≤`` rows) are the group
-    sizes."""
-    perm:    np.ndarray
-    n_slack: int
-    n_eq:    int
-    n_le:    int
-
-
-def row_layout(sense, is_hard) -> RowLayout:
-    """Realise per-row ``sense`` / ``is_hard`` arrays as a :class:`RowLayout`.
-
-    Raises ``NotImplementedError`` on a soft ``le`` row (no builder emits one),
-    ``ValueError`` on an unknown ``sense``.
-    """
-    sense   = np.asarray(sense)
-    is_hard = np.asarray(is_hard).astype(bool)
-    group   = np.full(sense.size, -1, dtype=np.int64)
-    for (s, hard), g in _ROW_GROUP.items():
-        mask = (sense == s) & (is_hard == hard)
-        if not mask.any():
-            continue
-        if g is None:
-            raise NotImplementedError(
-                f"{int(mask.sum())} row(s) with sense={s!r}, is_hard={hard}: a soft "
-                f"inequality has no realisation in the QP (no builder emits one)"
-            )
-        group[mask] = g
-    if (group < 0).any():
-        raise ValueError(
-            f"unknown row sense(s) {sorted(set(sense[group < 0].astype(str)))}; "
-            f"expected {SENSE_EQ!r} or {SENSE_LE!r}"
-        )
-    idx = [np.flatnonzero(group == g) for g in range(_N_GROUPS)]
-    return RowLayout(
-        perm    = np.concatenate(idx),
-        n_slack = idx[GROUP_SOFT_EQ].size,
-        n_eq    = idx[GROUP_HARD_EQ].size,
-        n_le    = idx[GROUP_LE].size,
-    )
 
 
 # =============================================================================
@@ -256,7 +183,7 @@ class Solver:
             raise ValueError(
                 f"prior_mode must be 'warm' or 'cold', got {prior_mode!r}"
             )
-        if qp_variables not in ("flows", "defects"):
+        if qp_variables not in QP_VARIABLES:
             raise ValueError(
                 f"qp_variables must be 'flows' or 'defects', got {qp_variables!r}"
             )
@@ -338,76 +265,24 @@ class Solver:
     # Feasibility probe
     # ------------------------------------------------------------------
 
-    def feasibility_check(self, run: ConstraintRun, t_label: str) -> None:
+    def feasibility_check(self, period: PeriodQP) -> None:
         """
-        Halt if the hard rows of period ``t_label`` (equalities + ``≤`` rows) plus its
-        edges' flow bounds are infeasible. Solves a feasibility-only QP
-        ``min ½ ‖a‖²`` (``P = _PROBE_DIAG·I``, ``q = 0``) on the period's hard subsystem
-        through the backend.
-
-        The tiny diagonal ``_PROBE_DIAG`` keeps the backend happy with a strictly PSD
-        P; the choice does not affect feasibility detection. Flow bounds enter as
-        ``a ≤ u`` and ``−a ≤ −l`` on every edge of the period; the probe-only bounds
-        (the zero pin, the prior box) are part of ``u`` and ``l``.
+        Halt if the hard rows of ``period`` (equalities + ``≤`` rows) plus its edges'
+        flow bounds are infeasible. Solves the period's feasibility-only QP
+        (:meth:`PeriodQP.probe`) through the backend.
         """
-        cols_t  = run.edge_cols_by_t[t_label]
-        rows_t  = np.where(run.row_meta["time"].astype(str).to_numpy() == t_label)[0]
-        rm_t    = run.row_meta.iloc[rows_t]
-        G_t     = run.G_blocks[t_label].tocsr()
-        c_t     = np.asarray(run.timestep_data[t_label]["c"], dtype=float)[rows_t]
-        layout  = row_layout(rm_t["sense"].to_numpy(), rm_t["is_hard"].to_numpy())
-        n_a     = G_t.shape[1]
-        idx_eq  = layout.perm[layout.n_slack:layout.n_slack + layout.n_eq]
-        idx_le  = layout.perm[layout.n_slack + layout.n_eq:]
-
-        identity = sp.eye(n_a, format="csr")
-        problem = QPProblem(
-            P     = sp.diags(np.full(n_a, _PROBE_DIAG), format="csc"),
-            q     = np.zeros(n_a),
-            A_eq  = G_t[idx_eq],
-            b_eq  = c_t[idx_eq],
-            A_le  = sp.vstack([G_t[idx_le], identity, -identity], format="csr"),
-            b_le  = np.concatenate([c_t[idx_le], run.u[cols_t], -run.l[cols_t]]),
-            n_a   = n_a,
-            n_eps = 0,
-            feasibility_only = True,
-        )
-        res = self.backend.solve(problem)
+        res = self.backend.solve(period.probe())
         if res.status not in (SOLVED, SOLVED_INACCURATE):
-            self._raise_infeasible(t_label, rm_t, G_t, c_t, res)
-
-    def _raise_infeasible(self, t_label, rm_t, G_t, c_t, res):
-        # Best-effort diagnostic: which hard rows have the largest residual at the
-        # (infeasible) point the backend returned; the residual on hard rows tells the
-        # user where to widen bounds.
-        try:
-            x = np.asarray(res.x)
-            n_a = G_t.shape[1]
-            if x.size >= n_a:
-                resid = G_t @ x[:n_a] - c_t
-                hard = rm_t["is_hard"].to_numpy().astype(bool)
-                hard_resid = np.where(hard, np.abs(resid), 0.0)
-                worst = np.argsort(-hard_resid)[:5]
-                worst_msg = "; ".join(
-                    f"row={int(i)} cid={rm_t.iloc[int(i)]['constraint_id']!r} "
-                    f"|residual|={hard_resid[i]:.3e}"
-                    for i in worst
-                )
-            else:
-                worst_msg = "(no diagnostic — solution vector unavailable)"
-        except Exception as e:                              # pragma: no cover
-            worst_msg = f"(diagnostic failed: {e})"
-
-        raise RuntimeError(
-            f"Feasibility check FAILED at timestep {t_label!r}: "
-            f"{self.backend.name} status={res.raw_status}. "
-            f"Hard rows with the largest |G·a - c| at the solver's last point "
-            f"(a hint, not the conflicting set): {worst_msg}. "
-            f"A data contradiction is fixed in the input, never by dropping the row "
-            f"or loosening σ (ADR 0019, 0035): check the inputs behind these rows "
-            f"(the params row of a ratio band, the feed behind a scale total), "
-            f"correct the one that is wrong and rebuild the ConstraintRun."
-        )
+            raise RuntimeError(
+                f"Feasibility check FAILED at timestep {period.label!r}: "
+                f"{self.backend.name} status={res.raw_status}. "
+                f"Hard rows with the largest |G·a - c| at the solver's last point "
+                f"(a hint, not the conflicting set): {period.explain_infeasible(res.x)}. "
+                f"A data contradiction is fixed in the input, never by dropping the row "
+                f"or loosening σ (ADR 0019, 0035): check the inputs behind these rows "
+                f"(the params row of a ratio band, the feed behind a scale total), "
+                f"correct the one that is wrong and rebuild the ConstraintRun."
+            )
 
     # ------------------------------------------------------------------
     # Solve
@@ -486,28 +361,25 @@ class Solver:
         concurrently, one backend call each. Otherwise the periods run in order and
         the backend is asked to ``reuse`` its factorisation (it does so only for
         structurally identical consecutive periods)."""
+        prior = self.conditioning.prior(run.a_prior_global, run.sigma_a)
+
+        def period_of(t: str) -> PeriodQP:
+            # Built in the worker that probes or solves the year and freed with it.
+            return PeriodQP(run, t, self.conditioning, prior=prior,
+                            qp_variables=self.qp_variables)
+
         if check_labels:
             logger.info("Feasibility pre-check on %d/%d timesteps…",
                         len(check_labels), len(ts_labels))
             t0 = time.perf_counter()
             self._map_periods(check_labels,
-                              lambda t: self.feasibility_check(run, t),
+                              lambda t: self.feasibility_check(period_of(t)),
                               "Parallel feasibility check")
             logger.info("Feasibility pre-check passed (%.1f s).", time.perf_counter() - t0)
 
-        a_0_global, sigma_a_global = self.conditioning.prior(
-            run.a_prior_global, run.sigma_a,
-        )
-        inv_sa_global = 1.0 / (sigma_a_global ** 2)
-        row_time = run.row_meta["time"].astype(str).to_numpy()
-
         if self.n_workers > 1:
-            def _solve_one_period(t: str) -> OptimResult:
-                cols_t = run.edge_cols_by_t[t]
-                return self._solve_period(
-                    run, t, a_0_global[cols_t].copy(), inv_sa_global[cols_t], row_time,
-                )
-            return self._map_periods(ts_labels, _solve_one_period, "Parallel solve")
+            return self._map_periods(
+                ts_labels, lambda t: self._solve_period(period_of(t)), "Parallel solve")
 
         # Edge-template map for the warm-start carry-forward: a_prior(t)=a_post(t-1)
         # aligned by (from_id,to_id,valuation), since cols_t are disjoint per year.
@@ -521,18 +393,18 @@ class Solver:
         prev_F:    Optional[np.ndarray] = None
 
         for k, t in enumerate(ts_labels):
-            cols_t  = run.edge_cols_by_t[t]
+            period = period_of(t)
             # Per-period prior mean a_prior(t): warm → a_post(t-1) aligned by
             # template; cold seed (t0, or every year in cold mode) → conditioned
             # f_agg slice.
-            a_prior_t = a_0_global[cols_t].copy()
+            a_prior_t = period.a_seed.copy()
             if self.prior_mode == "warm" and prev_F is not None:
-                g   = acc_ws.warm_start_gather(prev_cols, cols_t)
+                g   = acc_ws.warm_start_gather(prev_cols, period.cols)
                 hit = g >= 0
                 a_prior_t[hit] = prev_F[g[hit]]
 
             results[t] = self._solve_period(
-                run, t, a_prior_t, inv_sa_global[cols_t], row_time,
+                period, a_prior_t,
                 reuse   = k > 0,         # the first period starts from a fresh instance
                 verbose = self.verbose_first_solve and k == 0,
             )
@@ -541,7 +413,7 @@ class Solver:
             # aligned to t+1's edges by template (warm_start_gather above). The
             # old in-place a_0_t_global[cols_t]=F_opt write was a no-op (cols_t
             # are disjoint per year, so a later year never read it).
-            prev_cols, prev_F = cols_t, results[t].F_opt
+            prev_cols, prev_F = period.cols, results[t].F_opt
 
         return results
 
@@ -571,127 +443,48 @@ class Solver:
                 f"previous year's posterior by edge template"
             ) from exc
 
-    def _period_problem(
-        self,
-        run:       ConstraintRun,
-        t:         str,
-        rows_t:    np.ndarray,
-        a_prior_t: np.ndarray,
-        inv_sa_t:  np.ndarray,
-    ):
-        """Period ``t``'s neutral QP and what is needed to read its answer back:
-        ``(problem, perm, a_shift, objective_offset)``. ``perm`` orders the period's
-        rows as the QP does (soft, hard equalities, ``≤``); ``a_shift`` is what the
-        backend's variables are measured from; ``objective_offset`` moves the backend's
-        cost back to the flows convention."""
-        G_t     = run.G_blocks[t]
-        rm_t    = run.row_meta.iloc[rows_t]
-        c_t     = np.asarray(run.timestep_data[t]["c"], dtype=float)[rows_t]
-        sc_t    = np.asarray(run.timestep_data[t]["sigma_c"], dtype=float)[rows_t]
-
-        layout   = row_layout(rm_t["sense"].to_numpy(), rm_t["is_hard"].to_numpy())
-        perm     = layout.perm
-        n_slack, n_eq, n_le = layout.n_slack, layout.n_eq, layout.n_le
-        n_a      = G_t.shape[1]
-        m_t      = G_t.shape[0]
-
-        G_p = G_t.tocsr()[perm]
-        S_top = -sp.eye(n_slack, format="csr") if n_slack else sp.csr_matrix((0, 0))
-        S_bot = sp.csr_matrix((n_eq + n_le, n_slack))
-        S     = sp.vstack([S_top, S_bot], format="csr") if n_slack else \
-                sp.csr_matrix((m_t, 0))
-        A     = sp.hstack([G_p, S], format="csr")
-        b     = c_t[perm]
-
-        if n_slack:
-            soft     = np.zeros(sc_t.size, dtype=bool)
-            soft[perm[:n_slack]] = True
-            sc_arr   = self.conditioning.soft_sigma_c(sc_t, soft, t)
-            inv_scf  = 1.0 / (sc_arr[perm[:n_slack]] ** 2)
-        else:
-            inv_scf = np.zeros(0)
-        # P is built CSC here, where the diagonal is assembled; the backend converts it
-        # to the triangle its solver wants.
-        P = sp.diags(2.0 * np.concatenate([inv_sa_t, inv_scf]), format="csc")
-        # Prior offset (#33): the backend solves for x = a − a_shift. "flows": a_shift = 0;
-        # "defects": a_shift = a_prior, so q = 0 and the backend's cost is J itself rather
-        # than J − Σ(a_prior/σ_a)² (2015 of const_20261019_170151_13460e94: 1,288,065
-        # against an optimal J of 117,282). objective_offset moves the reported objective back
-        # to the flows convention.
-        a_shift = a_prior_t if self.qp_variables == "defects" else np.zeros(n_a)
-        q       = np.concatenate([-2.0 * inv_sa_t * (a_prior_t - a_shift),
-                                  np.zeros(n_slack)])
-        b       = b - G_p @ a_shift
-        objective_offset = float(inv_sa_t @ (a_shift * (2.0 * a_prior_t - a_shift)))
-
-        n_top = n_slack + n_eq
-        problem = QPProblem(
-            P = P, q = q,
-            A_eq = A[:n_top], b_eq = b[:n_top],
-            A_le = A[n_top:], b_le = b[n_top:],
-            n_a = n_a, n_eps = n_slack,
-        )
-        return problem, perm, a_shift, objective_offset
-
     def _solve_period(
         self,
-        run:       ConstraintRun,
-        t:         str,
-        a_prior_t: np.ndarray,
-        inv_sa_t:  np.ndarray,
-        row_time:  np.ndarray,
+        period:    PeriodQP,
+        a_prior:   Optional[np.ndarray] = None,
         reuse:     bool = False,
         verbose:   bool = False,
     ) -> OptimResult:
-        """Build period ``t``'s QP, solve it through the backend and return its
-        OptimResult. ``reuse`` asks the backend to keep its factorisation from the
-        previous period (serial path only); a ``failed`` status raises."""
-        cols_t  = run.edge_cols_by_t[t]
-        rows_t  = np.where(row_time == t)[0]
-        G_t     = run.G_blocks[t]
-        c_t     = np.asarray(run.timestep_data[t]["c"], dtype=float)[rows_t]
-        problem, perm, a_shift, objective_offset = self._period_problem(
-            run, t, rows_t, a_prior_t, inv_sa_t)
-        n_a, n_slack, m_t = problem.n_a, problem.n_eps, G_t.shape[0]
+        """Formulate ``period``'s QP for ``a_prior`` (default: its cold seed), solve it
+        through the backend and return its OptimResult. ``reuse`` asks the backend to
+        keep its factorisation from the previous period (serial path only); a ``failed``
+        status raises."""
+        t       = period.label
+        formulated = period.formulate(a_prior)
+        n_a, m_t = formulated.qp.n_a, period.G.shape[0]
 
-        res = self.backend.solve(problem, reuse=reuse, verbose=verbose)
+        res = self.backend.solve(formulated.qp, reuse=reuse, verbose=verbose)
         if res.status not in (SOLVED, SOLVED_INACCURATE):
             raise RuntimeError(
                 f"Timestep {t!r}: {self.backend.name} status={res.raw_status}; halting "
                 f"(no fallback). iterations={res.iterations}"
             )
 
-        x         = res.x
-        F_opt_t   = a_shift + x[:n_a]
-        eps_opt_t = x[n_a:] if n_slack else np.zeros(0)
-
-        # ε back into row-order on the per-t row block
-        eps_full_t = np.zeros(m_t)
-        if n_slack:
-            eps_full_t[perm[:n_slack]] = eps_opt_t
-
-        # Year-local persistence (REP §8.2): store only this period's
-        # solved values. F_opt over cols_t, residuals/c_star over rows_t —
-        # no cross-year prior placeholders. Residual is the block residual
-        # G_t @ F_opt_t - c_t (rows_t order); mass balance ≈ 0 by construction.
-        residuals_t = np.asarray(G_t @ F_opt_t - c_t)
-        c_star_t    = c_t + eps_full_t
+        # Year-local persistence (REP §8.2): store only this period's solved values.
+        # F_opt over cols_t, residuals/c_star over rows_t — no cross-year prior
+        # placeholders.
+        sol = formulated.read_back(res.x, res.objective)
 
         result = OptimResult(
             timestep       = t,
-            F_opt          = F_opt_t,
-            eps_opt        = eps_opt_t,
-            c_star         = c_star_t,
-            residuals      = residuals_t,
-            objective      = float(res.objective) - objective_offset,
+            F_opt          = sol.F,
+            eps_opt        = sol.eps,
+            c_star         = sol.c_star,
+            residuals      = sol.residuals,
+            objective      = sol.objective,
             iterations     = int(res.iterations),
             solve_time_s   = res.solve_time_s,
             solver_status  = res.status,
             convergence    = dict(res.info) if res.info else {},
             iter_history   = res.iter_history,
-            cols_t         = cols_t,
-            rows_t         = rows_t,
-            a_prior        = a_prior_t,
+            cols_t         = period.cols,
+            rows_t         = period.rows,
+            a_prior        = formulated.a_prior,
             backend        = self.backend.name,
             backend_status = res.raw_status,
         )
@@ -711,52 +504,11 @@ class Solver:
         a_prior: Optional[np.ndarray] = None,
     ) -> dict:
         """Score a year-local posterior ``F`` (over ``run.edge_cols_by_t[t]``) under
-        period ``t``'s QP, conditioned exactly as :meth:`_solve_period` conditions it.
-
-        Returns ``J = Σ((F − a_prior)/σ_a)² + Σ_free((G_t·F − c_t)/σ_c)²`` as ``total``
-        — the defects form's cost, and the flows form's ``objective`` plus
-        ``Σ(a_prior/σ_a)²`` — split by family as the objective decomposition splits
-        it: ``edges`` (defects), ``sum_rows`` (free ``type == "sum"`` rows),
-        ``soft_ratios`` (free ``type == "ratio"`` rows) and ``other_soft`` (any other
-        free row). ``a_prior`` defaults to the cold seed, the conditioned ``f_agg``
-        slice; pass ``OptimResult.a_prior`` to score under a warm run's prior. Lets a
-        sweep score each point's answer under the base chain's σ (#102).
-
-        ``max_hard_violation`` (kt) is the largest breach of the period's hard rows by
-        ``F`` — ``|G·F − c|`` on hard equality rows, ``max(0, G·F − c)`` on ``le`` rows. A
-        posterior from a QP with other hard rows can break these; ``J`` is then not
-        a comparison at a feasible point.
-        """
-        cols_t = run.edge_cols_by_t[t]
-        F = np.asarray(F, dtype=float)
-        if F.shape != cols_t.shape:
-            raise ValueError(f"period {t!r} has {cols_t.size} edges, F has shape {F.shape}")
-        a_0, sigma_a = self.conditioning.prior(run.a_prior_global, run.sigma_a)
-        prior = a_0[cols_t] if a_prior is None else np.asarray(a_prior, dtype=float)
-        edges = float((((F - prior) / sigma_a[cols_t]) ** 2).sum())
-
-        rows_t = np.where(run.row_meta["time"].astype(str).to_numpy() == t)[0]
-        rm_t   = run.row_meta.iloc[rows_t]
-        sense  = rm_t["sense"].to_numpy()
-        hard   = rm_t["is_hard"].to_numpy().astype(bool)
-        free   = (sense == SENSE_EQ) & ~hard
-        typ    = rm_t["type"].astype(str).to_numpy()
-        c_t    = np.asarray(run.timestep_data[t]["c"], dtype=float)[rows_t]
-        sc_t   = self.conditioning.soft_sigma_c(
-            np.asarray(run.timestep_data[t]["sigma_c"], dtype=float)[rows_t], free, t)
-        resid  = run.G_blocks[t] @ F - c_t
-        zsq    = np.where(free, (resid / sc_t) ** 2, 0.0)
-        breach = np.concatenate([np.abs(resid[hard & (sense == SENSE_EQ)]),
-                                 np.maximum(resid[hard & (sense == SENSE_LE)], 0.0), [0.0]])
-        out = {
-            "edges":       edges,
-            "sum_rows":    float(zsq[free & (typ == TYPE_SUM)].sum()),
-            "soft_ratios": float(zsq[free & (typ == TYPE_RATIO)].sum()),
-            "other_soft":  float(zsq[free & (typ != TYPE_SUM) & (typ != TYPE_RATIO)].sum()),
-        }
-        out["total"] = edges + out["sum_rows"] + out["soft_ratios"] + out["other_soft"]
-        out["max_hard_violation"] = float(breach.max())
-        return out
+        period ``t``'s QP, conditioned exactly as :meth:`_solve_period` conditions it
+        (:meth:`PeriodQP.score`, which documents the keys of the result). ``a_prior``
+        defaults to the cold seed; pass ``OptimResult.a_prior`` to score under a warm
+        run's prior. Lets a sweep score each point's answer under the base chain's σ."""
+        return PeriodQP(run, t, self.conditioning).score(F, a_prior)
 
     # ------------------------------------------------------------------
     # Persistence

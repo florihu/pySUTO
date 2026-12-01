@@ -13,7 +13,7 @@ numbers per (product s, region h, year t), all in contained copper (CC),
 
 and ``T ≤ X``, ``T ≤ I`` make it safe by construction: producers are never netted.
 Reading the registered ICSG input (``U``, ``P``) is the case's business,
-``scripts/copper_feed.py``; the script is the CLI around these functions.
+``scripts/copper_inputs.py``; the script is the CLI around these functions.
 
 Public API
 ----------
@@ -35,6 +35,7 @@ from collections import defaultdict
 import numpy as np
 import pandas as pd
 
+from feedprep.labels import TradeLabels
 from pysuto.relation.param_relation import conc_for
 
 # ---------------------------------------------------------------------------
@@ -104,7 +105,7 @@ def screened_origins(trade: pd.DataFrame, production: pd.DataFrame,
 
 def reexport_volumes(trade: pd.DataFrame, intake: dict, production: dict,
                      reported: set, aggregate_of: dict,
-                     hub_exclude: set) -> pd.DataFrame:
+                     labels: TradeLabels) -> pd.DataFrame:
     """Per (sector, region, year) the four observed numbers and ``T``.
 
     ``trade``       cross-region root legs: sector, region_from, region_to, time, cc
@@ -113,6 +114,7 @@ def reexport_volumes(trade: pd.DataFrame, intake: dict, production: dict,
     ``reported``    {(sector, region)} ICSG reports at all, in any year
     ``aggregate_of``{(region, time): ICSG aggregate row} — region-years whose
                     flows ICSG reports inside that row (``icsg_aggregate_members``)
+    ``labels``      the case's :class:`TradeLabels`: ``hub_exclude`` regions are no hub
     """
     imp = trade.groupby(["sector", "region_to", "time"])["cc"].sum()
     exp = trade.groupby(["sector", "region_from", "time"])["cc"].sum()
@@ -124,7 +126,7 @@ def reexport_volumes(trade: pd.DataFrame, intake: dict, production: dict,
         x_h = float(exp.get((s, h, t), 0.0))
         u   = intake.get((s, h, t), np.nan)
         p   = production.get((s, h, t), np.nan)
-        excluded = h in hub_exclude
+        excluded = h in labels.hub_exclude
         # A region that reports the product elsewhere but not this year has a
         # reporting gap, not a zero: netting it would delete real exports.  So
         # has a region-year whose flows sit inside an ICSG aggregate row, even
@@ -496,13 +498,13 @@ def canonical_codes(raw: pd.DataFrame) -> tuple:
 
 def rebuild_values(raw: pd.DataFrame, legs_old: pd.DataFrame,
                    legs_new: pd.DataFrame, conc_lookup: dict,
-                   hs_of: dict) -> pd.DataFrame:
+                   labels: TradeLabels) -> pd.DataFrame:
     """Apply the per-root-leg change to the raw rows.
 
     Existing rows are scaled by ``v_new / v_obs`` so the source's src-code
     detail survives; a root leg with no rows gets one new row at canonical
     codes. Scaling (rather than replacing) keeps HS 740110 and 740120 folding
-    into Matte in their observed proportion.
+    into Matte in their observed proportion. ``labels.hs_of`` is the code of a new row.
     """
     key = ["sector", "region_from", "region_to", "time"]
     chg = legs_old.merge(legs_new, on=key, how="outer",
@@ -524,7 +526,7 @@ def rebuild_values(raw: pd.DataFrame, legs_old: pd.DataFrame,
             z = ct.get((r.sector, r.region_to))
             if a is None or z is None:      # region never seen on that side
                 continue
-            rows.append({"Year": int(r.time), "Sector": hs_of[r.sector],
+            rows.append({"Year": int(r.time), "Sector": labels.hs_of[r.sector],
                          "Region_from": a, "Region_to": z,
                          # a born leg's mass is its CC at the ORIGIN's grade —
                          # the grade the model will read it back with
