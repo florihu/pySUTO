@@ -44,6 +44,7 @@ from pysuto.constraints import (
 from pysuto.impute import (
     FlatPriorImputer,
     NetworkImputer,
+    ScreenContext,
     ShareImputer,
     StockLeg,
     TimeImputer,
@@ -254,10 +255,11 @@ def pre_impute(ctx) -> None:
     plausibility screen — the screen's cv-5 inflation overrides damping on flagged
     legs. Its report is ``ctx.reports["outlier_leg_screen"]``."""
     spec, acc, agg_result, logger = ctx.case.imp, ctx.acc, ctx.agg_result, ctx.logger
-    damp_leg_sigma(acc, agg_result, spec.LEG_SIGMA_GAMMA, spec.LEG_SIGMA_CV_CAP, logger,
+    sc = ScreenContext.build(acc, agg_result)
+    damp_leg_sigma(sc, spec.LEG_SIGMA_GAMMA, spec.LEG_SIGMA_CV_CAP, logger,
                    a_ref_override=spec.LEG_SIGMA_AREF)
     ctx.reports["outlier_leg_screen"] = screen_outlier_trade_legs(
-        acc, agg_result, str(ctx.inputs.params.resolve("conc") / "params.csv"), logger,
+        sc, str(ctx.inputs.params.resolve("conc") / "params.csv"), logger,
         k=spec.OUTLIER_LEG_K, cv=spec.OUTLIER_LEG_CV)
 
 
@@ -269,8 +271,8 @@ def post_impute(ctx) -> None:
     ``ctx.reports["contradicted_node_screen"]``."""
     spec = ctx.case.imp
     ctx.reports["contradicted_node_screen"] = screen_contradicted_nodes(
-        ctx.acc, ctx.agg_result, ctx.logger, sectors=spec.UNCLOSED_SECTORS,
-        cv=spec.UNCLOSED_CV)
+        ScreenContext.build(ctx.acc, ctx.agg_result), ctx.logger,
+        sectors=spec.UNCLOSED_SECTORS, cv=spec.UNCLOSED_CV)
 
 
 def imp_extra_config(ctx) -> dict:
