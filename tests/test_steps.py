@@ -13,6 +13,7 @@ import os
 
 import pytest
 
+from lock_holder import held_by_another_thread
 from pysuto.__main__ import _parser, main
 from pysuto.pipeline import STEPS, Chain
 from pysuto.steps import ALL_STEPS, STEP_TABLE, DataLayout, find_step
@@ -209,7 +210,6 @@ def test_a_section_knob_reaches_the_stage_as_an_override(tmp_path, monkeypatch):
 def test_a_step_refuses_to_start_while_the_data_dir_s_lock_is_held(
         name, args, tmp_path, monkeypatch):
     from pysuto import steps
-    from lock_holder import held_by_another_thread
     from pysuto.registry import LockHeld
     monkeypatch.setattr(steps, "start_run_log", lambda *a: None)
     with held_by_another_thread(str(tmp_path / "proc")):

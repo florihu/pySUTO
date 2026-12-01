@@ -2,7 +2,7 @@
 ================
 A test helper: hold the stage lock of a ``proc`` directory from another thread.
 
-``stage_lock`` is re-entrant for the thread that holds it (#261), so a test that needs a
+``stage_lock`` is re-entrant for the thread that holds it, so a test that needs a
 second driver, one that does not hold the lock, takes the lock in a thread of its own and
 releases it on exit. A test of a process boundary starts a real process instead.
 """
@@ -27,7 +27,8 @@ def held_by_another_thread(root: str, driver: str = "held_by_test"):
     thread = threading.Thread(target=hold)
     thread.start()
     try:
-        assert taken.wait(timeout=10)
+        if not taken.wait(timeout=10):
+            raise RuntimeError(f"the thread did not take the lock of {root}")
         yield
     finally:
         release.set()

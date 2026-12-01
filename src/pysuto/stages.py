@@ -14,9 +14,10 @@ The bodies of the stages as library functions over a :class:`pysuto.case.CaseSpe
 * :func:`run_uncprop` — Stage 5: the posterior σ and intervals of an opt run.
 * :func:`run_psut` — Stage 6: the tidy PSUT of an opt run, optionally its Sankeys.
 
-Every function holds the stage lock of ``<data_dir>/proc`` for its call (#261). The
-command ``python -m pysuto <step>`` keeps the argument parsing, the log handler and the
-knob protocol (:mod:`pysuto.steps`, the one table of the stages) and calls these functions with the case object it resolved; each step of
+Every function holds the stage lock of ``<data_dir>/proc`` for its call. The command
+``python -m pysuto <step>`` keeps the argument parsing, the log handler and the knob
+protocol (:mod:`pysuto.steps`, the one table of the stages) and calls these functions
+with the case object it resolved; each step of
 ``python -m pysuto run`` is the same command in a child process of its own
 (:mod:`pysuto.pipeline`). The library never imports ``pysuto.tutorial``
 (architecture.md). A case declares every value Stages 2 and 3 read as a field of its
@@ -63,7 +64,8 @@ from pysuto.uncprop import KalmanUncProp
 def _locked(name: str):
     """The stage lock of ``<data_dir>/proc`` for the whole call: registries have no
     locking of their own, so a second live driver is refused (:class:`LockHeld`) and the
-    processes the stage starts join the hold. Every ``run_*`` wears it."""
+    processes the stage starts join the hold. Every ``run_*`` wears it, above
+    ``stage_timer``: a refused call then times nothing."""
     return stage_locked(name, lambda args: DataLayout(args["data_dir"]).proc)
 
 

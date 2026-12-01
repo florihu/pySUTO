@@ -5,13 +5,13 @@ The advisory lock every stage driver takes on ``data/proc`` (#101).
 
 The output registries have no locking of their own: two drivers writing one checkout
 lose index entries, and a lost const entry orphans its 0.85 GB run directory. A driver
-wraps its ``main()`` in :func:`stage_lock`, a stage function wears :func:`stage_locked`
-(the lock is part of its interface, #261); a second driver started meanwhile fails fast
-with :class:`LockHeld`, naming the holder. The thread that holds the lock enters it again
-without refusal, so a chain in one process and a stage that calls another nest. A lock left behind by a process that
-no longer exists is stale and taken over with a warning. A lock file that names no
-holder is a driver between creating and writing it, so it counts as held; one left
-empty by a crash in that instant has to be removed by hand.
+wraps its ``main()`` in :func:`stage_lock`; a stage function wears :func:`stage_locked`,
+so the lock is part of its interface. A second driver started meanwhile fails fast with
+:class:`LockHeld`, naming the holder. The thread that holds the lock enters it again
+without refusal, so a chain in one process and a stage that calls another nest. A lock
+left behind by a process that no longer exists is stale and taken over with a warning. A
+lock file that names no holder is a driver between creating and writing it, so it counts
+as held; one left empty by a crash in that instant has to be removed by hand.
 """
 
 from __future__ import annotations
@@ -33,16 +33,22 @@ _log = get_logger("pysuto.registry.lock")
 LOCK_NAME = ".stage.lock"
 
 # The holder of the lock exports its pid in this variable to the processes it starts (a
-# pipeline to its steps, a step run by hand through :func:`children_join` to the feed
-# hook's builder scripts); a :func:`stage_lock` there finds that pid in the lock file and
-# joins the hold instead of refusing it.
+# stage function, through :func:`children_join`, to the feed hook's builder scripts); a
+# :func:`stage_lock` there finds that pid in the lock file and joins the hold instead of
+# refusing it.
 HOLDER_ENV = "PYSUTO_STAGE_LOCK_PID"
 
 
-# The lock files the calling thread holds (absolute paths): a nested :func:`stage_lock`
-# on one of them is a re-entry, not a second driver. Another thread of the process, which
-# holds nothing here, is still refused.
-_held = threading.local()
+class _Held(threading.local):
+    """The lock files the calling thread holds (absolute paths): a nested
+    :func:`stage_lock` on one of them is a re-entry, not a second driver. Another thread
+    of the process holds nothing here and is still refused."""
+
+    def __init__(self) -> None:
+        self.paths: list = []
+
+
+_held = _Held()
 
 
 class LockHeld(RuntimeError):
@@ -189,24 +195,28 @@ def stage_lock(driver: str, root: str = os.path.join("data", "proc")) -> Iterato
     Parameters
     ----------
     driver : the driver's name, written into the lock for the refusal message.
-        A process started by the holder of this lock (:data:`HOLDER_ENV` names it)
-        joins that hold: it neither takes nor removes the lock. So does a nested call
-        in the thread that holds it.
+        A process started by the holder of this lock (:data:`HOLDER_ENV` names a pid
+        that is not this process's) joins that hold: it neither takes nor removes the
+        lock. So does a nested call in the thread that holds it: it is on this thread's
+        stack of held locks and the lock file still names this process; a lock removed
+        or taken over underneath is no hold, and the call takes the lock afresh.
     root : the ``data/proc`` directory the driver writes (created if missing).
 
     Raises
     ------
     LockHeld
-        A live process holds the lock; the message names its driver, pid and start.
+        Another thread or process holds the lock, or a lock file names no holder yet;
+        the message names the driver, pid and start of the holder.
     """
     os.makedirs(root, exist_ok=True)
     path = os.path.join(root, LOCK_NAME)
     inherited = os.environ.get(HOLDER_ENV, "")
-    if inherited.isdigit() and _holder(path).get("pid") == int(inherited):
+    if (inherited.isdigit() and int(inherited) != os.getpid()
+            and _holder(path).get("pid") == int(inherited)):
         yield path                          # the process that started us holds it
         return
     key = os.path.abspath(path)
-    stack = _held.__dict__.setdefault("paths", [])
+    stack = _held.paths
     if key in stack and _holder(path).get("pid") == os.getpid():
         yield path                          # this thread holds it: a nested call
         return
@@ -239,9 +249,9 @@ def stage_locked(driver: str, proc_of: Callable[[dict], str]):
 
     The lock is part of the function's interface: a notebook, a chain in one process and
     ``python -m pysuto <step>`` all get it, and a second live process is refused with
-    :class:`LockHeld` before the body runs. The processes the body starts (copper's
-    Stage 1 builders) join the hold through :func:`children_join`; a call nested in a
-    holder of the same thread re-enters it.
+    :class:`LockHeld` before the body runs; another thread is refused too. The
+    processes the body starts (copper's Stage 1 builders) join the hold through
+    :func:`children_join`; a call nested in a holder of the same thread re-enters it.
 
     Parameters
     ----------

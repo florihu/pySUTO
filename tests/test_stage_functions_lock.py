@@ -1,6 +1,6 @@
 """test_stage_functions_lock.py
 ===============================
-Every stage function holds the stage lock of its data dir (#261): a notebook, the toy's
+Every stage function holds the stage lock of its data dir: a notebook, the toy's
 chain and ``python -m pysuto <step>`` get the no-two-drivers invariant from the function,
 not from a caller that may skip it.
 """
@@ -24,7 +24,8 @@ _HOLDER = ("import sys, time; from pysuto.registry import stage_lock\n"
 
 def _env():
     src = os.path.dirname(os.path.dirname(os.path.abspath(stages.__file__)))
-    return dict(os.environ, PYTHONPATH=src + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    old = os.environ.get("PYTHONPATH", "")
+    return dict(os.environ, PYTHONPATH=src + os.pathsep + old)
 
 
 class _Holder:
@@ -57,7 +58,8 @@ STAGE_CALLS = [
     (stages.run_uncprop, (None, "o", "x")), (stages.run_psut, (None, "o", "x"))]
 
 
-@pytest.mark.parametrize("fn, args", STAGE_CALLS, ids=[f.__name__ for f, _ in STAGE_CALLS])
+@pytest.mark.parametrize("fn, args", STAGE_CALLS,
+                         ids=[f.__name__ for f, _ in STAGE_CALLS])
 def test_a_stage_function_is_refused_while_another_process_holds_the_lock(
         fn, args, tmp_path, holder):
     with pytest.raises(LockHeld, match="held_by_process"):
@@ -119,3 +121,46 @@ def test_a_process_the_stage_starts_joins_its_hold(tmp_path, monkeypatch):
     assert stages.run_feed(case, data_dir=str(tmp_path)) == "feed_x"
     assert lock_mod.HOLDER_ENV not in os.environ
     assert not os.path.exists(os.path.join(proc, lock_mod.LOCK_NAME))
+
+
+def test_a_second_thread_is_refused_inside_a_decorated_stage_call(tmp_path):
+    """``children_join`` exports this process's pid for the processes the stage starts;
+    another thread of the same process holds nothing and is still refused."""
+    import threading
+    from pysuto.registry import stage_locked
+    inside, release, refused = threading.Event(), threading.Event(), []
+
+    @stage_locked("held_by_thread", lambda args: str(tmp_path / "proc"))
+    def stage():
+        inside.set()
+        release.wait(timeout=10)
+
+    def other():
+        try:
+            with stage_lock("late", root=str(tmp_path / "proc")):
+                pass
+        except LockHeld as exc:
+            refused.append(str(exc))
+
+    holder = threading.Thread(target=stage)
+    holder.start()
+    try:
+        assert inside.wait(timeout=10)
+        second = threading.Thread(target=other)
+        second.start()
+        second.join()
+    finally:
+        release.set()
+        holder.join()
+    assert len(refused) == 1 and "held_by_thread" in refused[0]
+
+
+def test_a_pipeline_stops_with_the_holder_named_when_another_process_holds_the_lock(
+        tmp_path, holder, monkeypatch):
+    """Each step's child refuses; the run stops with ``StepFailed`` naming the holder."""
+    from pysuto.pipeline import Pipeline, StepFailed
+    monkeypatch.delenv(lock_mod.HOLDER_ENV, raising=False)
+    pipe = Pipeline(steps=("feed",), cwd=str(tmp_path), case="toy",
+                    data_dir=str(tmp_path))
+    with pytest.raises(StepFailed, match="held_by_process"):
+        pipe.run({}, label="locked")

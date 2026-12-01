@@ -254,8 +254,9 @@ class Pipeline:
     def run_step(self, step: str, upstream: Optional[Chain], knobs: Mapping[str, object],
                  label: str) -> str:
         """Run one stage on ``upstream``'s runs with ``knobs`` set, in a child process
-        (which holds the data dir's stage lock); return its run id (the ``feed`` step: the feed
-        run ids, one per line). A child that exits non-zero raises :class:`StepFailed`."""
+        (which holds the data dir's stage lock; a held lock fails the child and so the
+        step); return its run id (the ``feed`` step: the feed run ids, one per line). A
+        child that exits non-zero raises :class:`StepFailed`."""
         os.makedirs(self.log_dir, exist_ok=True)
         slug = re.sub(r"[^\w.-]+", "_", label).strip("_") or "run"
         log_path = os.path.join(self.log_dir, f"{slug}_{step}.log")

@@ -10,7 +10,8 @@ run directory may leave ``<data-dir>/proc`` (``relocatable``, a sweep's scratch 
 and which flags are its own. Three consumers read it and keep no copy:
 
 * ``python -m pysuto <step>`` (:mod:`pysuto.__main__`): :meth:`Step.add_arguments`
-  builds the subcommand and :meth:`Step.execute` runs it (the stage function holds the lock);
+  builds the subcommand and :meth:`Step.execute` runs it; the stage function it calls
+  holds the stage lock;
 * :class:`pysuto.pipeline.Pipeline`: it starts each step as a fresh child
   ``python -m pysuto <step> ...`` with the command line :meth:`Step.argv` writes,
   so the pipeline and the person at the shell speak one grammar;
@@ -173,8 +174,8 @@ class Step:
 
     def execute(self, args, parser) -> str:
         """Run the step ``args`` (the parsed subcommand) describe and return its run id
-        (the stage function holds the stage lock of the data dir). A bad ``--set`` or case ends the command
-        through ``parser.error`` (exit 2) before anything is loaded."""
+        (the stage function holds the stage lock of the data dir). A bad ``--set`` or case
+        ends the command through ``parser.error`` (exit 2) before anything is loaded."""
         case = case_from_args(parser, args)
         layout = DataLayout(args.data_dir)
         if self.config and args.config is not None:

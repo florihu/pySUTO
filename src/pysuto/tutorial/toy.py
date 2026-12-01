@@ -266,7 +266,8 @@ def upstream_run_id(sidecar: dict, key: str) -> str:
 
 
 def _locked(name: str):
-    """The stage lock of the run tree's ``proc``, held for the whole stage call."""
+    """The stage lock of the run tree's ``proc``, held for the whole stage call; worn
+    above ``stage_timer``, so a refused call times nothing."""
     return stage_locked(name, lambda args: str(args["self"].root / "proc"))
 
 
