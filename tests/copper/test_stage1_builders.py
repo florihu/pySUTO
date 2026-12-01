@@ -19,6 +19,7 @@ import pytest
 
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
 import copper_feed
+import copper_stage1
 import build_baci_reexport as R
 import build_ore_grade as O
 from feedprep.run_context import BuilderRun
@@ -79,11 +80,11 @@ def test_a_build_the_hook_runs_joins_the_lock_its_pipeline_holds(tmp_path, monke
 
 def test_the_hook_s_script_children_inherit_the_holder_marker(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(copper_feed, "_SCRIPTS_DIR", tmp_path)
+    monkeypatch.setattr(copper_stage1, "_SCRIPTS_DIR", tmp_path)
     monkeypatch.setenv(HOLDER_ENV, "4242")
     (tmp_path / "probe.py").write_text(
         f"import os\nprint('holder=' + os.environ.get({HOLDER_ENV!r}, 'no'))\n")
-    copper_feed._run_script("probe.py", data_dir=str(tmp_path))
+    copper_stage1._run_script("probe.py", data_dir=str(tmp_path))
     assert "holder=4242" in (tmp_path / "logs" / "probe.log").read_text()
 
 

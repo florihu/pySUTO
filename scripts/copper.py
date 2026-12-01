@@ -32,6 +32,7 @@ from typing import Optional
 import numpy as np
 
 import copper_feed
+import copper_stage1
 from pysuto.case import CascadeStep, CaseSpec, ConstSection, FillEntry, ImpSection
 from pysuto.constraints import (
     FlowBoundsBuilder,
@@ -898,8 +899,8 @@ def builders(ctx) -> list:
 # =============================================================================
 
 def stage1(data_dir: str) -> dict:
-    """Copper's Stage 1 hook, ``copper_feed.run_stage1`` (#109)."""
-    return copper_feed.run_stage1(data_dir)
+    """Copper's Stage 1 hook, ``copper_stage1.run_stage1`` (#109)."""
+    return copper_stage1.run_stage1(data_dir)
 
 
 CASE = CaseSpec(

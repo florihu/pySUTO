@@ -20,8 +20,8 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
                                 "scripts", "parse", "icsg_parse"))
 import icsg_2005  # noqa: E402
-import icsg_2014  # noqa: E402
 import icsg_2023f  # noqa: E402
+import yearbook_common as common  # noqa: E402
 
 
 def _level(df, region, typ, year):
@@ -51,7 +51,7 @@ def _exchange_sheet_2014():
 def test_2014_exchange_sheet_yields_a_level_per_location_and_year():
     """Regression: the cleaner relabelled the columns from a data row, found no
     year column and returned nothing, so MESC had no 2005-2013 levels."""
-    df = icsg_2014.clean_exchange_stocks(_exchange_sheet_2014(), id=2014)
+    df = common.clean_exchange_stocks(_exchange_sheet_2014())
     assert _level(df, "United States", "LME", 2005) == pytest.approx(20.5)
     assert _level(df, "United States", "COMEX", 2004) == pytest.approx(43.7)
     assert _level(df, "China", "SHFE", 2005) == pytest.approx(40.0)
@@ -64,7 +64,7 @@ def test_a_reported_zero_level_is_kept_and_a_blank_is_not():
     gap, and a gap yields no net addition to stock."""
     sheet = _exchange_sheet_2014()
     sheet.loc[3, 2005] = np.nan                       # United States LME blank
-    df = icsg_2014.clean_exchange_stocks(sheet, id=2014)
+    df = common.clean_exchange_stocks(sheet)
     assert _level(df, "Belgium", "LME", 2004) == 0.0
     assert _level(df, "United States", "LME", 2005) is None
 
@@ -101,7 +101,7 @@ def _us_sheet_2014():
 def test_2014_lone_totals_are_kept():
     """China, Germany and the Philippines print only a total; a label with
     'total' in it was dropped, so their stocks never reached the account."""
-    df = icsg_2014.clean_pmc_stocks(_pmc_sheet_2014())
+    df = common.clean_pmc_stocks(_pmc_sheet_2014(), us_producers_from_total=True)
     assert _level(df, "China", "Total", 2005) == pytest.approx(47.0)
     assert _level(df, "Germany", "Total", 2006) == pytest.approx(70.0)
 
@@ -109,7 +109,7 @@ def test_2014_lone_totals_are_kept():
 def test_2014_us_producers_is_total_minus_consumers():
     """The row prints with superimposed digits (1010.33 for 10.4), which put
     +/-2 Mt producer-stock changes into the feed."""
-    df = icsg_2014.clean_pmc_stocks(_us_sheet_2014())
+    df = common.clean_pmc_stocks(_us_sheet_2014(), us_producers_from_total=True)
     expected = [10.4, 8.2, 28.1, 20.0, 15.7, 23.7, 10.3, 8.4, 12.9]
     for year, value in zip(range(2004, 2013), expected):
         assert _level(df, "U.S.", "Producers", year) == pytest.approx(value)
@@ -117,7 +117,7 @@ def test_2014_us_producers_is_total_minus_consumers():
 
 
 def test_2014_reported_zero_producer_level_is_kept():
-    df = icsg_2014.clean_pmc_stocks(_pmc_sheet_2014())
+    df = common.clean_pmc_stocks(_pmc_sheet_2014(), us_producers_from_total=True)
     assert _level(df, "Iran", "Producers", 2005) == 0.0
     assert _level(df, "Iran", "Producers", 2004) is None
 
@@ -133,7 +133,7 @@ def test_2005_lone_totals_are_kept():
                           ["Philippines Total",      7.8,   6.8],
                           ["TOTAL COUNTRY STOCKS",   624.5, 639.6]],
                          columns=["TABLE 8B", "a", "b"])
-    df = icsg_2005.clean_pmc_stocks(sheet)
+    df = common.clean_pmc_stocks(sheet, split_cell=icsg_2005.PMC_CELL_SPLIT)
     assert _level(df, "China", "Total", 1996) == pytest.approx(99.0)
     assert _level(df, "Philippines", "Total", 1995) == pytest.approx(7.8)
 
@@ -150,7 +150,8 @@ def test_2005_reported_zero_exchange_level_is_kept():
                           ["SHFE",                    "0.000",  "25,082"],
                           ["TOTAL EXCHANGES",         "21,740", "53,332"]],
                          columns=["TABLE 8A", "a", "b"])
-    df = icsg_2005.clean_exchange_stocks(sheet, id=2005)
+    df = common.clean_exchange_stocks(common.promote_year_row(
+        sheet, icsg_2005.EXCHANGE_YEAR_ROW, icsg_2005.EXCHANGE_FIRST_DATA_ROW))
     assert _level(df, "Korean rep.", "LME", 1995) == 0.0
     assert _level(df, "Korean rep.", "LME", 1996) == pytest.approx(1.5)
     assert _level(df, "China", "SHFE", 1995) == 0.0
@@ -213,7 +214,7 @@ def test_2005_merged_cell_gives_each_type_its_own_value():
                           ["Chile (producers)  1/  3/", 88.8, 212.0],
                           ["TOTAL COUNTRY STOCKS", 624.5, 766.8]],
                          columns=["TABLE 8B", "a", "b"])
-    df = icsg_2005.clean_pmc_stocks(sheet)
+    df = common.clean_pmc_stocks(sheet, split_cell=icsg_2005.PMC_CELL_SPLIT)
     assert _level(df, "Korean Rep.", "Merchants", 1995) == pytest.approx(11.0)
     assert _level(df, "Korean Rep.", "Consumers", 1995) == pytest.approx(6.0)
     assert _level(df, "Korean Rep.", "Government", 1995) is None

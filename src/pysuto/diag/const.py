@@ -20,8 +20,8 @@ import scipy.sparse as sp
 
 from pysuto.logging import get_logger
 
-from ..constraints.naming import soft_row_mask, upgrade_legacy_row_meta
-from ..constraints.sum import SIGMA_C_INACTIVE
+from ..constraints.activation import SIGMA_C_INACTIVE
+from ..constraints.naming import SENSE_EQ, SENSE_LE, soft_row_mask, upgrade_legacy_row_meta
 from ._plot import _C, _grouped_box_grid, _savefig
 
 _log = get_logger(__name__)
@@ -547,8 +547,8 @@ class ConstDiagnostic:
         hard = rm["is_hard"].to_numpy().astype(bool)
         t0_rows = self._time_row_mask(t0)       # other years' rows hold sentinels
         kind_masks = {
-            "hard eq": (rm["sense"].to_numpy() == "eq") & hard & t0_rows,
-            "hard le": (rm["sense"].to_numpy() == "le") & hard & t0_rows,
+            "hard eq": (rm["sense"].to_numpy() == SENSE_EQ) & hard & t0_rows,
+            "hard le": (rm["sense"].to_numpy() == SENSE_LE) & hard & t0_rows,
             "soft eq": soft_row_mask(rm) & t0_rows,
         }
         for kind, color in self._KIND_COLORS.items():

@@ -17,6 +17,7 @@ import pandas as pd
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..",
                                 "scripts", "parse", "icsg_parse"))
 from icsg_2005 import clean_flows, sxew_region_years  # noqa: E402
+from yearbook_common import Sheet  # noqa: E402
 
 _RENAME = {"COUNTRY": "Region", "Feed Source  1/": "Type", "Semis- Type": "Type"}
 
@@ -26,7 +27,8 @@ def _sheet(rows):
 
 
 def _refining(rows, sxew):
-    return clean_flows(_sheet(rows), "Refining_2", "Refining", "Supply", _RENAME, sxew=sxew)
+    return clean_flows(Sheet(_sheet(rows), "Refining_2", "Refining", "Supply", _RENAME),
+                       sxew=sxew)
 
 
 def _value(df, region, typ, year):
@@ -66,5 +68,5 @@ def test_a_cell_with_a_value_for_every_type_is_unchanged():
 def test_the_sx_ew_table_gives_the_region_years_it_reports():
     sheet = pd.DataFrame([["Russian Fed.", None, None], ["Iran", None, 1.5],
                           ["Congo   1/", 33.4, 43.8]], columns=["COUNTRY", "1995", "1996"])
-    df = clean_flows(sheet, "SXEW", "SXEW", "Supply", _RENAME)
+    df = clean_flows(Sheet(sheet, "SXEW", "SXEW", "Supply", _RENAME))
     assert sxew_region_years(df) == {("Iran", 1996), ("Congo", 1995), ("Congo", 1996)}

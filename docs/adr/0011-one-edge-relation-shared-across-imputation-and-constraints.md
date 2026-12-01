@@ -10,7 +10,7 @@ built below, copper's imp arrays and log unchanged (checked by #132 and #138)
 Stage-2 imputation and Stage-3 constraint-building are **two independent enumerations of the same
 edge-relation network**, and the duplication is a recurring source of drift:
 
-- **Node balance** `Σin − Σout = 0` is enumerated by `MassBalanceBuilder.build_static`
+- **Node balance** `Σin − Σout = 0` is enumerated by `MassBalanceBuilder.build`
   ([src/pysuto/constraints/mass_balance.py](../../src/pysuto/constraints/mass_balance.py), both
   valuations, emits a `G` row) **and** by `NetworkImputer._do_flow_balance`
   ([src/pysuto/impute/network.py](../../src/pysuto/impute/network.py), CC, solves a single unknown).

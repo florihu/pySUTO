@@ -3,8 +3,8 @@ param_relation.py
 =================
 CSV-driven A→B parametric edge-relation resolver.
 
-Owns the edge-index expansion + cache and the A/B enumeration. The params-template
-column schema (A/B selector fields, wildcards, "same" directive) and the typed rows
+Owns the A/B enumeration over the edge catalog (:mod:`pysuto.relation.edge_catalog`).
+The params-template column schema (A/B selector fields, wildcards, "same" directive) and the typed rows
 live in :mod:`pysuto.relation.params`.
 
 Consumed as a shared seam by Stage 2 (`ParamSource.from_params`)
@@ -18,8 +18,8 @@ their own row-projection and policy.
 Public API
 ----------
 A_PRODUCT_THRESHOLD                                   Enumeration-strategy switch
-expand_edge_index(edge_index, node_index)             Decode sector/entity/region
-get_edge_cache(acc_struct)                            Per-acc_struct edge cache
+expand_edge_index(edge_index, node_index)             Decode sector/entity/region (defined in
+                                                      :mod:`pysuto.relation.edge_catalog`)
 conc_nominal_lookup(*paths, gross)                    (sector, region) → conc nominal
 conc_sectors(lookup)                                  Sectors a lookup covers
 conc_for(lookup, sectors, regions)                    Vectorised lookup, region-wildcard fallback
@@ -38,6 +38,9 @@ import pandas as pd
 
 from pysuto.logging import get_logger
 
+from .edge_catalog import EdgeKey, edge_catalog
+# scripts/copper.py and scripts/copper_feed.py import expand_edge_index from here.
+from .edge_catalog import expand_edge_index  # noqa: F401
 from .params import A_FIELDS, B_FIELDS, WILDCARD, ParamRow, read_params
 
 logger = get_logger(__name__)
@@ -46,10 +49,6 @@ logger = get_logger(__name__)
 # Above which estimated A-product size to switch from enumerate-with-dict-lookup
 # to a numpy bitwise-mask strategy (faster for very wildcard-heavy selectors).
 A_PRODUCT_THRESHOLD = 100_000
-
-_A_EI_POS    = {ec: i for i, (_, ec, _) in enumerate(A_FIELDS)}
-
-_MASK_COLS = [ec for _, ec, _ in A_FIELDS]  # same 8 columns as A's ei_exp side
 
 
 # ---------------------------------------------------------------------------
@@ -147,88 +146,13 @@ def conc_twin_map(path, resolver, into: dict | None = None) -> dict:
 # Edge-index expansion + per-acc_struct cache
 # ---------------------------------------------------------------------------
 
-def expand_edge_index(edge_index: pd.DataFrame, node_index: pd.DataFrame) -> pd.DataFrame:
-    """Return a copy of edge_index with decoded sector/entity/region columns added."""
-    ei = edge_index.copy().reset_index(drop=True)
-    from_vals = node_index.loc[ei["from_id"].values]
-    to_vals   = node_index.loc[ei["to_id"].values]
-    ei["sector_from"] = from_vals["sector"].values
-    ei["entity_from"] = from_vals["entity"].values
-    ei["region_from"] = from_vals["region"].values
-    ei["sector_to"]   = to_vals["sector"].values
-    ei["entity_to"]   = to_vals["entity"].values
-    ei["region_to"]   = to_vals["region"].values
-    return ei
-
-
-def _build_edge_lookup(ei_exp: pd.DataFrame) -> dict:
-    """O(1) lookup: (sfrom,efrom,rfrom,sto,eto,rto,time,val) → edge_id."""
-    cols = ["sector_from", "entity_from", "region_from",
-            "sector_to",   "entity_to",   "region_to", "time", "valuation"]
-    arr  = ei_exp[cols].to_numpy(dtype=str)
-    eids = ei_exp["edge_id"].to_numpy(dtype=np.int64)
-    return {tuple(arr[i]): int(eids[i]) for i in range(len(arr))}
-
-
-def _build_mask_cache(ei_exp: pd.DataFrame) -> dict:
-    """
-    Pre-compute one bool ndarray per (column, value) pair and per
-    "same-field" constraint, so mask application is O(n/64) bitwise AND
-    instead of O(n) string comparison per call.
-    """
-    cache: dict = {}
-    arrays: dict = {}
-    for col in _MASK_COLS:
-        arr = ei_exp[col].to_numpy(dtype=str)
-        arrays[col] = arr
-        for val in np.unique(arr):
-            cache[(col, val)] = arr == val
-    # "same" masks: ei_col == counterpart (used by A-selector "same" keyword)
-    for _, ei_col, counterpart in A_FIELDS:
-        if counterpart is not None and ei_col in arrays and counterpart in arrays:
-            cache[("__same__", ei_col, counterpart)] = (
-                arrays[ei_col] == arrays[counterpart]
-            )
-    return cache
-
-
-# Module-level cache keyed by id(acc_struct); valid for the lifetime of the
-# acc_struct object. The resolver also caches per instance so a single
-# resolver doesn't re-dispatch through this dict on every resolve_row call.
-_ec_cache: dict = {}
-
-
-def get_edge_cache(acc_struct) -> tuple:
-    """
-    Build once per acc_struct:
-      (ei_exp, edge_lookup, id_to_tuple, field_vals, mask_cache, edge_ids_arr)
-    Subsequent calls with the same acc_struct return the cached tuple.
-    """
-    key = id(acc_struct)
-    cached = _ec_cache.get(key)
-    # Guard against id() reuse: once an acc_struct is GC'd its id() can be handed
-    # to a new object, which would otherwise inherit the dead acc's edge cache.
-    # Keep the acc_struct reference and rebuild when the cached one is not this.
-    if cached is None or cached[0] is not acc_struct:
-        ei_exp       = expand_edge_index(acc_struct.edge_index, acc_struct.node_index)
-        edge_lookup  = _build_edge_lookup(ei_exp)
-        id_to_tuple  = {eid: tup for tup, eid in edge_lookup.items()}
-        field_vals   = {col: sorted(str(v) for v in ei_exp[col].unique()) for col in _MASK_COLS}
-        mask_cache   = _build_mask_cache(ei_exp)
-        edge_ids_arr = ei_exp["edge_id"].to_numpy(dtype=np.int64)
-        cached = (acc_struct,
-                  (ei_exp, edge_lookup, id_to_tuple, field_vals, mask_cache, edge_ids_arr))
-        _ec_cache[key] = cached
-    return cached[1]
-
-
 # ---------------------------------------------------------------------------
 # A/B enumeration
 # ---------------------------------------------------------------------------
 
-def _enumerate_a_edges(row: ParamRow, field_vals: dict):
+def _enumerate_a_edges(row: ParamRow, field_vals):
     """
-    Yield all 8-tuples that match the A-selector of a CSV row.
+    Yield all EdgeKeys that match the A-selector of a CSV row.
     Fixed fields → single value; wildcard → all unique values; same → copy counterpart.
     itertools.product runs only over non-same dimensions.
     """
@@ -237,7 +161,7 @@ def _enumerate_a_edges(row: ParamRow, field_vals: dict):
     for i, (col_key, ei_col, counterpart) in enumerate(A_FIELDS):
         v = row.selectors[col_key]
         if v in WILDCARD:
-            dims.append(field_vals[ei_col])
+            dims.append(field_vals(ei_col))
         elif v == "same" and counterpart is not None:
             cpart_pos = next(j for j, (_, ec, _) in enumerate(A_FIELDS) if ec == counterpart)
             same_to[i] = cpart_pos
@@ -253,26 +177,26 @@ def _enumerate_a_edges(row: ParamRow, field_vals: dict):
         for pos, cp in same_to.items():
             t[pos] = t[cp]
         if None not in t:
-            yield tuple(t)
+            yield EdgeKey(*t)
 
 
-def _resolve_b_ids(row: ParamRow, a_tuple: tuple, edge_lookup: dict, field_vals: dict) -> list:
+def _resolve_b_ids(row: ParamRow, a_key: EdgeKey, cat) -> list:
     """
-    Enumerate all B-tuples matching the B-selector given a resolved A-edge tuple,
+    Enumerate all B-keys matching the B-selector given a resolved A-edge key,
     and return the corresponding edge_ids via O(1) dict lookup.
     """
     dims: list = []
     for col_key, ei_col, a_col in B_FIELDS:
         v = row.selectors[col_key]
         if v in WILDCARD:
-            dims.append(field_vals[ei_col])
+            dims.append(cat.field_values(ei_col))
         elif v == "same":
-            dims.append((a_tuple[_A_EI_POS[a_col]],))
+            dims.append((getattr(a_key, a_col),))
         else:
             dims.append((v,))
     result = []
     for combo in itertools.product(*dims):
-        eid = edge_lookup.get(combo)
+        eid = cat.edge_id(combo)
         if eid is not None:
             result.append(eid)
     return result
@@ -315,27 +239,27 @@ class ParamRelationResolver:
     """
 
     def __init__(self, acc_struct) -> None:
-        self._cache = get_edge_cache(acc_struct)
+        self._cat = edge_catalog(acc_struct)
 
     def _match_a(self, row: ParamRow) -> list:
-        """Return [(a_edge_id, a_tuple), …] for the row's A-selector."""
-        ei_exp, edge_lookup, id_to_tuple, field_vals, mask_cache, edge_ids_arr = self._cache
-        n = len(ei_exp)
+        """Return [(a_edge_id, a_key), …] for the row's A-selector."""
+        cat = self._cat
+        n = len(cat.frame)
 
         # Estimate product size to choose enumeration strategy.
         prod_size = 1
         for col_key, ei_col, _ in A_FIELDS:
             v = row.selectors[col_key]
             if v in WILDCARD or v == "same":
-                prod_size *= len(field_vals[ei_col])
+                prod_size *= len(cat.field_values(ei_col))
                 if prod_size > A_PRODUCT_THRESHOLD:
                     break
 
         if prod_size <= A_PRODUCT_THRESHOLD:
             return [
-                (a_id, a_tuple)
-                for a_tuple in _enumerate_a_edges(row, field_vals)
-                if (a_id := edge_lookup.get(a_tuple)) is not None
+                (a_id, a_key)
+                for a_key in _enumerate_a_edges(row, cat.field_values)
+                if (a_id := cat.edge_id(a_key)) is not None
             ]
 
         a_mask_np = np.ones(n, dtype=bool)
@@ -344,16 +268,16 @@ class ParamRelationResolver:
             if val in WILDCARD:
                 continue
             if val == "same" and counterpart is not None:
-                m = mask_cache.get(("__same__", ei_col, counterpart))
+                m = cat.same_mask(ei_col, counterpart)
             else:
-                m = mask_cache.get((ei_col, val))
+                m = cat.value_mask(ei_col, val)
             if m is None:
                 a_mask_np = np.zeros(n, dtype=bool)
                 break
             a_mask_np &= m
         return [
-            (int(aid), id_to_tuple[int(aid)])
-            for aid in edge_ids_arr[a_mask_np]
+            (int(aid), cat.key_of(aid))
+            for aid in cat.edge_ids[a_mask_np]
         ]
 
     def match_a_edges(self, row: ParamRow) -> list[int]:
@@ -366,11 +290,9 @@ class ParamRelationResolver:
         return [aid for aid, _ in self._match_a(row)]
 
     def resolve_row(self, row: ParamRow) -> Iterator[ResolvedRelation]:
-        edge_lookup = self._cache[1]
-        field_vals  = self._cache[3]
         spec = row.specificity
-        for a_id, a_tuple in self._match_a(row):
-            for b_id in _resolve_b_ids(row, a_tuple, edge_lookup, field_vals):
+        for a_id, a_key in self._match_a(row):
+            for b_id in _resolve_b_ids(row, a_key, self._cat):
                 yield ResolvedRelation(
                     a_edge_id   = int(a_id),
                     b_edge_id   = int(b_id),

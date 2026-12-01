@@ -71,7 +71,7 @@ python -m pysuto acc --id copper --data-dir data
 python -m pysuto run --case scripts/copper.py --data-dir data
 ```
 
-The by-hand steps and their order are in [docs/architecture.md](docs/architecture.md) (*Stage 1*). Keep 3 GB of disk free: one constraint run takes about 0.85 GB. The solve takes about 2 min on 8 cores; start the chain in the background.
+The by-hand steps and their order are the table in [scripts/README.md](scripts/README.md) (*Stage 1*); the reasons are in [docs/architecture.md](docs/architecture.md) (*Stage 1*). Keep 3 GB of disk free: one constraint run takes about 0.85 GB. The solve takes about 2 min on 8 cores; start the chain in the background.
 
 ---
 

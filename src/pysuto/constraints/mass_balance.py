@@ -43,7 +43,7 @@ class MassBalanceBuilder(BaseConstraintBuilder):
         """
         self._mask_name = mask
 
-    def build_static(self, acc_struct) -> ConstraintBlock:
+    def build(self, acc_struct) -> ConstraintBlock:
         n_edges = acc_struct.n_edges
 
         if self._mask_name is not None:
@@ -73,5 +73,5 @@ class MassBalanceBuilder(BaseConstraintBuilder):
             for valuation in acc_struct.valuation:
                 relations.extend(by_valuation[valuation].get(str(time), ()))
 
-        _log.info("MassBalanceBuilder.build_static: %d rows", len(relations))
+        _log.info("MassBalanceBuilder.build: %d rows", len(relations))
         return emit(relations, n_edges)
