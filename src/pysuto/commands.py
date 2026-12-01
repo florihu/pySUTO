@@ -206,8 +206,7 @@ def run_solver_stats(args) -> None:
     years = "all" if args.years == ["all"] else args.years
     diag = _solver_diag(layout, args.opt_run_id)
     diag_dir = os.path.join(layout.stage_dir("opt"), args.opt_run_id, "diag")
-    stats = SolverStatsDiagnostic(diag.results, diag.constraint_run, diag.acc,
-                                  years=years, conditioning=diag.conditioning)
+    stats = SolverStatsDiagnostic(diag.run, diag.acc, years=years)
     _log.info("Wrote %d CSVs to %s", len(stats.write(diag_dir)), diag_dir)
 
 
