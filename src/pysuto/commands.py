@@ -37,7 +37,7 @@ from pysuto.diag import SolverDiag, SolverStatsDiagnostic, UncPropDiag
 from pysuto.input_registry import InputRegistries
 from pysuto.logging import get_logger, start_run_log
 from pysuto.registry import stage_lock
-from pysuto.steps import DataLayout
+from pysuto.layout import DataLayout
 
 _log = get_logger("pysuto.commands")
 

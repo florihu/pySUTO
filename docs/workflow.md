@@ -182,7 +182,7 @@ uncprop_run_id = prop.persist(uncprop_result, optim_run_id, label="copper")
 from pysuto.psut import PSUT
 from pysuto.registry import PsutRunRegistry
 
-psut = PSUT.from_opt_run(optim_run_id)             # acc via opt → const sidecars
+psut = PSUT.from_opt_run(optim_run_id, data_dir="data")  # acc via opt → const sidecars
 psut_run_id = PsutRunRegistry("data/proc/psut").register(
     psut,
     parents = {

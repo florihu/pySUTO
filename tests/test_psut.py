@@ -26,6 +26,7 @@ Process and Flow node balances exactly from the table alone.
 from __future__ import annotations
 
 import json
+import os
 import logging
 from types import SimpleNamespace
 
@@ -526,33 +527,29 @@ def patched_acc_load(monkeypatch, toy_acc):
 
 def test_from_opt_run_resolves_acc_through_provenance(tmp_path, toy_acc, F, psut, patched_acc_load):
     from pysuto.psut import PSUT
-    opt_id, opt_dir, const_dir = _persist_opt_chain(tmp_path, toy_acc, F)
+    opt_id, _, _ = _persist_opt_chain(tmp_path, toy_acc, F)
     acc_dir = str(tmp_path / "proc" / "acc")
 
-    got = PSUT.from_opt_run(opt_id, opt_dir=opt_dir, const_dir=const_dir, acc_dir=acc_dir)
+    got = PSUT.from_opt_run(opt_id, data_dir=str(tmp_path))
 
     assert patched_acc_load == [("toy", {"storage_dir": acc_dir})]
     pd.testing.assert_frame_equal(got.table, psut.table)
     assert (got.acc_id, got.opt_run_id, got.const_run_id) == ("toy", opt_id, "const_toy")
     assert (got.valuations, got.primary) == (["Mass", "CC"], "CC")
 
-    subset = PSUT.from_opt_run(opt_id, timesteps=[2021], primary="Mass", opt_dir=opt_dir,
-                               const_dir=const_dir, acc_dir=acc_dir)
+    subset = PSUT.from_opt_run(opt_id, data_dir=str(tmp_path), timesteps=[2021], primary="Mass")
     assert subset.periods() == ["2021"] and subset.primary == "Mass"
     with pytest.raises(KeyError, match="1999"):
-        PSUT.from_opt_run(opt_id, timesteps=["1999"], opt_dir=opt_dir,
-                          const_dir=const_dir, acc_dir=acc_dir)
+        PSUT.from_opt_run(opt_id, data_dir=str(tmp_path), timesteps=["1999"])
 
 
 def test_from_opt_run_without_const_parent_raises(tmp_path, toy_acc, F):
     from pysuto.psut import PSUT
     from pysuto.registry import OptimRunRegistry
-    opt_dir = str(tmp_path / "opt")
-    opt_id = OptimRunRegistry(opt_dir).register(
+    opt_id = OptimRunRegistry(str(tmp_path / "proc" / "opt")).register(
         _optim_results(toy_acc, F), parents={"inputs": {}, "upstream": {}})
     with pytest.raises(KeyError, match="const_run_id"):
-        PSUT.from_opt_run(opt_id, opt_dir=opt_dir, const_dir=str(tmp_path / "const"),
-                          acc_dir=str(tmp_path / "acc"))
+        PSUT.from_opt_run(opt_id, data_dir=str(tmp_path))
 
 
 # ---------------------------------------------------------------------------
@@ -607,29 +604,59 @@ def test_step_writes_sankey_html(tmp_path, monkeypatch, toy_acc, F, patched_acc_
     assert (figs / "sankey_supply_use_World_2021_CC.html").exists()
 
 
+def test_export_world_sankeys_writes_both_views_per_period(tmp_path, psut):
+    pytest.importorskip("plotly")
+    from pysuto.diag.psut import export_world_sankeys
+    paths = export_world_sankeys(psut, ["2020", "2021"], str(tmp_path / "f"), png=False)
+    names = sorted(os.path.basename(p) for p in paths)
+    assert names == sorted(f"sankey_{n}_World_{t}_CC.html" for t in PERIODS
+                           for n in ("process_network", "supply_use"))
+    assert " kt CC" in (tmp_path / "f" / names[0]).read_text()
+
+
+def test_write_sankey_html_only_names_its_files_from_the_stem(tmp_path, psut):
+    pytest.importorskip("plotly")
+    from pysuto.diag.psut import write_sankey
+    paths = write_sankey(psut, "2021", str(tmp_path / "s"), png=False)
+    assert paths == [str(tmp_path / "s.html")] and (tmp_path / "s.html").exists()
+
+
+def test_write_sankey_png_failure_warns_or_raises_with_the_cause(tmp_path, psut,
+                                                                 monkeypatch):
+    pytest.importorskip("plotly")
+    import plotly.graph_objects as go
+    from pysuto.diag.psut import write_sankey
+
+    def no_browser(self, *a, **k):
+        raise ValueError("Chrome not found")
+    monkeypatch.setattr(go.Figure, "write_image", no_browser)
+    stem = str(tmp_path / "s")
+    assert write_sankey(psut, "2021", stem) == [stem + ".html"]      # the HTML stands
+    with pytest.raises(RuntimeError, match="Chrome not found.*plotly_get_chrome"):
+        write_sankey(psut, "2021", stem, html=False, strict_png=True)
+
+
 def test_from_opt_run_refuses_an_acc_built_from_another_version(tmp_path, toy_acc, F,
                                                                 patched_acc_load):
     """The const run names toy v1; the structure in acc_dir was built from toy v2."""
     from pysuto.psut import PSUT
-    opt_id, opt_dir, const_dir = _persist_opt_chain(tmp_path, toy_acc, F)
+    opt_id, _, _ = _persist_opt_chain(tmp_path, toy_acc, F)
     acc_dir = tmp_path / "proc" / "acc"
     (acc_dir / "toy").mkdir(parents=True)
     (acc_dir / "toy" / "build_record.json").write_text(
         json.dumps({"id": "toy", "version": 2, "code": "n3wn3w00"}))
     _toy_acc_inputs(tmp_path / "input")
     with pytest.raises(ValueError, match=r"toy v2.*toy v1; they differ in \['regions'\]"):
-        PSUT.from_opt_run(opt_id, opt_dir=opt_dir, const_dir=const_dir,
-                          acc_dir=str(acc_dir), input_dir=str(tmp_path / "input"))
+        PSUT.from_opt_run(opt_id, data_dir=str(tmp_path))
 
 
 def test_from_opt_run_refuses_a_const_run_naming_no_acc_version(tmp_path, toy_acc, F,
                                                                 patched_acc_load):
     from pysuto.psut import PSUT
-    opt_id, opt_dir, const_dir = _persist_opt_chain(tmp_path, toy_acc, F,
+    opt_id, _, _ = _persist_opt_chain(tmp_path, toy_acc, F,
                                                     acc_ref={"id": "toy"})
     with pytest.raises(ValueError, match="acc ref"):
-        PSUT.from_opt_run(opt_id, opt_dir=opt_dir, const_dir=const_dir,
-                          acc_dir=str(tmp_path / "proc" / "acc"))
+        PSUT.from_opt_run(opt_id, data_dir=str(tmp_path))
     assert patched_acc_load == []                  # refused before the load
 
 
@@ -637,10 +664,9 @@ def test_from_opt_run_without_a_build_record_warns_and_loads(tmp_path, toy_acc, 
                                                              patched_acc_load, caplog):
     """The copper structure predates the record: the final chain still renders."""
     from pysuto.psut import PSUT
-    opt_id, opt_dir, const_dir = _persist_opt_chain(tmp_path, toy_acc, F)
+    opt_id, _, _ = _persist_opt_chain(tmp_path, toy_acc, F)
     with caplog.at_level(logging.WARNING):
-        got = PSUT.from_opt_run(opt_id, opt_dir=opt_dir, const_dir=const_dir,
-                                acc_dir=str(tmp_path / "proc" / "acc"))
+        got = PSUT.from_opt_run(opt_id, data_dir=str(tmp_path))
     assert "no build record" in caplog.text
     assert got.acc_ref == {"id": "toy", "version": 1}
 

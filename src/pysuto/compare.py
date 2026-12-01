@@ -44,7 +44,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from pysuto.steps import ALL_STEPS as STAGES, STEP_TABLE, DataLayout
+from pysuto.layout import DataLayout
+from pysuto.steps import ALL_STEPS as STAGES, STEP_TABLE
 
 # parents.upstream key → stage of the run it names (a list for the feeds)
 _UPSTREAM_STAGE = {("feed_run_ids" if s.upstream == "feed" else f"{s.upstream}_run_id"):

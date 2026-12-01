@@ -1,8 +1,8 @@
 """
 steps.py
 ========
-The stage graph, written once: one :class:`Step` record per stage and one
-:class:`DataLayout` for the ``data_dir`` tree.
+The stage graph, written once: one :class:`Step` record per stage. The ``data_dir`` tree
+is :class:`pysuto.layout.DataLayout`.
 
 The table :data:`STEP_TABLE` says which stage reads which run (``upstream``), whether a
 stage has knobs (``knobs``: ``--set``, resolved by ``CaseSpec.knobs_for``), whether its
@@ -22,44 +22,16 @@ that the pipeline reads the table without importing the solver.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field, replace
 from typing import Mapping, Optional
 
 from pysuto.case import add_case_arg, case_from_args
 from pysuto.config import load_config
 from pysuto.knobs import add_knob_args, overrides_from_cli, write_run_id
+from pysuto.layout import DataLayout
 from pysuto.logging import start_run_log
 from pysuto.registry import stage_lock
 from pysuto.registry.lock import children_join
-
-
-@dataclass(frozen=True)
-class DataLayout:
-    """The tree under a ``data_dir``: ``proc/<stage>/`` run stores, ``input/`` registries,
-    ``logs/``. Paths are not knobs (ADR 0045): every stage takes the ``data_dir`` and
-    derives them here."""
-    data_dir: str
-
-    @property
-    def proc(self) -> str:
-        return os.path.join(self.data_dir, "proc")
-
-    @property
-    def input(self) -> str:
-        return os.path.join(self.data_dir, "input")
-
-    @property
-    def logs(self) -> str:
-        return os.path.join(self.data_dir, "logs")
-
-    @property
-    def feed_registry(self) -> str:
-        return os.path.join(self.proc, "feed", "registry")
-
-    def stage_dir(self, stage: str) -> str:
-        """``<data_dir>/proc/<stage>``: the run store of a stage (also ``acc``)."""
-        return os.path.join(self.proc, stage)
 
 
 @dataclass(frozen=True)
@@ -162,7 +134,7 @@ class Step:
         ids, one per line). ``knobs`` are the overrides, which the stage function applies
         to its knobs; ``dirs`` maps a stage to its run directory; ``options`` are the
         values of this step's flags. Takes no lock and starts no log."""
-        # cycle: stages imports DataLayout from this module
+        # cycle: stages imports this module
         from pysuto import stages
         kwargs = {f"{s}_dir": path for s, path in (dirs or {}).items()
                   if s in self.dirs()}

@@ -15,7 +15,8 @@ import pytest
 
 from pysuto.__main__ import _parser, main
 from pysuto.pipeline import STEPS, Chain
-from pysuto.steps import ALL_STEPS, STEP_TABLE, DataLayout, find_step
+from pysuto.layout import DataLayout
+from pysuto.steps import ALL_STEPS, STEP_TABLE, find_step
 
 
 def _parse(argv):
