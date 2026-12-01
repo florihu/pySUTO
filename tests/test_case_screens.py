@@ -94,7 +94,8 @@ def test_outlier_screen_reads_labels_and_roles_from_args(tmp_path):
     _set(agg, 3, 100.0)          # South production, Ct
     _set(agg, 4, 1000.0)         # North exports 500 Ct = 5x -> flagged
     _set(agg, 6, 150.0)          # South exports 75 Ct = 0.75x -> kept
-    report = screen_outlier_trade_legs(ScreenContext.build(acc, agg), str(csv), _Log(), k=3.0, cv=2.0)
+    report = screen_outlier_trade_legs(ScreenContext.build(acc, agg), str(csv), _Log(),
+                                       k=3.0, cv=2.0)
     assert list(report["region_from"]) == ["North"]
     assert np.isclose(agg.sigma_agg[4], 2.0 * 1000.0)
     assert agg.sigma_agg[6] == 1.0
@@ -111,7 +112,8 @@ def test_contradicted_node_screen_judges_the_given_sector():
     agg = _Agg(2)
     agg.f_agg[:] = [100.0, 20.0]
     agg.coverage[:] = True
-    report = screen_contradicted_nodes(ScreenContext.build(acc, agg), _Log(), sectors=("Zed",), cv=1.0)
+    report = screen_contradicted_nodes(ScreenContext.build(acc, agg), _Log(),
+                                       sectors=("Zed",), cv=1.0)
     assert list(report["sector"]) == ["Zed"]
     assert np.isclose(agg.sigma_agg[1], 20.0) and agg.sigma_agg[0] == 1.0
 
@@ -140,3 +142,42 @@ def test_set_sigma_is_the_screens_only_write_to_sigma_agg():
     sc.set_sigma(np.array([4, 6]), np.array([0.5, 0.7]))
     assert agg.sigma_agg[4] == 0.5 and agg.sigma_agg[6] == 0.7
     assert (np.delete(agg.sigma_agg, [4, 6]) == 1.0).all()
+
+
+def _nan_prior(n, covered):
+    """A prior whose uncovered edges are NaN, as the aggregation leaves them."""
+    agg = _Agg(n)
+    agg.f_agg[:] = np.nan
+    for eid, f, sigma in covered:
+        agg.f_agg[eid], agg.coverage[eid], agg.sigma_agg[eid] = f, True, sigma
+    return agg
+
+
+def test_the_screens_write_the_sigma_of_the_pre_context_code_on_a_nan_prior(tmp_path):
+    """The values are pinned from the screens before ScreenContext (46d75cb): NaN f_agg on
+    uncovered edges reads as 0 and selects no leg."""
+    csv = tmp_path / "params.csv"
+    pd.DataFrame([{"param_id": "concwidget", "param_type": "concentration",
+                   "a_sector_from": "Widget", "a_valuation": "Gr",
+                   "value_nominal": 0.5}]).to_csv(csv, index=False)
+    acc = _Acc()
+    agg = _nan_prior(10, [(1, 100.0, 1.0), (3, 100.0, 1.0), (4, 1000.0, 300.0),
+                          (6, 150.0, 45.0), (8, 50.0, 10.0)])
+    sc = ScreenContext.build(acc, agg)
+    damp_leg_sigma(sc, 0.5, 1.0, _Log())
+    np.testing.assert_allclose(
+        agg.sigma_agg, [1, 1, 1, 1, 227.4862633215465, 1, 88.10505093353046, 1,
+                        10.000000000000002, 1], rtol=1e-12)
+    screen_outlier_trade_legs(sc, str(csv), _Log(), k=3.0, cv=2.0)
+    np.testing.assert_allclose(
+        agg.sigma_agg, [1, 1, 1, 1, 2000.0, 1, 88.10505093353046, 1,
+                        10.000000000000002, 1], rtol=1e-12)
+
+    agg = _nan_prior(10, [])                     # content edges complete, Mass NaN
+    agg.f_agg[1::2] = 0.0
+    agg.f_agg[1], agg.f_agg[3], agg.f_agg[5] = 100.0, 100.0, 20.0
+    agg.coverage[[1, 3, 5]] = True
+    screen_contradicted_nodes(ScreenContext.build(acc, agg), _Log(),
+                              sectors=("Widget",), cv=1.0)
+    np.testing.assert_allclose(agg.sigma_agg, [1, 1, 1, 1, 1, 20.0, 1, 1, 1, 1],
+                               rtol=1e-12)

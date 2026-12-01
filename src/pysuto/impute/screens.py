@@ -33,9 +33,21 @@ from pysuto.relation.param_relation import (conc_for, conc_nominal_lookup, conc_
 class ScreenContext:
     """What the σ screens read of an aggregation result, computed once.
 
-    ``ei`` is the expanded edge index (one row per edge, 850k on copper), ``eid`` its
-    ``edge_id`` column, ``cov`` the coverage mask and ``f`` the prior ``f_agg`` with NaN
-    read as 0. ``set_sigma`` is the only write to ``agg_result.sigma_agg``.
+    ``set_sigma`` is the only write to ``agg_result.sigma_agg``.
+
+    Attributes
+    ----------
+    acc, agg_result
+        The accounting structure and the aggregation result the context reads.
+    ei : pandas.DataFrame
+        The expanded edge index, one row per edge (850k on copper).
+    eid : numpy.ndarray
+        ``ei["edge_id"]``.
+    cov : numpy.ndarray
+        The coverage mask, bool, indexed by edge id.
+    f : numpy.ndarray
+        The prior ``f_agg``, indexed by edge id; valid only where ``cov`` is true
+        (NaN reads as 0 elsewhere).
     """
 
     acc: object
@@ -44,6 +56,7 @@ class ScreenContext:
     eid: np.ndarray
     cov: np.ndarray
     f: np.ndarray
+    _bilateral_gross: np.ndarray | None = None
 
     @classmethod
     def build(cls, acc, agg_result) -> "ScreenContext":
@@ -55,7 +68,13 @@ class ScreenContext:
 
     def bilateral_gross(self) -> np.ndarray:
         """Per ``ei`` row: a covered Flow-origin cross-region leg of the gross
-        valuation (a final-demand product's bilateral legs are Flow→SB)."""
+        valuation (a final-demand product's bilateral legs are Flow→SB). Computed
+        on first use; callers do not modify the returned array."""
+        if self._bilateral_gross is None:
+            self._bilateral_gross = self._compute_bilateral_gross()
+        return self._bilateral_gross
+
+    def _compute_bilateral_gross(self) -> np.ndarray:
         ei = self.ei
         return (self.cov[self.eid]
                 & ei["entity_from"].eq("Flow").to_numpy()
@@ -198,7 +217,7 @@ def screen_contradicted_nodes(sc, logger, *, sectors: tuple, cv):
     contradicted.
     """
     keys, report = contradicted_flow_nodes(
-        sc.acc, sc.agg_result, sectors=sectors)
+        sc.acc, sc.agg_result, sectors=sectors, ei=sc.ei)
     if not keys:
         logger.info("B  contradicted-node screen: every %s node's outflow "
                     "prior honours its inflow — nothing inflated",

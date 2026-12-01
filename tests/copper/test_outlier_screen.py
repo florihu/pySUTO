@@ -28,8 +28,8 @@ def screen_contradicted_nodes(acc, agg, logger, **kw):
 
 
 def _screen_outlier_trade_legs(acc, agg, conc_csv, logger, grade_csv=None):
-    return _screen(ScreenContext.build(acc, agg), conc_csv, logger, grade_csv, k=OUTLIER_LEG_K,
-                   cv=OUTLIER_LEG_CV)
+    return _screen(ScreenContext.build(acc, agg), conc_csv, logger, grade_csv,
+                   k=OUTLIER_LEG_K, cv=OUTLIER_LEG_CV)
 
 # nodes: (sector, entity, region)
 _NODES = [

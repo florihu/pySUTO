@@ -58,15 +58,52 @@ class FeedRegistry(Protocol):
     ``key`` is a feed run id or an input feed id (the latest run wins)."""
 
     def resolve(self, key: str) -> Any:
-        """The run's entry (``.run_id``, ``.run_dir``); ``KeyError`` when none matches."""
+        """Resolve ``key`` to its run.
+
+        Returns
+        -------
+        entry
+            An object with ``run_id`` and ``run_dir``.
+
+        Raises
+        ------
+        KeyError
+            If no run matches ``key``; the message lists the known input feed ids.
+        """
         ...
 
     def load_result(self, key: str) -> Dict[str, np.ndarray]:
-        """The run's ``result.npz`` arrays (``F_root``, ``sigma_root``, ...)."""
+        """Load the run's ``result.npz``.
+
+        Returns
+        -------
+        dict of str to numpy.ndarray
+            The stored arrays: ``F_root``, ``sigma_root``, optionally ``observed_zero``.
+
+        Raises
+        ------
+        KeyError
+            If no run matches ``key``.
+        FileNotFoundError
+            If the run has no ``result.npz``.
+        """
         ...
 
     def load_sidecar(self, key: str) -> dict:
-        """The run's ``metadata.json``; ``FileNotFoundError`` when it is missing."""
+        """Load the run's ``metadata.json``.
+
+        Returns
+        -------
+        dict
+            The sidecar; ``parents.inputs.feed.id`` names the input feed.
+
+        Raises
+        ------
+        KeyError
+            If no run matches ``key``.
+        FileNotFoundError
+            If the run has no sidecar.
+        """
         ...
 
 
@@ -85,7 +122,8 @@ class FeedCollector:
     acc_struct : AccountingStructure whose edge_index defines the N_r axis
     """
 
-    def __init__(self, registry: FeedRegistry, acc_struct, min_flow_kt: float = 0.0) -> None:
+    def __init__(self, registry: FeedRegistry, acc_struct,
+                 min_flow_kt: float = 0.0) -> None:
         self._registry    = registry
         self._acc_struct  = acc_struct
         # Resolution keys passed to registry.load_result(); each is either
@@ -189,7 +227,8 @@ class FeedCollector:
             # sigma_root = 0 → no source edge contributed → not covered
             covered = sigma_k > 0
             # an observed zero (#76) is a report of 0, not a near-zero flow
-            obs_zero = np.asarray(res.get("observed_zero", np.zeros(len(f_k))), dtype=bool)
+            obs_zero = np.asarray(res.get("observed_zero", np.zeros(len(f_k))),
+                                  dtype=bool)
             if self._min_flow_kt > 0:
                 below = covered & ~obs_zero & (np.abs(f_k) < self._min_flow_kt)
                 covered &= ~below

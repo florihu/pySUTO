@@ -29,7 +29,8 @@ from .ledger     import PriorLedger, ScopeError, run_imputer
 from .network    import NetworkImputer
 from .fill       import FillImputer
 from .time       import TimeImputer, time_interp_scope
-from .screens    import ScreenContext, damp_leg_sigma, screen_contradicted_nodes, screen_outlier_trade_legs
+from .screens    import (ScreenContext, damp_leg_sigma, screen_contradicted_nodes,
+                         screen_outlier_trade_legs)
 from .share      import ShareImputer, StockLeg
 from .flat_prior import FlatPriorImputer
 

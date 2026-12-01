@@ -79,7 +79,7 @@ def _builder_weights(usage, imports):
     return max(0.0, usage - imports), imports
 
 
-def _collected(raw_use_only, mock_acc_struct, maps, usage, w_domestic, w_import,
+def _collected(tmp_path, raw_use_only, mock_acc_struct, maps, usage, w_domestic, w_import,
                producer=False, output_zero=()):
     """Fan ``usage`` over the toy legs with these weights, stamp the observed zeros
     (A produces none of the product unless ``producer``; ``output_zero`` lists the edges
@@ -101,24 +101,26 @@ def _collected(raw_use_only, mock_acc_struct, maps, usage, w_domestic, w_import,
     production_zero[list(output_zero)] = True
     n = stamp_observed_zeros(ct, F_src, result, np.full(len(F_root), not producer),
                              production_zero)
-    registry = _DirRegistry({"icsg": {"F_root": result.F_root, "sigma_root": result.sigma_root,
-                                       "observed_zero": result.observed_zero}})
+    registry = _DirRegistry(tmp_path, {"icsg": {"F_root": result.F_root,
+                                                "sigma_root": result.sigma_root,
+                                                "observed_zero": result.observed_zero}})
     coll = FeedCollector(registry, _MockAccStruct(len(F_root)), min_flow_kt=0.01)
     F, Sigma = coll.select(["icsg"])._load_arrays()
     return n, F[0], Sigma[0]
 
 
 def test_a_fan_whose_imports_exceed_its_usage_feeds_its_domestic_leg_as_a_zero(
-        raw_use_only, mock_acc_struct, maps):
-    n, F, Sigma = _collected(raw_use_only, mock_acc_struct, maps, 10.0,
+        tmp_path, raw_use_only, mock_acc_struct, maps):
+    n, F, Sigma = _collected(tmp_path, raw_use_only, mock_acc_struct, maps, 10.0,
                              *_builder_weights(usage=10.0, imports=12.0))
     assert n == 1
     assert F[DOMESTIC] == 0.0 and Sigma[DOMESTIC] == pytest.approx(0.3)
     assert F[IMPORT] == pytest.approx(10.0)
 
 
-def test_a_larger_fan_prices_its_domestic_zero_at_one_percent(raw_use_only, mock_acc_struct, maps):
-    _, F, Sigma = _collected(raw_use_only, mock_acc_struct, maps, 100.0,
+def test_a_larger_fan_prices_its_domestic_zero_at_one_percent(
+        tmp_path, raw_use_only, mock_acc_struct, maps):
+    _, F, Sigma = _collected(tmp_path, raw_use_only, mock_acc_struct, maps, 100.0,
                              *_builder_weights(usage=100.0, imports=120.0))
     assert F[DOMESTIC] == 0.0 and Sigma[DOMESTIC] == pytest.approx(1.0)
 
@@ -141,11 +143,11 @@ def test_a_fan_with_no_positive_weight_stays_undistributed(raw_use_only, mock_ac
 
 
 def test_a_producers_zero_weight_leg_stays_open_to_the_imputer(
-        raw_use_only, mock_acc_struct, maps):
+        tmp_path, raw_use_only, mock_acc_struct, maps):
     """Regression (#78): Italy's, the UK's and South Africa's domestic semis legs were
     zero only because imports exceed usage; pinning them left the regions' own refined
     output nowhere to go, and common-set sum-row z² rose 29 %."""
-    n, F, Sigma = _collected(raw_use_only, mock_acc_struct, maps, 10.0,
+    n, F, Sigma = _collected(tmp_path, raw_use_only, mock_acc_struct, maps, 10.0,
                              *_builder_weights(usage=10.0, imports=12.0), producer=True)
     assert n == 0
     assert np.isnan(F[DOMESTIC]) and np.isnan(Sigma[DOMESTIC])   # not covered: imputable
@@ -155,11 +157,11 @@ OUTPUT = 4                       # Smelting(A) → Concentrate(A): a process's p
 
 
 def test_an_output_zero_reaches_stage_2_covered_at_the_feeds_resolution(
-        raw_use_only, mock_acc_struct, maps):
+        tmp_path, raw_use_only, mock_acc_struct, maps):
     """#97, #31: a non-producer's output edge is fed by no ICSG row, so it left Stage 1
     uncovered and the imputers wrote a mine there. Stamped, it is covered at 0 with no
     fan usage to price it on: σ is the floor, ICSG's reporting resolution."""
-    n, F, Sigma = _collected(raw_use_only, mock_acc_struct, maps, 10.0,
+    n, F, Sigma = _collected(tmp_path, raw_use_only, mock_acc_struct, maps, 10.0,
                              *_builder_weights(usage=10.0, imports=8.0), producer=True,
                              output_zero=(OUTPUT,))
     assert n == 1
@@ -168,8 +170,8 @@ def test_an_output_zero_reaches_stage_2_covered_at_the_feeds_resolution(
 
 
 def test_an_output_edge_the_feed_fills_is_not_an_observed_zero(
-        raw_use_only, mock_acc_struct, maps):
-    _, F, Sigma = _collected(raw_use_only, mock_acc_struct, maps, 10.0,
+        tmp_path, raw_use_only, mock_acc_struct, maps):
+    _, F, Sigma = _collected(tmp_path, raw_use_only, mock_acc_struct, maps, 10.0,
                              *_builder_weights(usage=10.0, imports=8.0), producer=True,
                              output_zero=(IMPORT,))
     assert F[IMPORT] == pytest.approx(8.0) and Sigma[IMPORT] == pytest.approx(0.4)
