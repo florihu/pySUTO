@@ -6,6 +6,102 @@ All notable changes to pySUTO are recorded here. The format follows
 
 ## [Unreleased]
 
+Milestone `architecture fixes` (#244–#272 and #228). The library and the copper application
+sit behind deeper interfaces: one table of steps, one data layout, one knob record per
+stage, one opt-run loader and one tidy view. Behaviour is unchanged: every copper check
+chain from Stage 1 reproduces the 0.1.1 reference chain's 1,102 arrays bit for bit, and
+Stage 5 now also stores each year's `lower_bound` and `keep` (#256). The check chains of
+the milestone are in `docs/rep/` (the architecture-fixes check REP).
+
+### Added
+- `pysuto.steps`: one `Step` table drives `python -m pysuto run`, `compare` and the CLI.
+  The subcommands `feed`, `imp`, `const`, `opt`, `uncprop` and `psut` take `--case`,
+  `--data-dir` and `--set KNOB=VALUE`, and print their run id (#244).
+- `python -m pysuto acc`, `solver-stats`, `solve-diag` and `uncprop-diag` replace the
+  scripts of the same work (see Removed) (#244).
+- `pysuto.layout.DataLayout`: the one place that joins the paths of a data dir (#244, #272).
+- `pysuto.knobs.KnobSet` (`OptKnobs`, `UncpropKnobs`, `PsutKnobs`) carries the knobs of a
+  stage with their defaults, types and recording. `CaseSpec.knobs_for` is the one place of
+  the precedence: defaults, then the case, then `--set` (#260).
+- `scripts/copper_stage1.py`: the Stage-1 build order is the table `STEPS` of `Step`
+  rows with their guards. `run_stage1` runs it, `scripts/README.md` renders it, and a
+  skipped or reordered step fails by name (#247).
+- `scripts/feedprep/run_context.py`: `BuilderRun` is the one context of the four Stage-1
+  builders (data dir, registry view, parents record, lock) (#248).
+- `pysuto.optrun`: `load_opt_run` resolves the const parent and the recorded conditioning,
+  and returns an `OptRun` with the year-local periods and the assembled solution (#269).
+- `pysuto.period.PeriodQP` selects a year's rows once, conditions sigma once and serves the
+  QP, the feasibility probe, the objective score and the read-back (#254).
+- `pysuto.posterior.PosteriorSystem`: the per-year active-set reduction, whitened QR,
+  kappa, aggregates and draws of Stage 5 (#255).
+- `Conditioning.prior_of` in `pysuto._conditioning`: the one rule that pairs a run's cold
+  prior with its `sigma_a`, read by the Solver, the QP, Stage 5 and both stats diags (#253,
+  #270).
+- `pysuto.tidyview.TidyView` and `Provenance`: PSUT and PIOT share one provenance record
+  by reference, and the renderer reads declared attributes (#257).
+- `pysuto.blocks`: one block taxonomy (`classify_blocks`, `pivot`) for the PSUT blocks and
+  the PIOT's Z, D and y (#271).
+- `pysuto.relation.edge_catalog.EdgeCatalog` describes an edge by name and serves series
+  grouped over time (#250). `pysuto.impute.network_sigma.NetworkSigma` holds the
+  sigma rules of `NetworkImputer` (#266). `pysuto.admissibility` is one vectorised
+  node-pair table (#245).
+- `pysuto.impute.screens.ScreenContext` and the `FeedRegistry` protocol of
+  `pysuto.collector` state the Stage-2 inputs (#267).
+- `pysuto.constraints.engine.EngineKnobs`: a frozen record, built by `ConstSection`, that
+  carries the Stage-3 knobs to the engine (#268).
+- `ToyRun` (module `pysuto.tutorial.toy`) carries the toy run's tree, label and case. The
+  toy splits into `toy.py` (case and runner), `toy_world.py` and `toy_score.py` (#259).
+- `BaseOutputRegistry.adopt` registers a sidecar-only run, for a test that needs a parent
+  without its result. The registries' entry and JSON helpers are public: `RegistryEntry`,
+  `json_dump`, `json_load`, `NpEncoder` (#262).
+
+### Changed
+- `PSUT.from_opt_run(opt_run_id, timesteps=None, *, data_dir="data", primary=None)` takes
+  a data dir. It no longer takes `opt_dir`, `const_dir`, `acc_dir` and `input_dir` (#272).
+- Stage 5 stores each year's `lower_bound` and `keep`, and two records pin its per-year
+  diagnostics and its `stage_config`. The uncprop diag reads these facts and does not
+  recompute them (#256).
+- `UncPropRunRegistry.load` refuses an uncprop run stored before the per-year diagnostics,
+  with a `ValueError` that says to re-run Stage 5 (#256).
+- `ConstraintEngine` takes its Stage-3 knobs as one `knobs=EngineKnobs`, with no default
+  of its own. A case section that omits a Stage-3 knob raises `ValueError` when the section
+  is built (#268).
+- `SolverDiag` and `SolverStatsDiagnostic` take an `OptRun` (#269).
+- `classify_blocks` and `BLOCKS` move from `pysuto.psut` to `pysuto.blocks` (#271).
+- Every stage function, and the toy's stages, take the stage lock for their call,
+  re-entrant for the holding thread and joined by the processes they start. A held lock
+  stops `python -m pysuto run` with `StepFailed` naming the holder (the step's child
+  refuses), not with `LockHeld` from the parent (#261).
+- The loaders of a const run and an opt run read only the year-local block format. An
+  older run raises one `ValueError` that names pysuto 0.1.1, the last version that reads
+  it (#228).
+- Each case section records every knob by derivation. Copper and the toy keep only their
+  extras in `stage_config` (#258).
+- A node with a missing label raises in the admissibility table (#245).
+- `PriorLedger.write` is the one place that clips an imputed value to its bounds (#249).
+- The Stage-1 and Stage-2 internals are restructured with no change to the arrays: the
+  ICSG parse is one in-memory call, `parse_yearbooks`, over the yearbooks with one label
+  module (`icsg_labels.py`, #265); `copper_feed` splits into `copper_labels`,
+  `copper_inputs` and the feed specs, and `feedprep` takes one `TradeLabels` record (#264);
+  `run_feed` owns the fan options and the hook provenance (#246); `acc.node_ids_of` is the
+  one frame-to-node-ids lookup (#263); the constraint engine delegates to `activation`,
+  `bounds`, `partition` and `validate` (#251, #252); `pysuto._provenance` holds the
+  short-code, timestamp and sha256 helpers (#262).
+- One Sankey export in `pysuto.diag.psut` (`export_world_sankeys`, `write_sankey`) serves
+  `run_psut` and the toy, and it reads the unit from the accounting structure (#272).
+
+### Removed
+- The scripts `acc.py`, `collect_aggregate_impute.py`, `constraints.py`, `run_solver.py`,
+  `uncertainty_propagation.py`, `psut.py`, `solver_stats.py`, `solve_diag.py` and
+  `uncprop_diag.py`. Their subcommands: `acc`, `imp`, `const`, `opt`, `uncprop`, `psut`,
+  `solver-stats`, `solve-diag` and `uncprop-diag` of `python -m pysuto` (#244).
+- `pysuto._step`: the pipeline runs each step as a child process of its own subcommand
+  (#244).
+- The read paths for runs without the year-local block format: in the const and opt
+  loaders, Stage 5, Stage 6 and the diags (#228, #269).
+- `scripts/parse/icsg_parse/icsg_paths.py`, replaced by `icsg_labels.py` and
+  `yearbook_common.py` (#265).
+
 ## [0.1.1] - 2026-11-30
 
 The repo cleanup release (#298). The library holds the method, `scripts/` the copper
