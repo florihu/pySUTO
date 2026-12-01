@@ -161,7 +161,7 @@ optim_run_id = solver.persist(
 # results[t].F_opt   → optimised flow vector (block path: year-local over cols_t)
 # results[t].eps_opt → slack on free-cone rows
 # results[t].residuals = G_t @ F_opt - c_t   (≈0 on hard rows, ≈ε on free rows)
-# results[t].cols_t / rows_t → global indices of the year-local slices (None on legacy)
+# results[t].cols_t / rows_t → global indices of the year-local slices 
 
 # ── Stage 5: posterior uncertainty propagation ───────────────────────────
 prop = KalmanUncProp(

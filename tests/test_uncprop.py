@@ -85,9 +85,11 @@ def _make_toy_3edge_2t(run_id: str = "toy_3e"):
         l              = np.zeros(6),
         timestep_data  = {
             "2020": {"c": np.array([0.0, 1.0, 0.0, 0.0, 0.0, 0.0]),
-                     "sigma_c": np.array([0.0, 0.5, 0.0, off, off, off])},
+                     "sigma_c": np.array([0.0, 0.5, 0.0, off, off, off]),
+                     "a_prior": np.array([1.0, 2.0, 3.0])},
             "2021": {"c": np.array([0.0, 0.0, 0.0, 0.0, 1.5, 0.0]),
-                     "sigma_c": np.array([off, off, off, 0.0, 0.7, 0.0])},
+                     "sigma_c": np.array([off, off, off, 0.0, 0.7, 0.0]),
+                     "a_prior": np.array([1.0, 2.0, 3.0])},
         },
         run_id         = run_id,
         acc_id         = "toy_acc",
@@ -129,8 +131,10 @@ def _compute_block_toy(tmp_path, monkeypatch, **compute_kw):
         a0=np.array([1.0, 1.0, 2.0, 1.5, 1.5, 2.5]),
         sigma_a=np.ones(6), u=np.full(6, 10.0), l=np.zeros(6),
         timestep_data={
-            "2020": {"c": np.zeros(2), "sigma_c": np.array([0.0, 1e8])},
-            "2021": {"c": np.zeros(2), "sigma_c": np.array([1e8, 0.0])},
+            "2020": {"c": np.zeros(2), "sigma_c": np.array([0.0, 1e8]),
+                     "a_prior": np.array([1.0, 1.0, 2.0])},
+            "2021": {"c": np.zeros(2), "sigma_c": np.array([1e8, 0.0]),
+                     "a_prior": np.array([1.5, 1.5, 2.5])},
         },
         run_id="blk", acc_id="a", agg_id="g",
         created_at="2026-05-28T00:00:00",
@@ -480,6 +484,7 @@ class TestLoadFromOptRunId:
             c_star=np.zeros(0), residuals=np.zeros(0),
             objective=0.0, iterations=0, solve_time_s=0.0,
             solver_status="Solved", convergence={},
+            cols_t=np.arange(1), rows_t=np.arange(0),
         )}
         opt_reg = OptimRunRegistry(opt_dir)
         opt_run_id = opt_reg.register(
@@ -595,7 +600,8 @@ def _one_year_result(rows, sigma_a2, a_star, monkeypatch, tmp_path, **compute_kw
     u[-1] = 0.0
     cr = ConstraintRun(
         G=G, row_meta=row_meta, a0=a_star, sigma_a=np.sqrt(sigma_a2), u=u, l=np.zeros(n),
-        timestep_data={"2020": {"c": c, "sigma_c": np.array([r[6] for r in rows])}},
+        timestep_data={"2020": {"c": c, "sigma_c": np.array([r[6] for r in rows]),
+                                "a_prior": a_star.copy()}},
         run_id="as", acc_id="a", agg_id="g", created_at="2026-10-14T00:00:00",
         G_blocks={"2020": G}, edge_cols_by_t={"2020": np.arange(n)},
     )
@@ -877,6 +883,7 @@ class TestAggregates:
             timestep="2020", F_opt=np.ones(2), eps_opt=np.zeros(0), c_star=np.zeros(1),
             residuals=np.zeros(1), objective=0.0, iterations=0, solve_time_s=0.0,
             solver_status="Solved", convergence={},
+            cols_t=np.arange(2), rows_t=np.arange(1),
         )}
         prop = KalmanUncProp(opt_dir=str(tmp_path / "opt"), const_dir=str(tmp_path / "const"),
                              uncprop_dir=str(tmp_path / "uncprop"))
@@ -940,28 +947,6 @@ class TestGuardsAndDiagnostics:
         d = r.draws["2020"]
         assert d.shape == (4000, 4)
         np.testing.assert_allclose(d.std(axis=0), np.sqrt(_FOUR_EDGE_SIGMA_A2), rtol=0.1)
-
-    def test_an_opt_result_without_its_partition_is_refused(self, tmp_path):
-        from pysuto.constraints import ConstraintRun
-        from pysuto.solver import OptimResult
-        from pysuto.uncprop import KalmanUncProp
-        G = sp.csr_matrix(np.array([[1.0, -1.0]]))
-        cr = ConstraintRun(
-            G=G, row_meta=pd.DataFrame({"constraint_id": ["b"], "is_hard": [True],
-                                        "sense": ["eq"], "time": ["2020"]}),
-            a0=np.ones(2), sigma_a=np.ones(2), u=np.full(2, 10.0), l=np.zeros(2),
-            timestep_data={"2020": {"c": np.zeros(1), "sigma_c": np.zeros(1)}},
-            run_id="np", acc_id="a", agg_id="g", created_at="2026-11-23T00:00:00",
-            G_blocks={"2020": G}, edge_cols_by_t={"2020": np.arange(2)})
-        opt = {"2020": OptimResult(
-            timestep="2020", F_opt=np.ones(2), eps_opt=np.zeros(0), c_star=np.zeros(1),
-            residuals=np.zeros(1), objective=0.0, iterations=0, solve_time_s=0.0,
-            solver_status="Solved", convergence={})}
-        prop = KalmanUncProp(opt_dir=str(tmp_path / "o"), const_dir=str(tmp_path / "c"),
-                             uncprop_dir=str(tmp_path / "u"))
-        _stub_runs(prop, cr, opt)
-        with pytest.raises(ValueError, match="no cols_t / rows_t"):
-            prop.compute("opt_fake")
 
     def test_kappa_max_is_recorded_and_in_the_unit_interval(self, tmp_path, monkeypatch):
         r = _one_year_result(_FOUR_EDGE_ROWS, _FOUR_EDGE_SIGMA_A2, [5, 3, 2, 4], monkeypatch,

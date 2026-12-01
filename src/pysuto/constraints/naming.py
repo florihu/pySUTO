@@ -39,8 +39,6 @@ TYPE_BOUND   = "bound"
 # pre-flipped so every inequality reads ``G·a ≤ c`` (``bound_dir`` keeps the
 # original direction for audit); hardness is the separate ``is_hard`` column.
 # (``SENSE_EQ`` / ``SENSE_LE`` are defined with :class:`~pysuto.relation.relation.Relation`.)
-# Older const runs carry Clarabel's cone name as ``cone_type``.
-_LEGACY_CONE_TYPE_TO_SENSE = {"zero": SENSE_EQ, "free": SENSE_EQ, "nonneg": SENSE_LE}
 
 
 class ConstraintIdError(ValueError):
@@ -119,23 +117,3 @@ def soft_row_mask(row_meta) -> np.ndarray:
         & ~row_meta["is_hard"].to_numpy().astype(bool)
     )
 
-
-def upgrade_legacy_row_meta(row_meta):
-    """Return ``row_meta`` in the ``sense`` schema.
-
-    A frame that already has ``sense`` is returned unchanged. An older frame
-    (``cone_type`` ∈ {zero, free, nonneg}, no ``sense``) gets ``sense`` in the
-    old column's place — ``zero`` / ``free`` → ``eq``, ``nonneg`` → ``le`` —
-    and loses ``cone_type``; ``is_hard`` was already persisted. Any other
-    ``cone_type`` value raises ``ValueError``.
-    """
-    if "sense" in row_meta.columns or "cone_type" not in row_meta.columns:
-        return row_meta
-    legacy = row_meta["cone_type"]
-    unknown = sorted(set(legacy.dropna().astype(str)) - set(_LEGACY_CONE_TYPE_TO_SENSE))
-    if unknown or legacy.isna().any():
-        raise ValueError(f"unknown legacy cone_type value(s) {unknown} in row_meta")
-    out = row_meta.copy()
-    out.insert(out.columns.get_loc("cone_type"), "sense",
-               legacy.astype(str).map(_LEGACY_CONE_TYPE_TO_SENSE))
-    return out.drop(columns="cone_type")

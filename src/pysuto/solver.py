@@ -71,13 +71,12 @@ class OptimResult:
     solve_time_s:  float
     solver_status: str             # neutral: solved | solved_inaccurate (ADR 0042)
     convergence:   dict            # the backend's final info snapshot (JSON-safe scalars)
+    # F_opt/residuals/c_star are the year-local slices over these global indices.
+    cols_t:        np.ndarray      # global edge cols for this t
+    rows_t:        np.ndarray      # global constraint rows for this t
     # The backend's per-iteration history, a structured array whose dtype the backend
     # owns (ClarabelBackend: pysuto.clarabel_backend.ITER_DTYPE). None when it keeps none.
     iter_history:  Optional[np.ndarray] = None
-    # F_opt/residuals/c_star are the year-local slices over these global indices. None
-    # on runs persisted before the year-local fix (full-vector results).
-    cols_t:        Optional[np.ndarray] = None  # global edge cols for this t
-    rows_t:        Optional[np.ndarray] = None  # global constraint rows for this t
     # The per-period prior mean actually used in the objective q-vector (cols_t order):
     # warm = a_post(t-1), cold = f_agg(t). None for runs predating the warm-start fix.
     a_prior:       Optional[np.ndarray] = None

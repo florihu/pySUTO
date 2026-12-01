@@ -340,8 +340,8 @@ _Avoid_: "warm-start carry" (that's a separate, legitimate mechanism).
 **Block path**:
 `_solve_all_via_blocks`, the only way Stage 4 solves: the `ConstraintRun` carries a per-t
 partition (`G_blocks`) and the output is year-local. A run without one raises (the full-`[E]`
-legacy path was removed, ADR 0042); opt runs written by it still load, and their npz lack
-`cols_t`.
+legacy path was removed, ADR 0042); a stored opt run without `cols_t` / `rows_t` raises on load,
+and pysuto 0.1.1 reads it.
 _Avoid_: "per-t solver" / "global solver".
 
 **No cross-time coupling** (invariant):
@@ -497,7 +497,7 @@ set (a hub is a region whose trade the re-export netting re-attributes); "transi
 `prior_mode='warm'` (the `Solver` class default) it is genuinely the *previous* year's posterior:
 `a_prior(t0) = f_agg` (the cold seed), `a_prior(t) = a_post(t-1)` for `t > 0`. Under `prior_mode='cold'`
 every year uses its own cold seed `f_agg(t)`. _Avoid_: reading `ConstraintRun.a0` as the per-year prior —
-`a0` is the legacy global (time-replicated) cold vector; the year's prior is `a_prior`.
+`a0` is the global (time-replicated) cold vector; the year's prior is `a_prior`.
 
 **Two warm-starts (not the same thing).** `prior_mode` (warm/cold) is the **modelling** prior
 above. The `reuse` argument of `QPBackend.solve` is a purely **numerical** warm-start —

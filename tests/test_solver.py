@@ -282,7 +282,7 @@ class TestPersist:
 
     def test_block_run_roundtrips_year_local_arrays(self, tmp_path, monkeypatch):
         """A block run persists + reloads cols_t/rows_t and year-local
-        F_opt/residuals; the legacy run (above) carries no block index."""
+        F_opt/residuals."""
         from tests.test_constraints import _make_toy_acc, _make_toy_agg_result
         from pysuto.constraints import ConstraintEngine, MassBalanceBuilder
         from pysuto.registry import OptimRunRegistry
@@ -1080,70 +1080,6 @@ class TestObjectiveAt:
         s = make_solver(const_dir=str(tmp_path / "c"), opt_dir=str(tmp_path / "o"))
         with pytest.raises(ValueError, match="2020"):
             s.objective_at(run, "2020", np.zeros(4))
-
-
-class TestPreFixBlockRunGuard:
-
-    def _block_const_run(self):
-        from pysuto.constraints import ConstraintRun
-        G = sp.csr_matrix(np.eye(2))
-        rm = pd.DataFrame({
-            "constraint_id": ["a", "b"], "is_hard": [True, True],
-            "sense": ["eq", "eq"], "time": ["2020", "2021"],
-        })
-        return ConstraintRun(
-            G=G, row_meta=rm, a0=np.zeros(2), sigma_a=np.ones(2),
-            u=np.full(2, 10.0), l=np.zeros(2),
-            timestep_data={"2020": {"c": np.zeros(2), "sigma_c": np.zeros(2)}},
-            run_id="c", acc_id="a", agg_id="g", created_at="2026-05-28T00:00:00",
-            G_blocks={"2020": G, "2021": G},
-            edge_cols_by_t={"2020": np.array([0]), "2021": np.array([1])},
-        )
-
-    def test_warns_on_full_vector_results_from_block_const(self):
-        """A const run with G_blocks but full-vector (cols_t=None) opt results
-        is a pre-fix block run carrying cross-year placeholders → warn."""
-        from pysuto.registry.optim import warn_if_prefix_block_run
-        from pysuto.solver import OptimResult
-        const_run = self._block_const_run()
-        results = {"2020": OptimResult(
-            timestep="2020", F_opt=np.zeros(2), eps_opt=np.zeros(0),
-            c_star=np.zeros(2), residuals=np.zeros(2), objective=0.0,
-            iterations=0, solve_time_s=0.0, solver_status="Solved",
-            convergence={},
-        )}
-        with pytest.warns(UserWarning, match="pre-fix block run"):
-            warn_if_prefix_block_run(results, const_run)
-
-    def test_silent_on_year_local_block_results(self, recwarn):
-        from pysuto.registry.optim import warn_if_prefix_block_run
-        from pysuto.solver import OptimResult
-        const_run = self._block_const_run()
-        results = {"2020": OptimResult(
-            timestep="2020", F_opt=np.zeros(1), eps_opt=np.zeros(0),
-            c_star=np.zeros(1), residuals=np.zeros(1), objective=0.0,
-            iterations=0, solve_time_s=0.0, solver_status="Solved",
-            convergence={}, cols_t=np.array([0]), rows_t=np.array([0]),
-        )}
-        warn_if_prefix_block_run(results, const_run)
-        assert not any(issubclass(w.category, UserWarning) for w in recwarn.list)
-
-    def test_silent_on_legacy_const(self, recwarn):
-        """A const run with no G_blocks (legacy) + full-vector results is a
-        legitimate legacy run → no warning."""
-        from pysuto.registry.optim import warn_if_prefix_block_run
-        const_run = self._block_const_run()
-        const_run.G_blocks = {}
-        const_run.edge_cols_by_t = {}
-        from pysuto.solver import OptimResult
-        results = {"2020": OptimResult(
-            timestep="2020", F_opt=np.zeros(2), eps_opt=np.zeros(0),
-            c_star=np.zeros(2), residuals=np.zeros(2), objective=0.0,
-            iterations=0, solve_time_s=0.0, solver_status="Solved",
-            convergence={},
-        )}
-        warn_if_prefix_block_run(results, const_run)
-        assert not any(issubclass(w.category, UserWarning) for w in recwarn.list)
 
 
 def _make_second_year_infeasible_run(bad=("2021",)):

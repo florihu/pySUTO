@@ -7,8 +7,6 @@ conditioning. The toy fixtures are those of ``test_solver.py``.
 """
 from __future__ import annotations
 
-import dataclasses
-
 import numpy as np
 import pytest
 
@@ -47,14 +45,6 @@ class TestOptSolution:
         rows = np.concatenate([r.rows_t for r in results.values()])
         np.testing.assert_array_equal(np.sort(cols), np.arange(run.G.shape[1]))
         np.testing.assert_array_equal(np.sort(rows), np.arange(run.G.shape[0]))
-
-    def test_a_full_vector_period_raises(self, toy):
-        results, run, _ = toy
-        first = next(iter(results))
-        legacy = {**results, first: dataclasses.replace(results[first],
-                                                         cols_t=None, rows_t=None)}
-        with pytest.raises(ValueError, match="no cols_t / rows_t"):
-            OptSolution.from_periods(legacy, run)
 
 
 class TestFromResults:

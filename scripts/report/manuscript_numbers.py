@@ -75,7 +75,6 @@ from scipy.stats import norm
 sys.path.insert(0, "src")
 
 from pysuto import acc_store              # noqa: E402
-from pysuto.constraints.naming import upgrade_legacy_row_meta  # noqa: E402
 from pysuto.diag.stats.sweep import influential, rank_statistic, top_axis  # noqa: E402
 from pysuto.diag.uncprop import UncPropDiag             # noqa: E402
 from pysuto.relation.param_relation import expand_edge_index     # noqa: E402
@@ -1560,8 +1559,7 @@ def main(opt: str, out_json, data_dir: str, base: str, retol: str, numbers: str,
     coverage_numbers(N, proc, ch, ei)
 
     cdir = proc / "const" / ch.const
-    # a const run persisted before the cone_type → sense rename stores cone_type; the loader maps it to sense
-    rm = upgrade_legacy_row_meta(pd.read_parquet(cdir / "row_meta.parquet"))[
+    rm = pd.read_parquet(cdir / "row_meta.parquet")[
         ["constraint_id", "type", "variant", "is_hard", "sense",
          "time", "sector", "region", "valuation"]]
     l, u = np.load(cdir / "l.npy"), np.load(cdir / "u.npy")

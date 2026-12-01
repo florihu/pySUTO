@@ -19,7 +19,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(__file__))
 from test_psut import (  # noqa: E402
     CC_TOTALS_2020, PERIODS, PROCS, ROLE_OF_SUB, VALUATIONS, _full_vector,
-    _legacy_results,
+    _year_results,
     _make_toy_acc,
 )
 
@@ -28,7 +28,7 @@ from test_psut import (  # noqa: E402
 def psut():
     from pysuto.psut import PSUT
     acc = _make_toy_acc()
-    return PSUT.from_results(_legacy_results(acc, _full_vector(acc)), acc)
+    return PSUT.from_results(_year_results(acc, _full_vector(acc)), acc)
 
 
 @pytest.fixture

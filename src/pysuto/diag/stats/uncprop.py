@@ -138,10 +138,10 @@ class UncPropStatsDiagnostic:
     ----------
     uncprop_result : UncPropResult
         ``per_timestep[t]`` carries ``sigma_a_star`` / ``lower`` / ``upper`` —
-        year-local over ``cols_t`` (block path) or full-length (legacy).
+        year-local over ``cols_t``.
     opt_results : dict[timestep -> OptimResult]
         The opt run Stage 5 propagated: ``F_opt`` and ``a_prior`` (year-local
-        over ``cols_t`` on the block path).
+        over ``cols_t``).
     constraint_run : ConstraintRun
         Supplies ``a0`` / ``sigma_a`` (conditioned here), ``l`` / ``u``,
         ``row_meta`` and ``G`` (lower-bound rows).
@@ -199,7 +199,6 @@ class UncPropStatsDiagnostic:
         if self._frame_cache is not None:
             return self._frame_cache
 
-        E       = int(self._cr.G.shape[1])
         a0      = np.asarray(self._cr.a0, dtype=float)
         sigma_a = self._sigma_a()
         classes = self._prior_classes()
@@ -208,16 +207,14 @@ class UncPropStatsDiagnostic:
         for t, ts in self._unc.per_timestep.items():
             y   = str(t)
             res = self._opt[y]
-            cols = (np.asarray(ts.cols_t, dtype=np.int64) if ts.cols_t is not None
-                    else np.arange(E, dtype=np.int64))
-            year_local = getattr(res, "cols_t", None) is not None
-            if year_local and not np.array_equal(np.asarray(res.cols_t), cols):
+            cols = np.asarray(ts.cols_t, dtype=np.int64)
+            if not np.array_equal(np.asarray(res.cols_t), cols):
                 raise ValueError(
                     f"year {y}: the opt result's cols_t and the uncprop timestep's "
                     "cols_t differ — the two runs do not share one partition"
                 )
             F = np.asarray(res.F_opt, dtype=float)
-            a_post = F if year_local else F[cols]
+            a_post = F
             ap = getattr(res, "a_prior", None)
             if ap is None:
                 if self._cfg.prior_mode == "warm":
@@ -229,7 +226,7 @@ class UncPropStatsDiagnostic:
                 a_prior = a0[cols]
             else:
                 ap = np.asarray(ap, dtype=float)
-                a_prior = ap if year_local else ap[cols]
+                a_prior = ap
             parts.append(pd.DataFrame({
                 "edge_id":     cols,
                 "year":         y,
@@ -370,15 +367,12 @@ class UncPropStatsDiagnostic:
         rows = []
         for y in self.years:
             res    = self._opt[y]
-            rows_t = getattr(res, "rows_t", None)
-            n_soft, zsq_r = np.nan, np.nan
-            if rows_t is not None:
-                rows_t = np.asarray(rows_t, dtype=np.int64)
-                soft   = soft_r[rows_t]
-                sc     = self._cfg.conditioning.sigma_c(
-                    np.asarray(tdata[y]["sigma_c"], dtype=float)[rows_t])
-                r      = np.asarray(res.residuals, dtype=float)[soft] / sc[soft]
-                n_soft, zsq_r = int(soft.sum()), float(np.sum(r ** 2))
+            rows_t = np.asarray(res.rows_t, dtype=np.int64)
+            soft   = soft_r[rows_t]
+            sc     = self._cfg.conditioning.sigma_c(
+                np.asarray(tdata[y]["sigma_c"], dtype=float)[rows_t])
+            r      = np.asarray(res.residuals, dtype=float)[soft] / sc[soft]
+            n_soft, zsq_r = int(soft.sum()), float(np.sum(r ** 2))
             d = per_ts[y].diagnostics
             rows.append({
                 "year":                    y,

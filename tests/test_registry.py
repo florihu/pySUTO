@@ -761,13 +761,16 @@ def _toy_constraint_run(run_id: str = "const_20260519_000000_aaaa1111"):
         u             = np.array([1e9, 1e9]),
         l             = np.array([0.0, 0.0]),
         timestep_data = {"2020": {"c": np.array([0.0, 5.0]),
-                                  "sigma_c": np.array([1.0, 1.0])}},
+                                  "sigma_c": np.array([1.0, 1.0]),
+                                  "a_prior": np.array([10.0, 20.0])}},
         run_id        = run_id,
         acc_id        = "toy",
         agg_id        = "imp_20260519_000000_bbbb2222",
         created_at    = "2026-05-19T00:00:00Z",
         label         = "toy-const",
         _p            = 1.3,
+        G_blocks       = {"2020": G},
+        edge_cols_by_t = {"2020": np.arange(2)},
     )
 
 
@@ -850,6 +853,8 @@ def _toy_optim_results():
             solve_time_s  = 0.01,
             solver_status = "Solved",
             convergence   = {"primal_residual": 1e-9},
+            cols_t        = np.array([0, 1]),
+            rows_t        = np.array([0, 1]),
         )
     return out
 
@@ -948,42 +953,51 @@ if __name__ == "__main__":
     pytest.main([__file__, "-v"])
 
 
-class TestLegacyConeTypeSchema:
-    """Const runs persisted before #11 carry ``cone_type`` instead of ``sense``."""
+class TestPreBlockRunsAreRefused:
+    """A run on disk without the year-local block format raises one ``ValueError`` that
+    names the run, the missing piece and the release that reads the format (#228)."""
 
-    def test_a_run_written_with_cone_type_loads_with_sense(self, tmp_path):
-        import scipy.sparse as sp
+    @staticmethod
+    def _registered_const(tmp_path):
         reg = ConstraintRunRegistry(storage_dir=str(tmp_path / "const"))
         run = _toy_constraint_run()
-        run.G = sp.csr_matrix(np.array([[1.0, -1.0], [0.0, 1.0], [1.0, 0.0]]))
-        run.row_meta = pd.DataFrame({
-            "constraint_id": ["c0", "c1", "c2"],
-            "type":          ["massbal", "ratio", "ratio"],
-            "is_hard":       [True, False, True],
-            "sense":         ["eq", "eq", "le"],
-        })
-        run.timestep_data = {"2020": {"c": np.zeros(3), "sigma_c": np.ones(3)}}
         reg.register(run)
-        p = Path(reg.storage_dir) / run.run_id / "row_meta.parquet"
+        return reg, Path(reg.storage_dir) / run.run_id, run.run_id
+
+    def test_a_const_run_without_blocks_raises(self, tmp_path):
+        import shutil
+        reg, run_dir, run_id = self._registered_const(tmp_path)
+        shutil.rmtree(run_dir / "blocks")
+        with pytest.raises(ValueError, match=rf"{run_id}.*blocks/.*pysuto 0\.1\.1"):
+            reg.load(run_id)
+
+    def test_a_const_run_with_cone_type_raises(self, tmp_path):
+        reg, run_dir, run_id = self._registered_const(tmp_path)
+        p = run_dir / "row_meta.parquet"
         old = pd.read_parquet(p)
-        old.insert(old.columns.get_loc("sense"), "cone_type", ["zero", "free", "nonneg"])
-        old.drop(columns="sense").to_parquet(p, index=False)       # the old schema
-        loaded = ConstraintRunRegistry(storage_dir=reg.storage_dir).load(run.run_id)
-        rm = loaded.row_meta
-        assert "cone_type" not in rm.columns
-        assert rm["sense"].tolist() == ["eq", "eq", "le"]
-        assert rm["is_hard"].tolist() == [True, False, True]
-        assert list(rm.columns) == ["constraint_id", "type", "is_hard", "sense"]
+        old.insert(old.columns.get_loc("sense"), "cone_type", ["zero", "free"])
+        old.drop(columns="sense").to_parquet(p, index=False)
+        with pytest.raises(ValueError, match=rf"{run_id}.*sense.*pysuto 0\.1\.1"):
+            reg.load(run_id)
 
-    def test_an_unknown_legacy_value_raises(self):
-        from pysuto.constraints.naming import upgrade_legacy_row_meta
-        with pytest.raises(ValueError, match="cone_type"):
-            upgrade_legacy_row_meta(pd.DataFrame({"cone_type": ["zero", "soc"]}))
+    def test_a_const_period_without_a_prior_raises(self, tmp_path):
+        reg, run_dir, run_id = self._registered_const(tmp_path)
+        p = run_dir / "timesteps" / "t_2020.npz"
+        z = np.load(p)
+        np.savez(p, c=z["c"], sigma_c=z["sigma_c"])
+        with pytest.raises(ValueError, match=rf"{run_id}.*a_prior.*pysuto 0\.1\.1"):
+            reg.load(run_id)
 
-    def test_a_frame_with_sense_is_returned_unchanged(self):
-        from pysuto.constraints.naming import upgrade_legacy_row_meta
-        rm = pd.DataFrame({"sense": ["eq"], "is_hard": [True]})
-        assert upgrade_legacy_row_meta(rm) is rm
+    def test_an_opt_run_without_cols_t_raises(self, tmp_path):
+        reg = OptimRunRegistry(storage_dir=str(tmp_path / "opt"))
+        run_id = reg.register(
+            _toy_optim_results(),
+            parents={"inputs": {}, "upstream": {"const_run_id": "const_x"}})
+        p = Path(reg.storage_dir) / run_id / "timesteps" / "t_2020.npz"
+        z = np.load(p)
+        np.savez(p, **{k: z[k] for k in z.files if k not in ("cols_t", "rows_t")})
+        with pytest.raises(ValueError, match=rf"{run_id}.*cols_t.*pysuto 0\.1\.1"):
+            reg.load(run_id)
 
 
 # =============================================================================

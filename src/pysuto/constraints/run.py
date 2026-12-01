@@ -22,23 +22,23 @@ class ConstraintRun:
     """
     Full output of one ConstraintEngine.run() call.
 
-    G              : sparse (M × E), legacy monolithic constraint matrix
+    G              : sparse (M × E), the monolithic constraint matrix (every period)
     G_blocks       : dict t → sparse (M_t × E_t); per-t partition of G with cols
                      restricted to edges whose acc.edge_index.time == t. No
                      cross-time coupling exists in any builder, so G is exactly
                      block-diagonal by t and the partition is lossless.
     edge_cols_by_t : dict t → np.ndarray of global edge_id columns belonging to t
     row_meta       : DataFrame — one row per G row (constraint_id, type, is_hard, sense, time)
-    a0             : (E,) — Stage-2 f_agg (time-replicated global vector). Legacy
-                     global cold prior; the optimiser prior now lives per-period
-                     as ``timestep_data[t]["a_prior"]`` (see ``a_prior_global``).
+    a0             : (E,) — Stage-2 f_agg (time-replicated global vector). The
+                     optimiser prior lives per-period as
+                     ``timestep_data[t]["a_prior"]`` (see ``a_prior_global``).
     sigma_a        : (E,) — sigma_agg
     u              : (E,) — flow upper bounds
     l              : (E,) — flow lower bounds
     timestep_data  : dict mapping timestep label →
                      {"c": ..., "sigma_c": ..., "a_prior": ...}, where
                      ``a_prior`` is the per-period cold seed (f_agg sliced to the
-                     year's edges, cols_t order). Block path only.
+                     year's edges, cols_t order).
     run_id         : unique identifier
     acc_id         : AccountingStructure id
     agg_id         : AggregationResult id (if available)
@@ -68,18 +68,17 @@ class ConstraintRun:
         """Global (E,) cold prior reconstructed from per-period ``a_prior``.
 
         Scatters each period's cold seed ``timestep_data[t]["a_prior"]`` (over
-        ``edge_cols_by_t[t]``) into one E-length vector. Equals the legacy
-        ``a0`` (= Stage-2 f_agg) on the block path — a convenience accessor for
-        readers that want the prior as a single global vector (uncprop,
-        constraint-stage diagnostics). Falls back to ``a0`` when no per-period
-        ``a_prior`` is present (legacy runs / full-vector path).
+        ``edge_cols_by_t[t]``) into one E-length vector. Equals ``a0``
+        (= Stage-2 f_agg) on every edge of a partitioned period — a convenience
+        accessor for readers that want the prior as a single global vector
+        (uncprop, constraint-stage diagnostics). A run without a partition or
+        without a period's ``a_prior`` raises.
         """
+        if not self.edge_cols_by_t:
+            raise ValueError(f"constraint run {self.run_id!r} has no per-period partition, "
+                             "so it has no per-period cold prior")
         out = np.zeros(self.G.shape[1], dtype=float)
-        have = False
         for t, cols in self.edge_cols_by_t.items():
-            ap = self.timestep_data.get(t, {}).get("a_prior")
-            if ap is not None:
-                out[np.asarray(cols)] = ap
-                have = True
-        return out if have else np.asarray(self.a0, dtype=float)
+            out[np.asarray(cols)] = self.timestep_data[t]["a_prior"]
+        return out
 

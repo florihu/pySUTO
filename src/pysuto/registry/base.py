@@ -20,6 +20,15 @@ from ._sidecar import (
 )
 
 
+def pre_block_error(stage: str, run_id: str, missing: str) -> ValueError:
+    """The one refusal of a run stored in the format before the year-local blocks."""
+    return ValueError(
+        f"{stage} run {run_id!r} is in the format before the year-local blocks: it has "
+        f"no {missing}. This version reads only the block format; pysuto 0.1.1 reads "
+        f"the older one"
+    )
+
+
 class BaseOutputRegistry:
     """Shared scaffolding for the output registries.
 

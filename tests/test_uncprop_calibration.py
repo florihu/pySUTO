@@ -92,7 +92,8 @@ def _gaussian_chain(rng, n_years, n_nodes, understate=1.0):
     cr = ConstraintRun(
         G=G, row_meta=row_meta, a0=a_prior, sigma_a=sigma_a,
         u=np.full(E, 1e4), l=np.zeros(E),
-        timestep_data={y: {"c": c, "sigma_c": sigma_c} for y in years},
+        timestep_data={y: {"c": c, "sigma_c": sigma_c, "a_prior": a_prior[cols_by_t[y]]}
+                       for y in years},
         run_id="gauss", acc_id="none", agg_id="", created_at="2026-10-20T00:00:00",
         G_blocks={y: G_t for y in years}, edge_cols_by_t=cols_by_t,
     )
@@ -290,7 +291,8 @@ def _pin_stats(a_prior, tmp_path, monkeypatch):
     cr = ConstraintRun(
         G=G, row_meta=rm, a0=a_prior, sigma_a=np.array([2.0, 1.0, 1.0, 1.0, 1.0]),
         u=np.full(5, 10.0), l=np.zeros(5),
-        timestep_data={"2020": {"c": c, "sigma_c": np.array([r[6] for r in _PIN_ROWS])}},
+        timestep_data={"2020": {"c": c, "sigma_c": np.array([r[6] for r in _PIN_ROWS]),
+                                "a_prior": a_prior}},
         run_id="pin", acc_id="a", agg_id="g", created_at="2026-10-20T00:00:00",
         G_blocks={"2020": G}, edge_cols_by_t={"2020": np.arange(5)},
     )
@@ -414,7 +416,8 @@ def _ablation_run():
     cr = ConstraintRun(
         G=G, row_meta=rm, a0=_ABL_A_STAR.copy(), sigma_a=np.sqrt(_ABL_SIGMA_A2),
         u=np.full(4, 10.0), l=np.zeros(4),
-        timestep_data={"2020": {"c": c, "sigma_c": np.array([r[6] for r in _ABL_ROWS])}},
+        timestep_data={"2020": {"c": c, "sigma_c": np.array([r[6] for r in _ABL_ROWS]),
+                                "a_prior": _ABL_A_STAR.copy()}},
         run_id="abl", acc_id="a", agg_id="g", created_at="2026-10-20T00:00:00",
         G_blocks={"2020": G}, edge_cols_by_t={"2020": np.arange(4)},
     )

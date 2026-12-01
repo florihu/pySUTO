@@ -92,10 +92,12 @@ def _opt():
     return {
         "1995": SimpleNamespace(F_opt=np.array([2.0, 4.5, 3.0]),
                                 a_prior=np.array([10.0, 4.0, 0.0]),
-                                cols_t=np.array([0, 1, 2])),
+                                cols_t=np.array([0, 1, 2]),
+                                rows_t=np.array([0, 2]), residuals=np.zeros(2)),
         "1996": SimpleNamespace(F_opt=np.array([6.0, 0.0, 9.0]),
                                 a_prior=np.array([6.0, 5.0, 1.0]),
-                                cols_t=np.array([3, 4, 5])),
+                                cols_t=np.array([3, 4, 5]),
+                                rows_t=np.array([1]), residuals=np.zeros(1)),
     }
 
 
@@ -365,7 +367,7 @@ def _with_counts(n_rows_kept):
     for ts in unc.per_timestep.values():
         ts.diagnostics = _diag(n_rows_kept=n_rows_kept)
     cr = _cr()
-    cr.timestep_data = {}
+    cr.timestep_data = {"1995": {"sigma_c": np.ones(3)}, "1996": {"sigma_c": np.ones(3)}}
     cr.row_meta = cr.row_meta.assign(sense=["le", "le", "eq"], is_hard=True)
     return unc, cr
 
