@@ -27,10 +27,10 @@ _log = get_logger("pysuto.registry.lock")
 
 LOCK_NAME = ".stage.lock"
 
-# A pipeline step's child, and every process it starts (the feed hook's builder scripts),
-# inherits this variable holding the pid of the pipeline process that took the lock for
-# the step; a :func:`stage_lock` there finds that pid in the lock file and joins the hold
-# instead of refusing it (#279).
+# The holder of the lock exports its pid in this variable to the processes it starts (a
+# pipeline to its steps, a step run by hand through :func:`children_join` to the feed
+# hook's builder scripts); a :func:`stage_lock` there finds that pid in the lock file and
+# joins the hold instead of refusing it.
 HOLDER_ENV = "PYSUTO_STAGE_LOCK_PID"
 
 
@@ -151,7 +151,12 @@ def children_join(path: str) -> Iterator[None]:
     process only joined is left as the environment already names it.
 
     A stage step run by hand holds the lock itself, and the builder scripts its Stage 1
-    hook starts take the lock in turn: without this they would be refused."""
+    hook starts take the lock in turn: without this they would be refused.
+
+    Parameters
+    ----------
+    path : the lock file :func:`stage_lock` yields.
+    """
     if _holder(path).get("pid") != os.getpid():
         yield
         return
@@ -173,7 +178,7 @@ def stage_lock(driver: str, root: str = os.path.join("data", "proc")) -> Iterato
     Parameters
     ----------
     driver : the driver's name, written into the lock for the refusal message.
-        A process started by a pipeline step that holds this lock (:data:`HOLDER_ENV`)
+        A process started by the holder of this lock (:data:`HOLDER_ENV` names it)
         joins that hold: it neither takes nor removes the lock.
     root : the ``data/proc`` directory the driver writes (created if missing).
 
