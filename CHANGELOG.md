@@ -102,6 +102,11 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
 - `scripts/parse/icsg_parse/icsg_paths.py`, replaced by `icsg_labels.py` and
   `yearbook_common.py` (#265).
 
+### Fixed
+- On Windows, the taker of a stale stage lock, and a holder releasing its lock, retry the
+  removal for about a second while another process reads the lock file. Before, they
+  failed with `PermissionError` (WinError 32) instead of taking or releasing it (#279).
+
 ## [0.1.1] - 2026-11-30
 
 The repo cleanup release (#298). The library holds the method, `scripts/` the copper

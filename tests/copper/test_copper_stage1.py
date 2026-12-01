@@ -205,7 +205,7 @@ def test_the_fields_of_a_step_must_fit_its_kind(step, match):
 
 def _stub(tmp_path, name):
     (tmp_path / name).write_text(
-        "import sys\nopen(sys.argv[1], 'a').write(__file__.split('/')[-1] + '\\n')\n")
+        "import sys\nimport os; open(sys.argv[1], 'a').write(os.path.basename(__file__) + '\\n')\n")
 
 
 def _traced(tmp_path, name, **kw):
