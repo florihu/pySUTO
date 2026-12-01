@@ -44,8 +44,8 @@ from pysuto.acc import AccountingStructure                      # noqa: E402
 from pysuto.config import load_config                           # noqa: E402
 from pysuto.input_registry import InputRegistries               # noqa: E402
 from pysuto.relation.param_relation import expand_edge_index             # noqa: E402
-from copper_feed import (GROSS_VALUATION, HUB_EXCLUDE,      # noqa: E402
-                                      TRADED_SECTORS, icsg_intake_production)
+from copper_inputs import icsg_intake_production             # noqa: E402
+from copper_labels import GROSS_VALUATION, LABELS            # noqa: E402
 from feedprep.reexport import load_root_trade, screened_origins   # noqa: E402
 from feedprep.trade_shares import traded_conc_lookup             # noqa: E402
 from pysuto.input_registry import InputRegistries                       # noqa: E402
@@ -55,7 +55,7 @@ def _conc_lookup() -> dict:
     """`conc` supply nominals keyed (traded sector, exporter region), read-only (#147)."""
     inputs = InputRegistries.load(root="data/input")
     return traded_conc_lookup(inputs.params.resolve("conc") / "params.csv", GROSS_VALUATION,
-                              TRADED_SECTORS)
+                              LABELS)
 
 
 def _icsg_intake_production(sectors):
@@ -155,7 +155,7 @@ def solve_window(m, P, U, screened, regions, years,
     if gate_reported:
         keep &= have
     if drop_hub_eq:
-        keep &= np.array([r not in HUB_EXCLUDE for r in regions])
+        keep &= np.array([r not in LABELS.hub_exclude for r in regions])
 
     M = np.vstack([A[keep], np.eye(n) / PRIOR_SD])
     y = np.concatenate([b[keep], np.full(n, PRIOR) / PRIOR_SD])

@@ -8,7 +8,7 @@ feasibility-pre-check strictness (it is inert in the QP — see amendment 1 belo
 
 **Amended 2026-09-01:**
 1. **The pin's `l`/`u` boxes only reach the feasibility pre-check, not the QP.**
-   `ConstraintRun.l/.u` are read solely by `ClarabelSolver.feasibility_check`;
+   `ConstraintRun.l/.u` are read solely by `Solver.feasibility_check` (via `PeriodQP.probe`);
    neither solve path hands them to Clarabel (`FlowBoundsBuilder` is a
    documented no-op for `G`). The claim below that the pin is "mathematically
    identical to deleting the edge from every linear constraint" therefore holds
@@ -100,7 +100,7 @@ spare all four, not just the two the extraction list happens to name.
   a follow-up — ideally by detecting `entity_sub == "SEM"` residual outputs
   structurally rather than hand-listing sectors.
 - Mass balance stays **hard** under the pin: an over-constrained node halts the run
-  at — and localises — the first infeasible year (`_raise_infeasible`), which is the
+  at — and localises — the first infeasible year (`Solver.feasibility_check`), which is the
   intended diagnostic signal, not a failure to paper over.
 
 ## Considered options

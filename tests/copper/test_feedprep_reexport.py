@@ -1,5 +1,5 @@
 """Unit tests for the feed-time re-export re-attribution (ADR 0027), ``feedprep.reexport``,
-and the copper ICSG readers it is fed by, ``scripts/copper_feed.py``."""
+and the copper ICSG readers it is fed by, ``scripts/copper_inputs.py``."""
 import json
 import os
 import shutil
@@ -9,7 +9,8 @@ import pandas as pd
 import pytest
 
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
-from copper_feed import HS_OF, production_recipes
+from copper_inputs import production_recipes
+from copper_labels import LABELS
 from feedprep.reexport import (
     rebuild_values,
     check_icsg_baci_version,
@@ -39,7 +40,7 @@ def _trade(rows):
 
 def _vol(trade, intake=None, production=None, reported=None, aggregate_of=None):
     v = reexport_volumes(trade, intake or {}, production or {}, reported or set(),
-                         aggregate_of or {}, {"ROW"})
+                         aggregate_of or {}, LABELS)
     v["label"] = [label_row(r) for r in v.itertuples(index=False)]
     return v
 
@@ -398,7 +399,7 @@ def test_born_leg_mass_uses_the_origin_grade_not_the_hub():
     legs_new = _trade([_leg("Concentrate", "Chile", "Spain", 32.0),
                        _leg("Concentrate", "Peru", "Japan", 2.75),
                        _leg("Concentrate", "Chile", "Japan", 16.0)])   # born
-    out = rebuild_values(raw, legs_old, legs_new, conc, HS_OF)
+    out = rebuild_values(raw, legs_old, legs_new, conc, LABELS)
     japan = out[np.isclose(out["Value"], 16.0 / 0.32)]
     assert len(japan) == 1, f"expected a leg at 16/0.32 = 50 kt, got:\n{out}"
     # and emphatically NOT 16/0.275 = 58.2 kt
@@ -413,9 +414,9 @@ def test_existing_leg_scaling_stays_grade_invariant():
                  "code_from": 152, "code_to": 724}])
     legs_old = _trade([_leg("Concentrate", "Chile", "Spain", 32.0)])
     legs_new = _trade([_leg("Concentrate", "Chile", "Spain", 16.0)])    # halved
-    a = rebuild_values(raw, legs_old, legs_new, {("Concentrate", "*"): 0.275}, HS_OF)
+    a = rebuild_values(raw, legs_old, legs_new, {("Concentrate", "*"): 0.275}, LABELS)
     b = rebuild_values(raw, legs_old, legs_new,
-                       {("Concentrate", "*"): 0.275, ("Concentrate", "Chile"): 0.32}, HS_OF)
+                       {("Concentrate", "*"): 0.275, ("Concentrate", "Chile"): 0.32}, LABELS)
     pd.testing.assert_frame_equal(a, b)
     assert a["Value"].iloc[0] == pytest.approx(50.0)
 
@@ -649,7 +650,7 @@ def test_eff_lookup_does_not_version_an_edited_current(tmp_path):
     """A read-only diagnostic called `_eff_nominals` seconds after a branch switch
     had edited an input's current/, and the lookup registered baci v25, a version
     no run uses (#93). A lookup reads the latest registered version."""
-    from copper_feed import eff_nominals
+    from copper_inputs import eff_nominals
     from pysuto.input_registry import InputRegistries
 
     csv = tmp_path / "params" / "eff" / "current" / "params.csv"

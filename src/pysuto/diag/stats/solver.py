@@ -45,6 +45,7 @@ import pandas as pd
 
 from pysuto._conditioning import Conditioning
 from pysuto.logging import get_logger
+from pysuto.period import free_rows
 
 from ._core import constraint_table
 from .objective import FAMILIES, family_frame, rank_identities, share_by_region
@@ -282,7 +283,7 @@ class SolverStatsDiagnostic:
         lhs_t   = np.full(M, np.nan)
         resid   = np.full(M, np.nan)
         G = self._cr.G
-        soft_all = ~rm["is_hard"].to_numpy().astype(bool)
+        soft_all = free_rows(rm["sense"].to_numpy(), rm["is_hard"].to_numpy())
         for y in self._all_years:
             m = time == y
             if not m.any():

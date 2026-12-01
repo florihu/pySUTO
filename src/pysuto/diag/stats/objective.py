@@ -34,7 +34,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from pysuto.constraints.naming import SENSE_EQ, TYPE_MASSBAL, TYPE_RATIO, TYPE_SUM
+from pysuto.constraints.naming import TYPE_MASSBAL, TYPE_RATIO, TYPE_SUM
+from pysuto.period import free_rows
 
 from ._core import filter_regions
 
@@ -84,9 +85,8 @@ def family_frame(edge_frame, constraint_frame, family: str, regions=None):
         if family == "sum_rows":
             src = constraint_frame[typ == TYPE_SUM]
         else:
-            sense = _s(constraint_frame["sense"])
-            hard  = constraint_frame["is_hard"].astype(bool).to_numpy()
-            src = constraint_frame[(typ == TYPE_RATIO) & (sense == SENSE_EQ) & ~hard]
+            free = free_rows(_s(constraint_frame["sense"]), constraint_frame["is_hard"])
+            src = constraint_frame[(typ == TYPE_RATIO) & free]
         src = filter_regions(src, REGION_COLS[family], regions)
         variant = _s(src["variant"]) if "variant" in src.columns else np.full(len(src), "", dtype=str)
         if family == "sum_rows":
@@ -295,8 +295,7 @@ def objective_decomposition(edge_frame, constraint_frame, years=None, regions=No
     ``ValueError`` instead of dropping out of ``zsq_total``.
     """
     if constraint_frame is not None:
-        soft = ((_s(constraint_frame["sense"]) == SENSE_EQ)
-                & ~constraint_frame["is_hard"].astype(bool).to_numpy())
+        soft = free_rows(_s(constraint_frame["sense"]), constraint_frame["is_hard"])
         other = soft & ~np.isin(_s(constraint_frame["type"]), (TYPE_SUM, TYPE_RATIO))
         if other.any():
             raise ValueError(

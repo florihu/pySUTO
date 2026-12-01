@@ -7,7 +7,7 @@ The run context of the Stage 1 builders (#248).
 and the registering view of the input registries, the stage lock, the newest feed run, the
 #53 guard and the ``parents.json`` write. A builder holds no module-global path, so a test
 passes a ``tmp_path``. The builders print their report to stdout, which the Stage 1 hook
-captures as their log (``copper_feed._run_script``).
+captures as their log (``copper_stage1._run_script``).
 """
 
 from __future__ import annotations

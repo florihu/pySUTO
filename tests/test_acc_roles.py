@@ -28,7 +28,7 @@ from pysuto.acc import (
     read_acc_spec_dir, require_compatible_acc,
 )
 from pysuto.input_registry import InputRegistry
-from pysuto.psut import classify_blocks
+from pysuto.blocks import classify_blocks
 from pysuto.relation.structure import process_recipes
 
 from test_acc_spec import ROOT_SHEETS, _write_ods, _write_ods_case

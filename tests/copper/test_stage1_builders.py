@@ -18,7 +18,7 @@ import pandas as pd
 import pytest
 
 import copper_case  # noqa: F401  (puts scripts/ on sys.path, #189)
-import copper_feed
+import copper_inputs
 import copper_stage1
 import build_baci_reexport as R
 import build_ore_grade as O
@@ -98,7 +98,7 @@ def test_the_weights_record_the_baci_run_and_the_versions_they_read(tmp_path):
     run = BuilderRun(str(tmp_path))
     out = tmp_path / "out"
     out.mkdir()
-    run.write_parents(str(out), copper_feed.trade_share_parents(run.inputs(),
+    run.write_parents(str(out), copper_inputs.trade_share_parents(run.inputs(),
                                                                 run.feed_registry))
     assert json.loads((out / "parents.json").read_text()) == {
         "upstream": {"feed_run_ids": ["feed_baci_20261019_100000_aaaaaaaa"]},

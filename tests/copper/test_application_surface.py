@@ -3,7 +3,7 @@
 The public surface the copper application imports from ``pysuto`` is declared (#218, #304).
 
 The application's half of ``tests/test_public_surface.py``: ``scripts/copper.py``, its feed
-half ``scripts/copper_feed.py`` and the feed preparation ``scripts/feedprep/`` (#302). Every
+half ``scripts/copper_feed.py``, ``scripts/copper_inputs.py``, ``scripts/copper_labels.py`` and the feed preparation ``scripts/feedprep/`` (#302). Every
 name they import from ``pysuto`` must resolve, be named in README's module reference and
 be in ``__all__`` of its module, where the module declares one. The library's own test
 cannot read these files: its CI job deletes ``scripts/``.
@@ -20,7 +20,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))   # test_publi
 from test_public_surface import INTERNAL, _declared, module_reference  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
-APP_FILES = [SCRIPTS / "copper.py", SCRIPTS / "copper_feed.py"]
+APP_FILES = [SCRIPTS / "copper.py", SCRIPTS / "copper_feed.py",
+             SCRIPTS / "copper_inputs.py", SCRIPTS / "copper_labels.py"]
 APP_FILES += sorted((SCRIPTS / "feedprep").glob("*.py"))
 
 # Names the feed preparation imports from the library that README's module reference
