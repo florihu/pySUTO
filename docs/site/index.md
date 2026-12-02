@@ -29,4 +29,5 @@ The application folder is the example of a real case:
 Method <../architecture>
 Workflow <../workflow>
 Glossary <../../GLOSSARY>
+API reference <api/index>
 ```

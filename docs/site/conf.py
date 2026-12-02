@@ -7,8 +7,11 @@ the link rewrite and the scope check are the plain functions of ``tools/docs_sit
 """
 from __future__ import annotations
 
+import inspect
 import os
 import posixpath
+import re
+import shutil
 import subprocess
 import sys
 
@@ -21,6 +24,7 @@ from sphinx.util import logging
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
+import api_surface  # noqa: E402
 import docs_site  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -46,6 +50,102 @@ myst_enable_extensions = ["dollarmath", "amsmath"]
 myst_heading_anchors   = 6              # GitHub's heading slugs
 myst_all_links_external = True          # every link goes through the rewrite below
 
+# ── API reference: the declared public surface, from its docstrings ───────────
+# ``tools/api_surface.py`` holds the selection rule: the names of the module reference in
+# docs/architecture.md and the ``__all__`` of their modules. The pages are generated into
+# ``docs/site/api/`` (untracked) when the build starts. numpydoc checks every documented
+# name; a name of ``docs/site/api_exclusions/<unit>.txt`` is skipped until the docstring
+# ticket of its unit empties the file.
+extensions += ["sphinx.ext.autodoc", "sphinx.ext.intersphinx", "numpydoc"]
+include_patterns += ["docs/site/api/*.md"]
+API_DIR = os.path.join(REPO_ROOT, "docs", "site", "api")
+with open(os.path.join(REPO_ROOT, "docs", "architecture.md"), encoding="utf-8") as _fh:
+    _ENTRIES = api_surface.surface(api_surface.parse_module_reference(_fh.read()))
+
+autodoc_member_order = "bysource"
+autodoc_typehints    = "none"           # the docstring's types are the contract
+intersphinx_mapping  = {
+    "python" : ("https://docs.python.org/3", None),
+    "numpy"  : ("https://numpy.org/doc/stable/", None),
+    "scipy"  : ("https://docs.scipy.org/doc/scipy/", None),
+    "pandas" : ("https://pandas.pydata.org/docs/", None),
+}
+# A docstring may name a function that is internal, so no page documents it.
+nitpick_ignore              = [("py:func", "pysuto.constraints.activation.rows_at")]
+autosummary_generate        = False     # numpydoc loads autosummary; no stub pages
+numpydoc_show_class_members = False
+# Summary (one line), Parameters (entry, type, description) and Returns.
+numpydoc_validation_checks  = {"SS01", "SS06", "PR01", "PR04", "PR07", "RT01"}
+numpydoc_xref_param_type    = True
+# Words of a type line that name no object: they stay plain text.
+numpydoc_xref_ignore        = {
+    "optional", "default", "of", "or", "and", "in", "to", "with", "for", "None", "shape",
+    "mapping", "sequence", "callable", "array-like", "iterable", "all", "True", "False",
+}
+numpydoc_xref_aliases       = {
+    "ndarray"       : "numpy.ndarray",
+    "np.ndarray"    : "numpy.ndarray",
+    "DataFrame"     : "pandas.DataFrame",
+    "pd.DataFrame"  : "pandas.DataFrame",
+    "Series"        : "pandas.Series",
+    "pd.Series"     : "pandas.Series",
+    "Index"         : "pandas.Index",
+    "pd.Index"      : "pandas.Index",
+    "csr_matrix"    : "scipy.sparse.csr_matrix",
+    "sp.csr_matrix" : "scipy.sparse.csr_matrix",
+    "csc_matrix"    : "scipy.sparse.csc_matrix",
+    "sp.csc_matrix" : "scipy.sparse.csc_matrix",
+    "coo_matrix"    : "scipy.sparse.coo_matrix",
+    "sp.coo_matrix" : "scipy.sparse.coo_matrix",
+}
+_EXCLUSIONS = api_surface.read_exclusions(os.path.join(REPO_ROOT, "docs", "site",
+                                                       "api_exclusions"))
+# A constant has no docstring of its own for numpydoc to check; it is not validated.
+numpydoc_validation_exclude = set(api_surface.exclusion_patterns(
+    [name for names in _EXCLUSIONS.values() for name in names]
+    + [e.path for e in _ENTRIES if e.kind == "data"]))
+
+# A type that names a documented class links to its page.
+numpydoc_xref_aliases.update(
+    {e.path.rsplit(".", 1)[1]: e.path for e in _ENTRIES if e.kind == "class"})
+
+
+def _write_api_pages(app):
+    """Write one page per row of the module reference, and the index, into ``API_DIR``."""
+    entries = _ENTRIES
+    shutil.rmtree(API_DIR, ignore_errors=True)
+    os.makedirs(API_DIR)
+    pages = api_surface.api_pages(entries)
+    pages["index"] = api_surface.api_index(entries)
+    for name, source in pages.items():
+        with open(os.path.join(API_DIR, name + ".md"), "w", encoding="utf-8") as fh:
+            fh.write(source)
+
+
+_EXCLUDED = re.compile("|".join(numpydoc_validation_exclude))
+
+
+def _show_excluded_docstring_as_text(app, what, name, obj, options, lines):
+    """Show the docstring of an excluded name as plain text, not as reStructuredText.
+
+    Such a docstring may not be numpydoc yet, so its markup is not checked; the
+    docstring ticket of its unit removes the name from its file and with it this rule.
+    The rule runs after numpydoc and replaces its text with the original docstring.
+    """
+    original = inspect.getdoc(obj)
+    if _EXCLUDED.search(name) and original:
+        lines[:] = [".. code-block:: text", ""] + [f"   {x}" for x in original.splitlines()]
+
+
+def _warn_stale_exclusions(app):
+    """Warn about a name on an exclusion file that passes the check."""
+    for unit, names in _EXCLUSIONS.items():
+        for name in api_surface.stale_exclusions(
+                names, lambda n: api_surface.breaks_check(n, numpydoc_validation_checks)):
+            logger.warning(f"{name} passes the docstring check: remove it from "
+                           f"docs/site/api_exclusions/{unit}.txt")
+
+
 # ── Theme: no analytics, no web font, no third-party script ───────────────────
 html_theme = "pydata_sphinx_theme"
 html_theme_options = {
@@ -57,9 +157,13 @@ html_theme_options = {
 lexers["jsonc"] = JsonLexer()
 
 # ── Scope check: method pages name no term of the application ─────────────────
-# The pages that are not case-neutral: the check skips them. The list is empty, so the
-# check covers every page; a page joins the list only to wait for its cleanup.
+# The pages that are not case-neutral: the check skips them. Every method page is
+# case-neutral, so the list starts empty; a page joins it only to wait for its cleanup.
 SCOPE_EXCLUDED = ()
+# The API pages of a docstring unit are checked once its exclusion file is empty: its
+# docstring ticket then also clears the application's terms from its docstrings.
+SCOPE_EXCLUDED += tuple(f"docs/site/api/{row}" for row in {e.row for e in _ENTRIES}
+                        if _EXCLUSIONS[api_surface.unit_of(row)])
 # The one mention that passes, on Home only: the link to the application folder.
 SCOPE_ALLOWED = {"docs/site/index": ("the copper application",)}
 
@@ -146,6 +250,10 @@ def _check_scope(app, doctree, docname):
 
 def setup(app):
     app.connect("builder-inited", _warn_ref_fallback)
+    app.connect("builder-inited", _write_api_pages)
+    app.connect("autodoc-process-docstring", _show_excluded_docstring_as_text,
+                priority=900)
+    app.connect("builder-inited", _warn_stale_exclusions)
     app.connect("doctree-read", _rewrite_links)
     app.connect("doctree-resolved", _check_scope)
     return {"parallel_read_safe": True}

@@ -20,10 +20,12 @@ from __future__ import annotations
 import ast
 import importlib
 import json
-import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import api_surface  # noqa: E402
 SRC = ROOT / "src" / "pysuto"
 README = ROOT / "docs" / "architecture.md"
 
@@ -60,23 +62,11 @@ def case_imports() -> dict:
 
 
 def module_reference() -> dict:
-    """The module reference of architecture.md: ``{row key: {backticked tokens of its API}}``."""
+    """The module reference of architecture.md: ``{row key: {names of its API}}``."""
     text = README.read_text(encoding="utf-8")
-    body = text[text.index("## Module reference"):text.index("## Import direction")]
     rows: dict = {}
-    for line in body.splitlines():
-        cells = re.split(r"(?<!\\)\|", line)
-        if len(cells) < 4 or "](../src/pysuto/" not in cells[1]:
-            continue
-        tokens = set()
-        for t in re.findall(r"`([^`]+)`", cells[2]):
-            m = re.match(r"[\w.]+", t.replace("\\", ""))
-            if m:
-                tokens.add(m.group(0))
-        for target in re.findall(r"\]\(\.\./src/pysuto/([^)]+)\)", cells[1]):
-            key = target.rstrip("/")
-            key = key[:-3] if key.endswith(".py") else key
-            rows.setdefault(key.replace("/", "."), set()).update(tokens)
+    for row in api_surface.parse_module_reference(text):
+        rows.setdefault(row.key, set()).update(row.names)
     return rows
 
 
