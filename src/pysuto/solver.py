@@ -103,7 +103,8 @@ class Solver:
 
     Modelling decisions (locked in design grilling):
 
-    - **Warm-start prior across time** (``prior_mode='warm'``, the default; ADR 0009).
+    - **Warm-start prior across time** (``prior_mode='warm'``, opt-in; the default is
+      ``'cold'`` as in the drivers; ADR 0009).
       The per-period prior mean ``a_prior(t)`` in the objective is the
       previous timestep's optimum, aligned by **edge template**
       ``(from_id, to_id, valuation)`` since each year occupies disjoint
@@ -112,7 +113,7 @@ class Solver:
           a_prior(0) = f_agg                    (cold seed, the year-0 a_prior)
           a_prior(t) = a_post(t-1) | template   for t > 0
 
-      ``prior_mode='cold'`` disables the chain: every year uses its own cold
+      ``prior_mode='cold'`` (the default) disables the chain: every year uses its own cold
       seed ``timestep_data[t]["a_prior"]`` (= f_agg sliced to year t). The
       actually-used ``a_prior(t)`` is stored on each ``OptimResult``.
       σ_a is held constant across timesteps (conditioned once from the cold
@@ -151,15 +152,15 @@ class Solver:
 
     QP variables (#33)
     ------------------
-    ``qp_variables='flows'`` (the default) solves for ``a``: ``q = −2·Σ_a^{-1}·a_prior``
-    and the backend's cost is J − Σ(a_prior/σ_a)². ``'defects'`` solves the same QP for
-    the defect ``d = a − a_prior`` (same P and A, ``q = 0``, ``b = c − G·a_prior``), so
-    its cost is J itself. ``F_opt`` comes back as ``a_prior + d`` and ``objective`` in
-    the flows convention (J − Σ(a_prior/σ_a)²) either way; ``convergence`` and
-    ``iter_history`` keep the backend's own cost. gap_rel's denominator is that cost, so
-    the same ``tol_gap_rel`` is ~10× tighter in absolute terms under ``'defects'``
-    (J ≈ 1e5 against |J − Σ(a_prior/σ_a)²| ≈ 1e6 on copper). The feasibility probe has
-    no σ-weighted cost.
+    ``qp_variables='flows'`` solves for ``a``: ``q = −2·Σ_a^{-1}·a_prior`` and the
+    backend's cost is J − Σ(a_prior/σ_a)². ``'defects'`` (the default, as in the drivers)
+    solves the same QP for the defect ``d = a − a_prior`` (same P and A, ``q = 0``,
+    ``b = c − G·a_prior``), so its cost is J itself. ``F_opt`` comes back as
+    ``a_prior + d`` and ``objective`` in the flows convention (J − Σ(a_prior/σ_a)²)
+    either way; ``convergence`` and ``iter_history`` keep the backend's own cost.
+    gap_rel's denominator is that cost, so the same ``tol_gap_rel`` is ~10× tighter in
+    absolute terms under ``'defects'`` (J ≈ 1e5 against |J − Σ(a_prior/σ_a)²| ≈ 1e6 on
+    copper). The feasibility probe has no σ-weighted cost.
     """
 
     def __init__(
@@ -174,9 +175,9 @@ class Solver:
         sigma_a_ceiling_factor: float = SIGMA_A_CEILING_FACTOR,
         sigma_c_floor:          float = SIGMA_C_FLOOR,
         verbose_first_solve:    bool  = True,
-        prior_mode:             str   = "warm",
+        prior_mode:             str   = "cold",
         n_workers:              int   = 1,
-        qp_variables:           str   = "flows",
+        qp_variables:           str   = "defects",
     ) -> None:
         if prior_mode not in ("warm", "cold"):
             raise ValueError(

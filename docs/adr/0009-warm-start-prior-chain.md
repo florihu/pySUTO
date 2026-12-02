@@ -27,7 +27,7 @@ Make the warm-start real and per-period, and store it explicitly:
   the *actually-used* `a_prior(t)` is stored on `OptimResult.a_prior`. Diagnostics read
   the prior directly instead of reconstructing it.
 - `Solver(prior_mode='warm'|'cold')` (named `ClarabelSolver` when this was written) chooses the regime
-  at init; the class default is `warm`. Every driver defaults to `cold` — `run_solver.py
+  at init; the class default is `warm` (`cold` since the 2026-12-02 amendment below). Every driver defaults to `cold` — `run_solver.py
   --prior-mode` and `stages.run_opt` — since cold years are independent QPs solved concurrently
   (#70); the sidecar's `prior_mode` records what a run used (corrected by #223).
   σ_a is still conditioned once from the cold prior — the mean drifts, the precision
@@ -55,3 +55,9 @@ Make the warm-start real and per-period, and store it explicitly:
 - `ConstraintRun.a0` is now vestigial (the global time-replicated cold vector);
   `a_prior_global` is the accessor for the global cold prior. See GLOSSARY.md
   *a_prior (warm-start prior)*.
+
+## Amendment (2026-12-02, #235)
+
+The `Solver` class default becomes `prior_mode='cold'` (and `qp_variables='defects'`, the
+drivers' value), so a bare `Solver(...)` agrees with `stages.run_opt` and Stage 5 no longer
+warns on it. The warm chain stays available as `prior_mode='warm'`. To be measured (#344).
