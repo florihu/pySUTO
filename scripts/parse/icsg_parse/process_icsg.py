@@ -4,7 +4,7 @@ ICSG stock & flow processing: the combined flows plus the net additions to stock
 
 Steps of ``add_net_additions``:
 1. Net addition to stock (NAS) from the ICSG stock levels of every vintage
-   (`net_addition_to_stock`, GLOSSARY.md "Net addition to stock"):
+   (`net_addition_to_stock`, scripts/GLOSSARY.md "Net addition to stock"):
    NAS(t) = level(t) - level(t-1) of one series in one vintage; a blank year
    yields no NAS for itself or for the year after it.
 2. Map the NAS rows onto the flows schema (Region, Type, Year, Value, Process,

@@ -5,7 +5,7 @@ The yearbook parsers return every stock level ICSG prints (#35).
 
 A stock level is the end-of-period quantity ICSG reports for a region and one
 stock type; the net addition to stock computed from it is what a stock-change
-leg carries (GLOSSARY.md).  Each test feeds a parser a toy sheet shaped as
+leg carries (scripts/GLOSSARY.md).  Each test feeds a parser a toy sheet shaped as
 ``read_excel`` hands it over and checks one series that used to be lost.
 """
 from __future__ import annotations

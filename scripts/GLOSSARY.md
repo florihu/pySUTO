@@ -51,11 +51,9 @@ classifications — **secondary smelter production** and **secondary refined pro
 contains the first. Direct-to-refinery scrap is therefore secondary refined *minus* the smelter route.
 _Avoid_: booking secondary refined production as a second inflow beside smelter scrap.
 
-**Scrap level anchor** — the third **scale total** family (`smelterscrap`, `directrefscrap`): a soft-sum
-stating the **level** of *one input class* of a node — the scrap ICSG reports entering `Smelting` and
-entering `CFR` — per region-year, **CC only**, and **only where a feed observed it**. It is the one `sum`
-family whose *row existence is data-gated*. _Avoid_: calling it a **total input** (that is *all* incoming
-edges — this is one class of them); reading the **absence** of a scrap-level row as a prohibition.
+**Scrap level anchor** — copper's **level anchors**, the scrap that ICSG reports entering `Smelting` and
+entering `CFR` (the variants `smelterscrap` and `directrefscrap`), per region-year, **CC only**.
+_Avoid_: calling it a **total input**; reading the **absence** of a scrap-level row as a prohibition.
 
 ## Feed & trade vocabulary
 

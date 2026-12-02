@@ -452,8 +452,8 @@ library reads the boundary **role** bound to it (see Role). _Avoid_: conflating 
 
 **Satellite flow** — an edge of the accounting structure that carries a calculated value but is excluded
 from its source node's mass balance by the `massbal_scope` mask. See [ADR
-0038](docs/adr/0038-waste-rock-is-a-satellite-mass-flow.md). _Avoid_: "residual output" (a residual
-output closes its node's balance; a satellite never does) and "slack".
+0038](docs/adr/0038-waste-rock-is-a-satellite-mass-flow.md). _Avoid_: "residual output" (the **residual
+output** of a **Process recipe** closes its node's balance; a satellite never does) and "slack".
 
 ## Coverage & val vocabulary
 
@@ -750,10 +750,18 @@ residuals); i.e. its process→flow edges only ≙ PIOLab *useful output* (suppl
 
 **Scale total** — a Type-2 **soft-sum** (`Σ aᵢ = c + ε`, free cone) whose RHS `c` is the model's **own
 prior** group-sum (`c = Σ f_agg`), used for **scale-preservation** against the homogeneous collapse — not
-to add information. Two families: **supply total output** and **use total output**; a case may add a
-data-gated **level anchor** of one input class of a node. _Avoid_: **control total** ([ADR
+to add information. Three families: **supply total output**, **use total output**, and the **level anchor**
+below. _Avoid_: **control total** ([ADR
 0006](docs/adr/0006-scale-total-supersedes-external-control-total.md)); **anchor** / **coherence
 soft-sum**.
+
+**Level anchor** — the third **scale total** family: a soft-sum stating the **level** of *one input
+class* of a node — what one boundary sector's feed supplies to a consuming process — per region-year, in
+one valuation, and **only where a feed observed it**. It is the one `sum` family whose *row existence is
+data-gated*; its rows are grouped on the consuming node ([ADR
+0031](docs/adr/0031-icsg-scrap-series-anchor-their-level-not-only-their-share.md)). _Avoid_: calling it a
+**total input** (that is *all* incoming edges — this is one class of them); reading the **absence** of a
+level row as a prohibition.
 
 **Contradicted flow node** — a Flow node whose **inflow** prior (`Process→Flow`) and **outflow** prior
 (`Flow→Process` + `Flow→SB`) cannot both hold under its own **hard** mass balance. Detected by
