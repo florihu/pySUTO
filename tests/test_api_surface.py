@@ -114,7 +114,7 @@ class TestPages:
         entries = _surface()
         pages = A.api_pages(entries)
         named = [m.group(1) for text in pages.values()
-                 for m in re.finditer(r"^```\{auto(?:class|function|data)\} (\S+)$",
+                 for m in re.finditer(r"^\.\. auto(?:class|function|data):: (\S+)$",
                                       text, re.MULTILINE)]
         assert sorted(named) == sorted(e.path for e in entries)
 
@@ -128,8 +128,9 @@ class TestPages:
         entries = [A.Entry("pysuto.acc.AccountingStructure", "class", "acc"),
                    A.Entry("pysuto.acc.read_acc_spec_dir", "function", "acc")]
         text = A.api_pages(entries)["acc"]
-        assert ":members:" in text.split("```{autofunction}")[0]
-        assert ":members:" not in text.split("```{autofunction}")[1]
+        before, after = text.split(".. autofunction::")
+        assert ":members:" in before
+        assert ":members:" not in after
 
 
 class TestUnits:
@@ -168,3 +169,10 @@ class TestExclusions:
         (tmp_path / "input-layer.txt").write_text("# note\n\npysuto.acc.RuleSet  # why\n")
         got = A.read_exclusions(tmp_path)
         assert got["input-layer"] == ["pysuto.acc.RuleSet"]
+
+    def test_a_name_that_passes_the_check_is_stale(self):
+        failing = {"pysuto.acc.RuleSet", "pysuto.conc.WeightMatrix"}
+        names = ["pysuto.acc.RuleSet", "pysuto.acc.read_acc_spec_dir",
+                 "pysuto.conc.WeightMatrix"]
+        assert A.stale_exclusions(names, failing.__contains__) == [
+            "pysuto.acc.read_acc_spec_dir"]
