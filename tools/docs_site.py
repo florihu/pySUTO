@@ -12,7 +12,7 @@ from __future__ import annotations
 import posixpath
 import re
 from dataclasses import dataclass
-from typing import Mapping, Optional, Sequence
+from typing import Iterable, Mapping, Optional, Sequence
 
 # Terms of the copper application: its name, its sources and the module names of
 # ``scripts/`` that do not carry one of them. Each matches as a whole word, any case.
@@ -37,15 +37,29 @@ class Link:
     anchor : str
 
 
+def tracked_paths(files: Iterable[str]) -> frozenset:
+    """Return the tracked files and every folder that holds one, repo-relative."""
+    paths = set()
+    for name in files:
+        paths.add(name)
+        parent = posixpath.dirname(name)
+        while parent:
+            paths.add(parent)
+            parent = posixpath.dirname(parent)
+    return frozenset(paths)
+
+
 def resolve_link(href: str, source: str, pages: Mapping[str, str], repo_url: str,
-                 ref: str) -> Link:
+                 ref: str, tracked: Optional[frozenset] = None) -> Link:
     """Resolve ``href``, written in the repo-relative file ``source``.
 
     ``pages`` maps the repo-relative path of each file that is a page to its docname. A
     link to a page is a ``page`` link; a link to any other file or folder is a GitHub URL
     under ``repo_url`` at ``ref`` (``blob`` for a file, ``tree`` for a path ending in
     ``/``).
-    Raises ``ValueError`` for a link that leaves the repository.
+    ``tracked`` (from ``tracked_paths``) is the set a GitHub link must name; ``None`` skips
+    that check. Raises ``ValueError`` for a link that leaves the repository or names a path
+    that is not tracked.
     """
     if _SCHEME.match(href):
         return Link("external", href, "")
@@ -61,6 +75,8 @@ def resolve_link(href: str, source: str, pages: Mapping[str, str], repo_url: str
         raise ValueError(f"link {href!r} in {source} leaves the repository")
     if full in pages:
         return Link("page", pages[full], anchor)
+    if tracked is not None and full not in tracked:
+        raise ValueError(f"link {href!r} in {source} is not a tracked file")
     kind = "tree" if folder else "blob"
     url = f"{repo_url}/{kind}/{ref}/{full}" + (f"#{anchor}" if anchor else "")
     return Link("external", url, "")

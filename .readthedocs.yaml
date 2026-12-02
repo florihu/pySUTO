@@ -1,0 +1,22 @@
+# .readthedocs.yaml: the Read the Docs build of the documentation site (#322). It runs the
+# build of the README's *Documentation* section: the same command as the `docs` job of
+# .github/workflows/ci.yml. A tag build passes the tag as PYSUTO_DOCS_REF, so that links to
+# GitHub point at the tag; any other build links the commit that it checks out.
+version: 2
+
+build:
+  os: ubuntu-24.04
+  tools:
+    python: "3.13"
+  jobs:
+    build:
+      # -W fails the build on a warning, as fail_on_warning would.
+      html:
+        - if [ "$READTHEDOCS_VERSION_TYPE" = tag ]; then export PYSUTO_DOCS_REF="$READTHEDOCS_GIT_IDENTIFIER"; fi; python -m sphinx -b html -c docs/site -W --keep-going -n . "$READTHEDOCS_OUTPUT/html"
+
+python:
+  install:
+    - method: pip
+      path: .
+      extra_requirements:
+        - docs

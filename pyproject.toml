@@ -42,6 +42,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/florihu/pySUTO"
+Documentation = "https://pysuto.readthedocs.io/"
 Repository = "https://github.com/florihu/pySUTO"
 Issues = "https://github.com/florihu/pySUTO/issues"
 
