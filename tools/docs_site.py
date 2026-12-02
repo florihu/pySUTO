@@ -1,10 +1,10 @@
 """docs_site.py
 ==============
-The two plain functions behind the documentation site (``docs/site/conf.py`` calls them; the
-tests in ``tests/test_docs_site.py`` run them without Sphinx).
+The two plain functions behind the documentation site (``docs/site/conf.py`` calls them;
+the tests in ``tests/test_docs_site.py`` run them without Sphinx).
 
-* ``resolve_link`` sends a relative link of a tracked file to the site page that renders the
-  target, or to the target on GitHub at the commit or tag the site is built from.
+* ``resolve_link`` sends a relative link of a tracked file to the site page that renders
+  the target, or to the target on GitHub at the commit or tag the site is built from.
 * ``scope_violations`` finds the terms of the application in the text of the method pages.
 """
 from __future__ import annotations
@@ -12,21 +12,25 @@ from __future__ import annotations
 import posixpath
 import re
 from dataclasses import dataclass
-from typing import Mapping, Sequence
+from typing import Mapping, Optional, Sequence
 
-# Terms of the copper application: its name, its sources and the module names of ``scripts/``
-# that do not carry one of them. Lower case; matched case-insensitively.
+# Terms of the copper application: its name, its sources and the module names of
+# ``scripts/`` that do not carry one of them. Each matches as a whole word, any case.
 SCOPE_TERMS = ("copper", "icsg", "baci", "crude ore", "crude_ore", "build_ore_grade",
                "build_trade_shares", "feedprep", "sweep_diag")
 
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+# A term is a hit when no letter or digit touches it: "copper_feed" hits, "Bacillus" not.
+_TERM = re.compile(
+    "|".join(r"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(t) for t in SCOPE_TERMS),
+    re.IGNORECASE)
 
 
 @dataclass(frozen=True)
 class Link:
     """Where a link goes. ``kind`` is ``page`` (``target`` is a docname), ``external``
-    (``target`` is a URL, its ``#anchor`` included) or ``anchor`` (a heading of the same page);
-    ``anchor`` is the fragment without its ``#``."""
+    (``target`` is a URL, its ``#anchor`` included) or ``anchor`` (a heading of the same
+    page); ``anchor`` is the fragment without its ``#``."""
 
     kind   : str
     target : str
@@ -37,9 +41,10 @@ def resolve_link(href: str, source: str, pages: Mapping[str, str], repo_url: str
                  ref: str) -> Link:
     """Resolve ``href``, written in the repo-relative file ``source``.
 
-    ``pages`` maps the repo-relative path of each file that is a page to its docname. A link
-    to a page is a ``page`` link; a link to any other file or folder is a GitHub URL under
-    ``repo_url`` at ``ref`` (``blob`` for a file, ``tree`` for a path ending in ``/``).
+    ``pages`` maps the repo-relative path of each file that is a page to its docname. A
+    link to a page is a ``page`` link; a link to any other file or folder is a GitHub URL
+    under ``repo_url`` at ``ref`` (``blob`` for a file, ``tree`` for a path ending in
+    ``/``).
     Raises ``ValueError`` for a link that leaves the repository.
     """
     if _SCHEME.match(href):
@@ -62,23 +67,22 @@ def resolve_link(href: str, source: str, pages: Mapping[str, str], repo_url: str
 
 
 def scope_violations(pages: Mapping[str, str], excluded: Sequence[str],
-                     allowed: Sequence[str] = (),
-                     terms: Sequence[str] = SCOPE_TERMS) -> list:
+                     allowed: Optional[Mapping[str, Sequence[str]]] = None,
+                     ) -> list[tuple[str, str, int]]:
     """Return ``(page, term, line)`` for every term of the application in a page's text.
 
-    ``pages`` maps a page name to its plain text. A page of ``excluded`` is not checked (a page
-    that is not case-neutral yet); each phrase of ``allowed`` is blanked first, so it is the
-    one mention that passes. ``line`` counts from 1.
+    ``pages`` maps a page name to its plain text. A page of ``excluded`` is not checked
+    (it is not case-neutral yet). ``allowed`` maps a page name to phrases that pass on
+    that page only: each is blanked before the scan. ``line`` counts from 1; ``term`` is
+    the text found, in lower case.
     """
     found = []
     for page, text in pages.items():
         if page in excluded:
             continue
-        for phrase in allowed:
+        for phrase in (allowed or {}).get(page, ()):
             text = text.replace(phrase, " " * len(phrase))
         for number, line in enumerate(text.splitlines(), 1):
-            lowered = line.lower()
-            for term in terms:
-                if term in lowered:
-                    found.append((page, term, number))
+            for hit in _TERM.finditer(line):
+                found.append((page, hit.group(0).lower(), number))
     return found

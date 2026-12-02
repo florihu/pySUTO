@@ -1,9 +1,9 @@
 """conf.py
 =========
-Sphinx configuration of the documentation site. The repository root is the source directory
-and this folder is the configuration directory (``-c docs/site``), so each page renders a
-tracked file where it is. The folder holds navigation and configuration only; the link rewrite
-and the scope check are the plain functions of ``tools/docs_site.py``.
+Sphinx configuration of the documentation site. The repository root is the source
+directory and this folder is the configuration directory (``-c docs/site``), so each page
+renders a tracked file where it is. The folder holds navigation and configuration only;
+the link rewrite and the scope check are the plain functions of ``tools/docs_site.py``.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import sys
 from docutils import nodes
 from pygments.lexers import JsonLexer
 from sphinx import addnodes
+from sphinx.errors import ExtensionError
 from sphinx.highlighting import lexers
 from sphinx.util import logging
 
@@ -51,34 +52,39 @@ html_theme_options = {
     "icon_links": [{"name": "GitHub", "url": REPO_URL, "icon": "fa-brands fa-github"}],
 }
 
-# workflow.md fences its commented JSON as ``jsonc``; Pygments' JSON lexer reads the comments.
+# workflow.md fences its commented JSON as ``jsonc``; Pygments' JSON lexer reads the
+# comments.
 lexers["jsonc"] = JsonLexer()
 
 # ── Scope check: method pages name no term of the application ─────────────────
-# Pages that are not case-neutral yet; DS7 and DS8 empty this list.
+# The pages that are not case-neutral yet: the check skips them, and a page leaves the
+# list when it names no term of the application.
 SCOPE_EXCLUDED = ("docs/architecture", "docs/workflow", "GLOSSARY")
-# The one mention that passes: the Home link to the application folder.
-SCOPE_ALLOWED = ("the copper application",)
+# The one mention that passes, on Home only: the link to the application folder.
+SCOPE_ALLOWED = {"docs/site/index": ("the copper application",)}
 
 
-def _build_ref() -> str:
-    """The commit the site is built from; ``PYSUTO_DOCS_REF`` names a tag or commit."""
+def _build_ref() -> tuple[str, bool]:
+    """Return the ref the site is built from and whether it is the ``main`` fallback.
+
+    ``PYSUTO_DOCS_REF`` names a tag or commit; else the checkout's HEAD commit.
+    """
     ref = os.environ.get("PYSUTO_DOCS_REF")
     if ref:
-        return ref
+        return ref, False
     try:
         out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, check=True,
                              capture_output=True, text=True)
-        return out.stdout.strip()
+        return out.stdout.strip(), False
     except (OSError, subprocess.CalledProcessError):
-        return "main"
+        return "main", True
 
 
-BUILD_REF = _build_ref()
+BUILD_REF, REF_IS_FALLBACK = _build_ref()
 
 
 def _repo_path(app, node) -> str:
-    """Repo-relative path of the file a node was parsed from (an included file included)."""
+    """Repo-relative path of the file a node was parsed from (an included file too)."""
     source = node.source or app.env.doc2path(app.env.docname)
     return posixpath.relpath(source.replace(os.sep, "/"), REPO_ROOT.replace(os.sep, "/"))
 
@@ -107,15 +113,23 @@ def _rewrite_links(app, doctree):
         ref.replace_self(xref)
 
 
+def _warn_ref_fallback(app):
+    if REF_IS_FALLBACK:
+        logger.warning("no git metadata and no PYSUTO_DOCS_REF: links to GitHub use the "
+                       "ref 'main'")
+
+
 def _check_scope(app, doctree, docname):
-    text = doctree.astext()
-    for page, term, line in docs_site.scope_violations(
-            {docname: text}, SCOPE_EXCLUDED, SCOPE_ALLOWED):
-        logger.warning("scope: %s names %r on text line %d", page, term, line,
-                       location=docname)
+    """Fail the build, with or without ``-W``, when a method page names a term."""
+    found = docs_site.scope_violations(
+        {docname: doctree.astext()}, SCOPE_EXCLUDED, SCOPE_ALLOWED)
+    if found:
+        lines = "; ".join(f"{term!r} on text line {line}" for _, term, line in found)
+        raise ExtensionError(f"scope: {docname} names the application: {lines}")
 
 
 def setup(app):
+    app.connect("builder-inited", _warn_ref_fallback)
     app.connect("doctree-read", _rewrite_links)
     app.connect("doctree-resolved", _check_scope)
     return {"parallel_read_safe": True}

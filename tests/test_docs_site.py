@@ -1,8 +1,9 @@
 """test_docs_site.py
 ===================
-``tools/docs_site.py``, the two plain functions the Sphinx site (``docs/site/``) calls: the link
-rewrite sends a relative link to a page or to GitHub at the build's ref, and the scope check
-fails a method page that names a term of the application. Neither needs Sphinx.
+``tools/docs_site.py``, the two plain functions the Sphinx site (``docs/site/``) calls:
+the link rewrite sends a relative link to a page or to GitHub at the build's ref, and the
+scope check fails a method page that names a term of the application. Neither needs
+Sphinx.
 """
 from __future__ import annotations
 
@@ -63,7 +64,8 @@ COPPER_TEXT = "The BACI and ICSG feeds are built by copper_feed."
 
 class TestScope:
     def test_page_naming_icsg_fails(self):
-        found = D.scope_violations({"docs/site/index": "The ICSG yearbook."}, excluded=())
+        found = D.scope_violations({"docs/site/index": "The ICSG yearbook."},
+                                   excluded=())
         assert [(p, t) for p, t, _ in found] == [("docs/site/index", "icsg")]
 
     def test_every_term_is_found(self):
@@ -71,22 +73,39 @@ class TestScope:
         assert {"baci", "icsg", "copper"} <= terms
 
     def test_excluded_page_passes(self):
-        assert D.scope_violations({"docs/workflow": COPPER_TEXT}, excluded=("docs/workflow",)) == []
+        found = D.scope_violations({"docs/workflow": COPPER_TEXT},
+                                   excluded=("docs/workflow",))
+        assert found == []
 
     def test_exclusion_names_one_page_only(self):
         pages = {"docs/workflow": COPPER_TEXT, "docs/site/index": COPPER_TEXT}
         found = D.scope_violations(pages, excluded=("docs/workflow",))
         assert {p for p, _, _ in found} == {"docs/site/index"}
 
-    def test_allowed_phrase_passes(self):
+    def test_allowed_phrase_passes_on_its_page(self):
         text = "A real case: [the copper application](scripts/)."
-        assert D.scope_violations({"p": text}, excluded=(),
-                                  allowed=("the copper application",)) == []
+        allowed = {"home": ("the copper application",)}
+        assert D.scope_violations({"home": text}, excluded=(), allowed=allowed) == []
+
+    def test_allowed_phrase_is_a_violation_on_another_page(self):
+        text = "A real case: [the copper application](scripts/)."
+        allowed = {"home": ("the copper application",)}
+        found = D.scope_violations({"method": text}, excluded=(), allowed=allowed)
+        assert [(p, t) for p, t, _ in found] == [("method", "copper")]
 
     def test_allowed_phrase_does_not_hide_another_mention(self):
         text = "the copper application and copper again"
-        found = D.scope_violations({"p": text}, excluded=(), allowed=("the copper application",))
+        allowed = {"p": ("the copper application",)}
+        found = D.scope_violations({"p": text}, excluded=(), allowed=allowed)
         assert [t for _, t, _ in found] == ["copper"]
+
+    def test_term_inside_a_longer_word_is_no_hit(self):
+        text = "Bacillus, copperplate, subaci and crude oresome."
+        assert D.scope_violations({"p": text}, excluded=()) == []
+
+    def test_term_is_found_in_any_case_and_beside_punctuation(self):
+        found = D.scope_violations({"p": "(Baci), COPPER_feed; crude ore."}, excluded=())
+        assert [t for _, t, _ in found] == ["baci", "copper", "crude ore"]
 
     def test_clean_page_passes(self):
         assert D.scope_violations({"p": "One QP per period, solved with Clarabel."},

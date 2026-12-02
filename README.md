@@ -205,15 +205,15 @@ The SI ([docs/manuscript/si.md](docs/manuscript/si.md)) states the equations of 
 
 ## Documentation
 
-The documentation site renders the tracked files where they are; its folder [docs/site/](docs/site/) holds navigation and configuration, no prose. Build it on Python 3.13 or newer (Sphinx 9.2 needs it):
+The documentation site renders the tracked files where they are. Its folder [docs/site/](docs/site/) holds navigation and configuration, no prose. Build the site on Python 3.13 or newer, because Sphinx 9.2 needs it:
 
 ```bash
 pip install -e ".[docs]"
 python -m sphinx -b html -c docs/site -W --keep-going -n . build/docs
 ```
 
-- **Pages.** Home is the general sections of this README, the parts between its `<!-- docs-site: … -->` comments; Method is [docs/architecture.md](docs/architecture.md), Workflow is [docs/workflow.md](docs/workflow.md) and Glossary is [GLOSSARY.md](GLOSSARY.md). The site covers the library, not the copper application.
-- **Links.** A relative link to a page resolves to the page. A relative link to any other tracked file or folder goes to GitHub at the commit the site is built from (the environment variable PYSUTO_DOCS_REF names another tag or commit). `tools/docs_site.py` holds the rule.
+- **Pages.** Home is the general sections of this README: the parts between its `<!-- docs-site: … -->` comments. Method is [docs/architecture.md](docs/architecture.md). Workflow is [docs/workflow.md](docs/workflow.md). Glossary is [GLOSSARY.md](GLOSSARY.md). The site covers the library, not the copper application.
+- **Links.** A relative link to a page resolves to the page. A relative link to any other tracked file or folder goes to GitHub, at the commit of the build. The environment variable PYSUTO_DOCS_REF names another tag or commit. `tools/docs_site.py` holds the rule.
 - **Scope.** The build fails when a method page names a term of the application. The exclusion list in [docs/site/conf.py](docs/site/conf.py) names the pages that are not case-neutral yet.
 
 ---
