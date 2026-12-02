@@ -60,4 +60,9 @@ Make the warm-start real and per-period, and store it explicitly:
 
 The `Solver` class default becomes `prior_mode='cold'` (and `qp_variables='defects'`, the
 drivers' value), so a bare `Solver(...)` agrees with `stages.run_opt` and Stage 5 no longer
-warns on it. The warm chain stays available as `prior_mode='warm'`. To be measured (#344).
+warns on it. The warm chain stays available as `prior_mode='warm'`. Shipped on measurement
+(#344): the driver-run chains are bit-identical (copper `opt_20261202_101847_d7b25d85`
+against `opt_20261201_123946_7fe497fc`, 240 arrays; the toy chain from Stage 4), and only a
+bare `Solver(...)` call changes, the `docs/workflow.md` example's Σ J under the cold seed
+falling from 87,991.6 to 116.7 on the toy (`opt_20261202_101630_20c59d89` against
+`opt_20261202_095054_28cd7251`).
