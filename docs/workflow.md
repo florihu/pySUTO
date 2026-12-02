@@ -4,7 +4,7 @@ How a run is made and recorded: the driver walk-through, the run ids, the sideca
 
 > Contributors / LLM assistants: see [CLAUDE.md](../CLAUDE.md) for behavioural rules.
 
-> **Tuning knobs are UPPER_CASE names**: the Stage 2 and 3 knobs (`P_PROP`, `Q_REG`, `ALPHA_MIN_REG`, `FLAT_DEFAULT_CV`, time-imputer settings, Stage 3 σ floors) are fields of the copper case spec ([scripts/copper.py](../scripts/copper.py), #120), the others fields of the knob sets `OptKnobs`, `UncpropKnobs` and `PsutKnobs` in the `# USER CONFIGURATION` block of [knobs.py](../src/pysuto/knobs.py) (solver tolerances). [`config/config.yaml`](../config/config.yaml) holds only `pipeline.acc_id`; `load_config()` parses nothing else. Modules keep their existing kwarg signatures, so library use (tests, REPL) still works with module defaults.
+> **Tuning knobs are UPPER_CASE names**: the Stage 2 and 3 knobs (`P_PROP`, `Q_REG`, `ALPHA_MIN_REG`, `FLAT_DEFAULT_CV`, time-imputer settings, Stage 3 σ floors) are fields of the case spec (the case module, #120), the others fields of the knob sets `OptKnobs`, `UncpropKnobs` and `PsutKnobs` in the `# USER CONFIGURATION` block of [knobs.py](../src/pysuto/knobs.py) (solver tolerances). [`config/config.yaml`](../config/config.yaml) holds only `pipeline.acc_id`; `load_config()` parses nothing else. Modules keep their existing kwarg signatures, so library use (tests, REPL) still works with module defaults.
 
 ```python
 from pysuto.acc import AccountingStructure
@@ -28,7 +28,7 @@ from pysuto.uncprop import KalmanUncProp
 from pysuto.diag import AggDiagnostic, ImpDiagnostic
 
 cfg           = load_config()           # config/config.yaml: pipeline.acc_id only
-ACC_ID        = cfg.pipeline.acc_id     # "copper"
+ACC_ID        = cfg.pipeline.acc_id     # "toy"
 P_PROP        = 1.3                     # global Lp exponent — a driver constant
 Q_REG         = 3.0                     # parametric fill's backward-branch knee sharpness
 ALPHA_MIN_REG = 0.05                    # parametric fill's inverse-multiplier floor
@@ -39,8 +39,8 @@ ALPHA_MIN_REG = 0.05                    # parametric fill's inverse-multiplier f
 inputs = InputRegistries.initialize(root="data/input")
 
 # ── Stage 1: one feed build per data source ───────────────────────────────
-# A FeedSpec names a feed's loaders, concordance policy and hooks (copper's three
-# are ICSG_SPEC, BACI_FEED and CRUDE_ORE_FEED in scripts/copper_feed.py); run_feed
+# A FeedSpec names a feed's loaders, concordance policy and hooks (the toy's three
+# are built in pysuto.tutorial.toy_ext); run_feed
 # reads the registered inputs (values.csv, conc.xlsx, meta.xlsx) of data_dir,
 # builds, propagates and registers the feed run.
 registry = DataFeedRegistry(odir="data/proc/feed/registry")
@@ -51,10 +51,10 @@ for spec in feed_specs:
 
 # ── Stage 2: aggregation + imputation ─────────────────────────────────────
 collector = FeedCollector(registry=registry, acc_struct=acc)
-collector.select(["baci", "crude_ore"])           # input feed-ids → latest run wins
+collector.select(["survey", "bureau"])             # input feed-ids → latest run wins
 agg_result = collector.aggregate(p=P_PROP)
 
-agg_diag = AggDiagnostic(agg_result, acc_struct=acc, label="copper")
+agg_diag = AggDiagnostic(agg_result, acc_struct=acc, label="toy")
 agg_diag.summary()
 
 # Every params.csv resolves through the input registry, so the run's sidecar
@@ -93,14 +93,14 @@ param_refs = [inputs.params.entry(pid) for pid in
               ("conc", "ore_grade", "eff", "stripping_ratio", "stock_bounds")]
 
 agg_result = engine.run(agg_result)
-agg_diag.plot(odir="data/proc/imp/copper/diag", show=False)
-ImpDiagnostic(agg_result, acc_struct=acc, label="copper").plot(odir="data/proc/imp/copper/diag")
+agg_diag.plot(odir="data/proc/imp/toy/diag", show=False)
+ImpDiagnostic(agg_result, acc_struct=acc, label="toy").plot(odir="data/proc/imp/toy/diag")
 
 from pysuto.registry import ImputationRunRegistry
 imp_registry = ImputationRunRegistry(storage_dir="data/proc/imp")
 imp_run_id = imp_registry.register(
     agg_result,
-    label    = "copper baseline",
+    label    = "toy baseline",
     parents  = {
         "inputs": {"acc": inputs.acc.entry(ACC_ID), "params": param_refs},
         "upstream": {"feed_run_ids": [s["feed_run_id"] for s in collector.selected]},
@@ -132,7 +132,7 @@ const_engine.register(FlowBoundsBuilder())
 constraint_run = const_engine.run(
     agg_result = agg_result,
     timesteps  = [str(t) for t in range(2010, 2024)],
-    label      = "copper",
+    label      = "toy",
     parents    = {
         "inputs": {
             "acc":    inputs.acc.entry(ACC_ID),
@@ -158,7 +158,7 @@ optim_run_id = solver.persist(
     run_id=constraint_run.run_id,
     results=results,
     output_dir="data/proc/opt",
-    label="copper",
+    label="toy",
 )
 # results[t].F_opt   → optimised flow vector (block path: year-local over cols_t)
 # results[t].eps_opt → slack on free-cone rows
@@ -172,7 +172,7 @@ prop = KalmanUncProp(
     uncprop_dir = "data/proc/uncprop",
 )
 uncprop_result = prop.compute(optim_run_id, alpha=0.05)
-uncprop_run_id = prop.persist(uncprop_result, optim_run_id, label="copper")
+uncprop_run_id = prop.persist(uncprop_result, optim_run_id, label="toy")
 # uncprop_result.per_timestep[t].sigma_a_star  → (E,) posterior std
 # uncprop_result.per_timestep[t].lower / upper → (E,) Gaussian CI, clipped to [l, u]
 
@@ -187,7 +187,7 @@ psut_run_id = PsutRunRegistry("data/proc/psut").register(
         "inputs":   {"acc": {"id": psut.acc_id}},
         "upstream": {"opt_run_id": optim_run_id, "const_run_id": psut.const_run_id},
     },
-    label   = "copper",
+    label   = "toy",
 )
 piot = psut.aggregate(region="World", keep_crossings=True).to_piot("market_share", level="L")
 # psut.table        → one row per edge × period × valuation, in blocks S/U/Y/E/O/P/W
@@ -203,7 +203,7 @@ All six stages mint run-ids using one harmonized pattern:
 ```
 
 `stage ∈ {feed, imp, const, opt, uncprop, psut, sweep}`; a feed run embeds its feed id
-(`feed_<feed_id>_…`, e.g. `feed_baci_20260915_105105_187857d6`).  No label, acc-id,
+(`feed_<feed_id>_…`, e.g. `feed_survey_20260915_105105_187857d6`).  No label, acc-id,
 or parent run-id is embedded — the label lives only in the registry, and parent
 references live in the per-run sidecar `metadata.json`.
 
@@ -215,11 +215,11 @@ Every run writes a self-contained sidecar at `<run_dir>/metadata.json`:
 {
   "run_id":     "imp_20260518_143055_b7e2f3a1",
   "stage":      "imp",
-  "label":      "copper baseline",
+  "label":      "toy baseline",
   "created_at": "2026-05-18T14:30:55Z",
   "parents": {
     "inputs": {                                     // input-registry refs
-      "acc":    {"id": "copper", "version": 2, "date": "...", "code": "...", "label": "..."},
+      "acc":    {"id": "toy", "version": 2, "date": "...", "code": "...", "label": "..."},
       "params": [{"id": "conc", "version": 2, ...}, ...]
     },
     "upstream": {                                   // upstream output runs
@@ -306,7 +306,7 @@ of Stages 2–4 records every knob of the `KnobSet` (`KnobSet.recorded`, under t
 the knob) plus, for Stages 2 and 3, the values of the section's optional `extra_config` hook. For example:
 
 ```bash
-python -m pysuto opt --case scripts/copper.py --data-dir data --const-run-id <id> \
+python -m pysuto opt --case toy --data-dir data --const-run-id <id> \
     --set TOL_GAP_REL=1e-6 --set QP_VARIABLES=flows
 ```
 
@@ -331,7 +331,7 @@ returns to the system, ADR 0045), never importing `scripts/`, and threads the ru
 from pysuto.pipeline import Chain, Pipeline
 
 base  = Chain.from_opt_run("opt_20261020_112726_2f451f31")     # resolves const, imp, feeds
-chain = Pipeline(steps=("imp", "const", "opt"), base=base, case="scripts/copper.py").run(
+chain = Pipeline(steps=("imp", "const", "opt"), base=base, case="toy").run(
     {"imp.P_PROP": 1.5, "const.P_PROP": 1.5}, label="p = 1.5")  # <stage>.<KNOB> keys
 ```
 
@@ -351,7 +351,7 @@ same share of points; a **grid** sweep runs every combination of list values:
 ```python
 from pysuto.pipeline import Axis, Sweep
 
-sweep = Sweep(Pipeline(base=base, case="scripts/copper.py"), [
+sweep = Sweep(Pipeline(base=base, case="toy"), [
     Axis.interval(("imp.P_PROP", "const.P_PROP"), 1.1, 1.5),           # tied
     Axis.interval("const.SIGMA_C_ABS_FLOOR", 1e-6, 1e-3, log=True),
     Axis("imp.CASCADE_ORDER", [("trade", "network", "conc", "ore_grade"),
@@ -385,13 +385,13 @@ data/proc/sweep/sweep_<YYYYMMDD_HHMMSS>_<8hex>/
     metadata.json     parents.upstream = the base chain; stage_config = steps, mode,
                       n_points, seed, axes, fixed, commit, dirty, scipy
     manifest.json     per point: overrides, status, run ids, reused steps, times, error
-    diag/             scripts/sweep_diag.py: points.csv, outcomes.csv, categories.csv,
+    diag/             the sweep score script: points.csv, outcomes.csv, categories.csv,
                       retention_by_year.csv, sensitivity.csv, year_profiles.csv,
                       sensitivity_by_year.csv, verdicts.csv, SW-R-01, 02, 04–07
                       figures (SW-R-03 retired, #117)
 ```
 
-`scripts/sweep_diag.py <sweep_run_id>` scores every done point against the base chain
+The sweep score script of the application ([application README](../scripts/README.md), *Sweeps*) scores every done point against the base chain
 (#107), reading only the base's const run and the points' opt runs. Every point gets the
 cross-evaluated objective `J_base_at_point`, which is each point's posterior scored under
 the base QP by `Solver.objective_at` and split by family. On
@@ -430,4 +430,4 @@ bands), SW-R-06 (year envelope) and SW-R-07 (per-year sensitivity); SW-R-03 is r
 Gross-mass totals are dominated by the waste-rock satellite, so `mass_moved_CC` is the
 scale-free one.
 
-**Comparing two chains (#157).** `python -m pysuto compare --data-dir <dir> --base <leaf> [<leaf> ...] --new <leaf> [<leaf> ...]` is the acceptance test of a refactor or a fix: it walks each chain from its leaf run id(s) up `parents.upstream`, pairs the stages both chains have (feeds by feed name), and compares every stored array of every `.npy`, `.npz` and `.parquet` file (dtype, shape, NaN positions, values, no tolerance; the imputation log included) and each run's `parents.inputs`. Stage 2 stores its per-feed rows (`agg_result.npz`: `F`, `Sigma`, `Omega`) in `--feed-run-id` order: the same feeds in another order are aligned by `feed_ids` before the comparison and noted as "feed order differs", not counted as a difference (#211). A check chain from Stage 1 is judged on its arrays: its feeds' `parents.inputs` differ from the reference's by design, because every Stage 1 registers a new `trade_shares` version (its `params.csv` byte-identical and hardlinked, its `parents.json` naming the new BACI feed run, #53's guard) and the rebuilt BACI and crude-ore feeds record the current acc version (#161). It prints one line per paired run, names every differing array as `<file>::<key>` with its first differing index, lists stages only one chain has as skipped (no difference), writes nothing under `<dir>` (no log, no lock) and exits 0 when identical, 1 on a difference, 2 on a usage error. A leaf names itself and its ancestors; psut and uncprop both hang off the opt, so a full chain takes both leaves (`--base psut_<a> uncprop_<b>`). `feed.pkl`, `diag/` and the sidecar's `stage_config` are not compared. The reference copper chain against itself (`--base`/`--new` both `psut_20261116_141702_37174685 uncprop_20261116_141543_6be9fa25`, `--data-dir data`): eight paired runs, 1,102 arrays, identical, 1 min 30 s.
+**Comparing two chains (#157).** `python -m pysuto compare --data-dir <dir> --base <leaf> [<leaf> ...] --new <leaf> [<leaf> ...]` is the acceptance test of a refactor or a fix: it walks each chain from its leaf run id(s) up `parents.upstream`, pairs the stages both chains have (feeds by feed name), and compares every stored array of every `.npy`, `.npz` and `.parquet` file (dtype, shape, NaN positions, values, no tolerance; the imputation log included) and each run's `parents.inputs`. Stage 2 stores its per-feed rows (`agg_result.npz`: `F`, `Sigma`, `Omega`) in `--feed-run-id` order: the same feeds in another order are aligned by `feed_ids` before the comparison and noted as "feed order differs", not counted as a difference (#211). A check chain from Stage 1 is judged on its arrays: its feeds' `parents.inputs` differ from the reference's by design, because a Stage 1 that runs builders registers new versions of their outputs (a params file byte-identical and hardlinked, its `parents.json` naming the new feed run, #53's guard) and the rebuilt feeds record the current acc version (#161); the [application README](../scripts/README.md), *Method notes*, names the versions of the reference chain. It prints one line per paired run, names every differing array as `<file>::<key>` with its first differing index, lists stages only one chain has as skipped (no difference), writes nothing under `<dir>` (no log, no lock) and exits 0 when identical, 1 on a difference, 2 on a usage error. A leaf names itself and its ancestors; psut and uncprop both hang off the opt, so a full chain takes both leaves (`--base psut_<a> uncprop_<b>`). `feed.pkl`, `diag/` and the sidecar's `stage_config` are not compared. A reference chain against itself (`--base`/`--new` both its two leaves, `--data-dir data`) is identical: [application README](../scripts/README.md), *Method notes*, holds the measured run.

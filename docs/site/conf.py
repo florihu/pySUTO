@@ -59,7 +59,7 @@ lexers["jsonc"] = JsonLexer()
 # ── Scope check: method pages name no term of the application ─────────────────
 # The pages that are not case-neutral yet: the check skips them, and a page leaves the
 # list when it names no term of the application.
-SCOPE_EXCLUDED = ("docs/architecture", "docs/workflow", "GLOSSARY")
+SCOPE_EXCLUDED = ("GLOSSARY",)
 # The one mention that passes, on Home only: the link to the application folder.
 SCOPE_ALLOWED = {"docs/site/index": ("the copper application",)}
 
