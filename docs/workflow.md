@@ -146,6 +146,8 @@ constraint_run = const_engine.run(
 # const_<YYYYMMDD_HHMMSS>_<8-char-uuid>.
 
 # ── Stage 4: solve per timestep ───────────────────────────────────────────
+# A bare Solver is cold and solves the defects form, as the drivers do; pass
+# prior_mode="warm" or qp_variables="flows" to opt out, n_workers=N to solve N periods at once.
 solver = Solver(ClarabelBackend(), const_dir="data/proc/const")
 results = solver.solve_all(
     run_id=constraint_run.run_id,

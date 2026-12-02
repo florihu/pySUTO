@@ -56,6 +56,9 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   `json_dump`, `json_load`, `NpEncoder` (#262).
 
 ### Changed
+- `Solver` defaults to `prior_mode="cold"` and `qp_variables="defects"`, the drivers' defaults;
+  it defaulted to `"warm"` and `"flows"`. `n_workers` stays 1. A caller that relied on the
+  old defaults passes them (ADR 0009 amended; measurement #344) (#235).
 - `PSUT.from_opt_run(opt_run_id, timesteps=None, *, data_dir="data", primary=None)` takes
   a data dir. It no longer takes `opt_dir`, `const_dir`, `acc_dir` and `input_dir` (#272).
 - Stage 5 stores each year's `lower_bound` and `keep`, and two records pin its per-year

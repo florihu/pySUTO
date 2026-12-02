@@ -55,3 +55,9 @@ Make the warm-start real and per-period, and store it explicitly:
 - `ConstraintRun.a0` is now vestigial (the global time-replicated cold vector);
   `a_prior_global` is the accessor for the global cold prior. See GLOSSARY.md
   *a_prior (warm-start prior)*.
+
+## Amendment (2026-12-02, #235)
+
+The `Solver` class default becomes `prior_mode='cold'` (and `qp_variables='defects'`, the
+drivers' value), so a bare `Solver(...)` agrees with `stages.run_opt` and Stage 5 no longer
+warns on it. The warm chain stays available as `prior_mode='warm'`. To be measured (#344).

@@ -566,13 +566,14 @@ class TestEngineToSolverIntegration:
             assert r.convergence["reused"] is False
 
     def test_block_path_warm_start_chains_posterior(self, tmp_path, monkeypatch):
-        """Block-path warm start (the default) stores the per-period prior on
+        """Block-path warm start stores the per-period prior on
         each OptimResult and chains it: a_prior(t>0) == a_post(t-1)."""
         import dataclasses
         acc, cr, storage_dir = self._build_real_run(tmp_path)
         cr = dataclasses.replace(cr, acc_ref=dict(TestWarmPriorAcc.ACC_REF))
 
-        solver = make_solver(const_dir=storage_dir, verbose_first_solve=False)
+        solver = make_solver(const_dir=storage_dir, verbose_first_solve=False,
+                             prior_mode="warm")
         monkeypatch.setattr(solver, "load_run", lambda _rid: cr)
         TestWarmPriorAcc._patch_acc_load(monkeypatch, acc)     # the warm prior's acc
         res = solver.solve_all(cr.run_id)
@@ -991,17 +992,17 @@ class TestQpVariables:
         assert flows["2020"].objective + const == pytest.approx(J, rel=1e-6)
         assert defects["2020"].convergence["cost_primal"] == pytest.approx(J, rel=1e-6)
 
-    def test_flows_is_the_default_and_the_sidecar_records_the_choice(
+    def test_defects_is_the_default_and_the_sidecar_records_the_choice(
         self, tmp_path, monkeypatch,
     ):
         assert make_solver(const_dir=str(tmp_path / "c"),
-                           opt_dir=str(tmp_path / "o")).qp_variables == "flows"
+                           opt_dir=str(tmp_path / "o")).qp_variables == "defects"
         run = _make_wide_sigma_run()
-        s, results = self._solve(run, tmp_path, monkeypatch, "defects")
+        s, results = self._solve(run, tmp_path, monkeypatch, "flows")
         out_id = s.persist(run_id=run.run_id, results=results,
                            output_dir=str(tmp_path / "opt"))
         with open(tmp_path / "opt" / out_id / "metadata.json") as fh:
-            assert json.load(fh)["stage_config"]["qp_variables"] == "defects"
+            assert json.load(fh)["stage_config"]["qp_variables"] == "flows"
 
     def test_unknown_qp_variables_raises(self, tmp_path):
         with pytest.raises(ValueError, match="qp_variables"):
@@ -1491,3 +1492,28 @@ class TestRefusals:
         target[what][0] = np.nan
         with pytest.raises(ValueError, match="NaN"):
             toy_solver.solve_all(toy_run.run_id, feasibility_check="none")
+
+
+# ---------------------------------------------------------------------------
+# Class defaults
+# ---------------------------------------------------------------------------
+
+class TestClassDefaults:
+
+    def test_bare_solver_is_cold_and_defects(self):
+        from pysuto.clarabel_backend import ClarabelBackend
+        from pysuto.solver import Solver
+        s = Solver(ClarabelBackend(), const_dir="unused")
+        assert s.prior_mode == "cold"
+        assert s.qp_variables == "defects"
+        assert s.n_workers == 1
+
+    def test_signature_defaults_match_the_drivers(self):
+        import inspect
+        from pysuto.knobs import OptKnobs
+        from pysuto.solver import Solver
+        from pysuto.stages import run_opt
+        sig = inspect.signature(Solver.__init__).parameters
+        assert sig["qp_variables"].default == OptKnobs.QP_VARIABLES
+        assert sig["prior_mode"].default == inspect.signature(
+            run_opt).parameters["prior_mode"].default
