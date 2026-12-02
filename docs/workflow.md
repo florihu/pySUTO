@@ -15,12 +15,11 @@ from pysuto.registry import DataFeedRegistry
 from pysuto.input_registry import InputRegistries
 from pysuto.impute import (
     ImputationEngine, FillImputer, NetworkImputer,
-    TimeImputer, ShareImputer, FlatPriorImputer,
+    TimeImputer, FlatPriorImputer,
 )
 from pysuto.relation.sources import Fill, ParamSource, trade_scope
 from pysuto.constraints import (
-    ConstraintEngine, MassBalanceBuilder, SumConstraintBuilder,
-    RatioConstraintBuilder, RatioBoundBuilder, FlowBoundsBuilder,
+    ConstraintEngine, MassBalanceBuilder, RatioConstraintBuilder,
 )
 from pysuto.clarabel_backend import ClarabelBackend
 from pysuto.solver import Solver
@@ -40,7 +39,7 @@ inputs = InputRegistries.initialize(root="data/input")
 
 # ── Stage 1: one feed build per data source ───────────────────────────────
 # A FeedSpec names a feed's loaders, concordance policy and hooks (the toy's three
-# are built in pysuto.tutorial.toy_ext); run_feed
+# synthetic feeds are registered by pysuto.tutorial.toy_world.run_stage1); run_feed
 # reads the registered inputs (values.csv, conc.xlsx, meta.xlsx) of data_dir,
 # builds, propagates and registers the feed run.
 registry = DataFeedRegistry(odir="data/proc/feed/registry")
@@ -64,33 +63,27 @@ def csv(param_id):
 
 engine = ImputationEngine(acc_struct=acc)
 # Cascade, iterated to a fixpoint: trade seeds → network closure → parametric
-# fallbacks on whatever the network leaves undetermined.
+# fallback on whatever the network leaves undetermined (the toy's CASCADE_ORDER).
 engine.register_cascade(
     [
         FillImputer(Fill(ParamSource.from_params(csv("conc"), acc, twin=True),
                          "forward", trade_scope(acc), id="trade"), "trade", p=P_PROP),
         NetworkImputer(eff_csv=csv("eff"), conc_csv=csv("conc"),
-                       ore_grade_csv=csv("ore_grade"),
                        stripping_ratio_csv=csv("stripping_ratio"),
-                       p=P_PROP, q=Q_REG, alpha_min=ALPHA_MIN_REG,
-                       cv_cap=NETWORK_CV_CAP,
-                       stock_sectors=("MESC", "USC"), id="network"),
-        *[FillImputer(Fill(ParamSource.from_params(csv(pid), acc), "both", id=pid),
-                      "parametric", p=P_PROP, q=Q_REG, alpha_min=ALPHA_MIN_REG)
-          for pid in ("conc", "ore_grade")],
+                       stripping_sigma=1.0e6, p=P_PROP, q=Q_REG,
+                       alpha_min=ALPHA_MIN_REG, cv_cap=NETWORK_CV_CAP,
+                       stock_sectors=("Stock",), id="network"),
+        FillImputer(Fill(ParamSource.from_params(csv("conc"), acc), "both", id="conc"),
+                    "parametric", p=P_PROP, q=Q_REG, alpha_min=ALPHA_MIN_REG),
     ],
     max_iter=10,
 )
 # Terminal imputers, in order.
 engine.register(TimeImputer(window=3, method="linear", min_obs=2, gap_inflation=1.05,
                             interpolate_only=True, p=P_PROP))
-engine.register(ShareImputer.from_stock_bounds_csv(
-    csv("stock_bounds"), p=P_PROP, scale_abs_floor=100.0,
-    seed_cv=STOCK_SEED_CV, seed_abs_floor=STOCK_SEED_ABS_FLOOR_KT))
 engine.register(FlatPriorImputer(acc_struct=acc, mode="noisy_zero", sigma_high=1.0e6,
                                  p=P_PROP))
-param_refs = [inputs.params.entry(pid) for pid in
-              ("conc", "ore_grade", "eff", "stripping_ratio", "stock_bounds")]
+param_refs = [inputs.params.entry(pid) for pid in ("conc", "eff", "stripping_ratio")]
 
 agg_result = engine.run(agg_result)
 agg_diag.plot(odir="data/proc/imp/toy/diag", show=False)
@@ -110,34 +103,24 @@ imp_run_id = imp_registry.register(
 
 # ── Stage 3: build the constraint system ──────────────────────────────────
 const_engine = ConstraintEngine(acc_struct=acc, knobs=CASE.const.engine_knobs())
-const_engine.register(MassBalanceBuilder())
-const_engine.register(SumConstraintBuilder.from_mask_anchor(
-    acc, mask="supply", anchor_values=agg_result.f_agg, sigma_cv=0.05, p=P_PROP))
+const_engine.register(MassBalanceBuilder(mask="massbal_scope"))
 
-# Two builders consume the same param_id ("conc", "eff").
+# The toy's three ratio params: soft conc and eff rows, a hard stripping ratio.
 RATIO = dict(sigma_rel_floor=RATIO_SIGMA_REL_FLOOR, scale_abs_floor=RATIO_SCALE_ABS_FLOOR)
-CONST_BINDINGS = [
-    ("conc",         RatioConstraintBuilder, RATIO),
-    ("eff",          RatioConstraintBuilder, RATIO),
-    ("conc",         RatioBoundBuilder,      {}),
-    ("eff",          RatioBoundBuilder,      {}),
-    ("stock_bounds", RatioBoundBuilder,      {}),   # agg=true rows; |Σ b| ≤ k·Σ a  (b=stock numerator, a=Cathode denom; PSC only since ADR 0040; the Σb−r·Σa form, see GLOSSARY.md §"Node-scoped vs set-scoped")
-]
-for param_id, Builder, kwargs in CONST_BINDINGS:
-    const_engine.register(Builder.from_csv(
+for param_id, hard in (("conc", False), ("eff", False), ("stripping_ratio", True)):
+    const_engine.register(RatioConstraintBuilder.from_csv(
         str(inputs.params.resolve(param_id) / "params.csv"),
-        acc_struct=acc, **kwargs))
-const_engine.register(FlowBoundsBuilder())
+        acc_struct=acc, hard=hard, **RATIO))
 
 constraint_run = const_engine.run(
     agg_result = agg_result,
-    timesteps  = [str(t) for t in range(2010, 2024)],
+    timesteps  = [str(t) for t in range(2001, 2006)],
     label      = "toy",
     parents    = {
         "inputs": {
             "acc":    inputs.acc.entry(ACC_ID),
             "params": [inputs.params.entry("conc"), inputs.params.entry("eff"),
-                       inputs.params.entry("stock_bounds")],
+                       inputs.params.entry("stripping_ratio")],
         },
         "upstream": {"imp_run_id": imp_run_id},
     },
@@ -151,7 +134,7 @@ constraint_run = const_engine.run(
 solver = Solver(ClarabelBackend(), const_dir="data/proc/const")
 results = solver.solve_all(
     run_id=constraint_run.run_id,
-    timesteps=[str(t) for t in range(2010, 2024)],
+    timesteps=[str(t) for t in range(2001, 2006)],
     feasibility_check="all",
 )
 optim_run_id = solver.persist(
@@ -191,7 +174,7 @@ psut_run_id = PsutRunRegistry("data/proc/psut").register(
 )
 piot = psut.aggregate(region="World", keep_crossings=True).to_piot("market_share", level="L")
 # psut.table        → one row per edge × period × valuation, in blocks S/U/Y/E/O/P/W
-# piot.footprint("E", "2020"), piot.ew_mfa("2020") → derived views, never persisted
+# piot.footprint("E", "2005"), piot.ew_mfa("2005") → derived views, never persisted
 ```
 
 ## Output run-id format
@@ -330,7 +313,7 @@ returns to the system, ADR 0045), never importing `scripts/`, and threads the ru
 ```python
 from pysuto.pipeline import Chain, Pipeline
 
-base  = Chain.from_opt_run("opt_20261020_112726_2f451f31")     # resolves const, imp, feeds
+base  = Chain.from_opt_run("<opt_run_id>")     # resolves const, imp, feeds
 chain = Pipeline(steps=("imp", "const", "opt"), base=base, case="toy").run(
     {"imp.P_PROP": 1.5, "const.P_PROP": 1.5}, label="p = 1.5")  # <stage>.<KNOB> keys
 ```
@@ -354,8 +337,8 @@ from pysuto.pipeline import Axis, Sweep
 sweep = Sweep(Pipeline(base=base, case="toy"), [
     Axis.interval(("imp.P_PROP", "const.P_PROP"), 1.1, 1.5),           # tied
     Axis.interval("const.SIGMA_C_ABS_FLOOR", 1e-6, 1e-3, log=True),
-    Axis("imp.CASCADE_ORDER", [("trade", "network", "conc", "ore_grade"),
-                               ("network", "trade", "conc", "ore_grade")]),
+    Axis("imp.CASCADE_ORDER", [("trade", "network", "conc"),
+                               ("network", "trade", "conc")]),
 ], n_points=30, seed=20261021)
 sweep.plan()       # distinct runs per step: a sweep over solver knobs runs imp and const once
 sweep_id = sweep.run(label="knob sweep")
@@ -391,43 +374,10 @@ data/proc/sweep/sweep_<YYYYMMDD_HHMMSS>_<8hex>/
                       figures (SW-R-03 retired, #117)
 ```
 
-The sweep score script of the application ([application README](../scripts/README.md), *Sweeps*) scores every done point against the base chain
-(#107), reading only the base's const run and the points' opt runs. Every point gets the
-cross-evaluated objective `J_base_at_point`, which is each point's posterior scored under
-the base QP by `Solver.objective_at` and split by family. On
-`opt_20261019_171746_3272682b` against `opt_20261020_112726_2f451f31` it gives the 66,702
-of #33. Every point also gets the mass moved by valuation, and by category with the
-**pooled retention** by category and year. A category with a signed edge (structural
-lower bound below 0) or a zero prior has no retention, only its mass moved. Further
-**outcomes** are declared (`Outcome(name, measure, select, window)`, #108, #117). The
-measure is `mass_moved`, `retention` (the change in pooled retention against the base,
-refused over a signed edge) or `total` (the relative change of the posterior, which also
-sees a knob that moves prior and posterior together), pooled over the outcome's window,
-by default the base's full span. The selector is a dict over the edge table's columns or
-a callable mask that must match at least one edge. `MaxAbs` takes the worst of several
-and is NaN when any part is; it is scored and judged, never ranked, because its |·| folds
-a one-way effect into a V. `EveryCategory(valuation)` declares one retention outcome per
-category of a valuation that has a retention. A **criterion**, `Criterion(item, outcomes,
-limit)`, is met at a point when every |outcome| is below its limit; its verdict counts
-the done points that meet it and names the worst point, outcome and value. The script
-declares every CC category, Table S16's nine stages both ways, their maxima, Round-E
-(c)'s exporter retention over 2010–2019, and #108's criteria A6 (the nine stages, 0.02)
-and Round-E (c) (the exporters, 0.01). Through the same edge table it reproduces the
-#110 REP's Round-E numbers for `opt_20261021_121332_acc68135` →
-`opt_20261021_131744_58504ad3`: Chile's Concentrate→Smelting CC export retention over
-1995–2024 is 1.0205 → 1.0222, and the CC mass moved is 285,108 → 256,349 kt CC. The axes
-are ranked and sized per outcome. A random sweep gets SRRC and Spearman ρ for numeric
-axes and two-level list axes (in their declared order), plus the rank regression's R²;
-where R² < 0.5 the ranking is read off ρ. An axis is influential when |SRRC| ≥ 0.2 with
-R² ≥ 0.5 (#108's rule). Every axis gets a **swing**, the outcome's mean over the top
-third of the axis's values minus its mean over the bottom third (for a list axis the
-spread of its level means, signed as its SRRC, second level minus first, when it has
-two), which sizes what SRRC and ρ only rank; a full grid also gets
-the two-way interaction range. Every retention outcome gets a **year profile**, ranked
-year by year by the same rule. The figures are SW-R-01 (sensitivity map), SW-R-02 (each
-criterion outcome against its top axis), SW-R-04 (CC retention boxes), SW-R-05 (criterion
-bands), SW-R-06 (year envelope) and SW-R-07 (per-year sensitivity); SW-R-03 is retired.
-Gross-mass totals are dominated by the waste-rock satellite, so `mass_moved_CC` is the
-scale-free one.
+The application can score a finished sweep against its base chain. The score script reads only the const run of the base and the opt runs of the points. The [Sweeps section of the application README](../scripts/README.md#sweeps) describes its outcomes, its criteria, its figures and the measured runs.
 
-**Comparing two chains (#157).** `python -m pysuto compare --data-dir <dir> --base <leaf> [<leaf> ...] --new <leaf> [<leaf> ...]` is the acceptance test of a refactor or a fix: it walks each chain from its leaf run id(s) up `parents.upstream`, pairs the stages both chains have (feeds by feed name), and compares every stored array of every `.npy`, `.npz` and `.parquet` file (dtype, shape, NaN positions, values, no tolerance; the imputation log included) and each run's `parents.inputs`. Stage 2 stores its per-feed rows (`agg_result.npz`: `F`, `Sigma`, `Omega`) in `--feed-run-id` order: the same feeds in another order are aligned by `feed_ids` before the comparison and noted as "feed order differs", not counted as a difference (#211). A check chain from Stage 1 is judged on its arrays: its feeds' `parents.inputs` differ from the reference's by design, because a Stage 1 that runs builders registers new versions of their outputs (a params file byte-identical and hardlinked, its `parents.json` naming the new feed run, #53's guard) and the rebuilt feeds record the current acc version (#161); the [application README](../scripts/README.md), *Method notes*, names the versions of the reference chain. It prints one line per paired run, names every differing array as `<file>::<key>` with its first differing index, lists stages only one chain has as skipped (no difference), writes nothing under `<dir>` (no log, no lock) and exits 0 when identical, 1 on a difference, 2 on a usage error. A leaf names itself and its ancestors; psut and uncprop both hang off the opt, so a full chain takes both leaves (`--base psut_<a> uncprop_<b>`). `feed.pkl`, `diag/` and the sidecar's `stage_config` are not compared. A reference chain against itself (`--base`/`--new` both its two leaves, `--data-dir data`) is identical: [application README](../scripts/README.md), *Method notes*, holds the measured run.
+**Comparing two chains (#157).** `python -m pysuto compare --data-dir <dir> --base <leaf> [<leaf> ...] --new <leaf> [<leaf> ...]` is the acceptance test of a refactor or a fix. It walks each chain from its leaf run ids up `parents.upstream`. It pairs the stages that both chains have (feeds by feed name). It compares every stored array of every `.npy`, `.npz` and `.parquet` file, the imputation log included, and the `parents.inputs` of each run. The comparison checks dtype, shape, NaN positions and values, with no tolerance. Stage 2 stores its per-feed rows (`agg_result.npz`: `F`, `Sigma`, `Omega`) in `--feed-run-id` order. The command aligns the same feeds in another order by `feed_ids` and notes "feed order differs"; this is no difference (#211).
+
+A check chain from Stage 1 is judged on its arrays. Its feeds' `parents.inputs` differ from the reference's by design: a Stage 1 that runs builders registers new versions of their outputs (a params file byte-identical and hardlinked, its `parents.json` naming the new feed run, #53's guard), and the rebuilt feeds record the current acc version (#161). The [numbers section of the application README](../scripts/README.md#copper-numbers-behind-the-method-pages) names the measured versions.
+
+The command prints one line per paired run. It names every differing array as `<file>::<key>` with its first differing index. It lists the stages that only one chain has as skipped (no difference). It writes nothing under `<dir>` (no log, no lock). It exits 0 when the chains are identical, 1 on a difference and 2 on a usage error. A leaf names itself and its ancestors. A psut run and an uncprop run both hang off the opt run, so a full chain takes both leaves (`--base psut_<a> uncprop_<b>`). The command does not compare `feed.pkl`, `diag/` and the `stage_config` of the sidecar. A reference chain against itself (`--base` and `--new` both its two leaves, `--data-dir data`) is identical; the application README holds the measured run.

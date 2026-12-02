@@ -71,7 +71,7 @@ inputs       │ InputRegistries.initialize()   │ come with the upstream run i
   edge-universe keys (sectors, regions, valuations, times, supply, use, tradable,
   accounting); Stages 4 (warm) and 6 against the built acc on those plus the roles;
   Stages 2 and 3 against the built acc on every key (bounds, masks, roles). A version
-  that declares no roles (a legacy one) is compared through the case's own
+  that declares no roles (a version written before the roles existed) is compared through the case's own
   binding; any other differing key is logged at info level, and the ODS-or-JSON format
   does not count. A structure without the record warns (raises under --pin-inputs-from).
 
@@ -133,9 +133,9 @@ cross-cutting (import nothing from the data layer):
 | 4 — Solver | `solver.py` | `ConstraintRun` | `OptimResult` per timestep |
 | 5 — Posterior uncertainty | `uncprop.py` | `OptimRun` + upstream `ConstraintRun` | `UncPropResult`: `σ_a*(t)`, `lower(t)`, `upper(t)` |
 | 6 — PSUT/PIOT builder | `psut.py`, `piot.py`, `blocks.py`, `diag/psut.py` | `OptimRun` (+ `ConstraintRun` → `acc` through provenance) | `PsutRun`: tidy PSUT, one parquet per period; `PIOT` views and Sankeys derived on demand, never persisted |
-| Sweep (no stage) | `pipeline.py`, `diag/sweep.py` | base chain + axes | `sweep` run: per point its overrides, status and run ids; scored by the sweep score script of the application ([application README](../scripts/README.md), *Sweeps*) |
+| Sweep (no stage) | `pipeline.py`, `diag/sweep.py` | base chain + axes | `sweep` run: per point its overrides, status and run ids; an application script can score it ([Sweeps section of the application README](../scripts/README.md#sweeps)) |
 
-**One command runs the chain (#125).** `python -m pysuto run --case <id> [--from <stage>] [--to <stage>] [--data-dir D] [--base <opt_run_id>] [--label L] [--config C]` runs the six stages one after another, each in a fresh child process (#186; each is the subcommand of its name, `python -m pysuto <step> …`), `--from`/`--to` any of `feed, imp, const, opt, uncprop, psut` (default the whole chain): each child resolves the `--case` reference, calls its `pysuto.stages.run_*` function with `--data-dir`, and `--config` reaches Stages 2–3 only (the only stages that read one); each stage is also a subcommand of its own with an explicit upstream run, `--set KNOB=VALUE` and its own flags (`imp --feed-run-id …`, `const --imp-run-id …`, `opt --const-run-id … --prior-mode`, `uncprop --opt-run-id …`, `psut --opt-run-id … --sankey`), all generated from the one table of `pysuto.steps` (#244), and the command needs no `scripts/` directory. Each step's stdout goes to `<data-dir>/logs/pipeline/<slug>_<step>.log` (the slugified label) under the stage lock. `--from feed` is the case's Stage 1 hook (`CaseSpec.stage1`): the toy writes its synthetic feeds; the hook of the application builds its feeds in their load-bearing order and returns their run ids ([application README](../scripts/README.md), *Stage 1: feeds and builders*). A file-path case may import the modules beside it, as a script run by Python does: `resolve_case` puts the file's folder first on `sys.path` (if absent) before it executes the file. Any later `--from` takes its upstream from `--base <opt_run_id>`, the base chain's parents as `Chain.from_opt_run` resolves them. `--data-dir` is required and the command runs from any directory, its file logs under `<data-dir>/logs`; the toy's six stages take about 25 s under their own labels (`python -m pysuto run --case toy --data-dir /tmp/toy`).
+**One command runs the chain (#125).** `python -m pysuto run --case <id> [--from <stage>] [--to <stage>] [--data-dir D] [--base <opt_run_id>] [--label L] [--config C]` runs the six stages one after another, each in a fresh child process (#186; each is the subcommand of its name, `python -m pysuto <step> …`), `--from`/`--to` any of `feed, imp, const, opt, uncprop, psut` (default the whole chain): each child resolves the `--case` reference, calls its `pysuto.stages.run_*` function with `--data-dir`, and `--config` reaches Stages 2–3 only (the only stages that read one); each stage is also a subcommand of its own with an explicit upstream run, `--set KNOB=VALUE` and its own flags (`imp --feed-run-id …`, `const --imp-run-id …`, `opt --const-run-id … --prior-mode`, `uncprop --opt-run-id …`, `psut --opt-run-id … --sankey`), all generated from the one table of `pysuto.steps` (#244), and the command needs no `scripts/` directory. Each step's stdout goes to `<data-dir>/logs/pipeline/<slug>_<step>.log` (the slugified label) under the stage lock. `--from feed` is the case's Stage 1 hook (`CaseSpec.stage1`): the toy writes its synthetic feeds; the hook of the application builds its feeds in their load-bearing order and returns their run ids ([Stage 1 section of the application README](../scripts/README.md#stage-1-feeds-and-builders)). A file-path case may import the modules beside it, as a script run by Python does: `resolve_case` puts the file's folder first on `sys.path` (if absent) before it executes the file. Any later `--from` takes its upstream from `--base <opt_run_id>`, the base chain's parents as `Chain.from_opt_run` resolves them. `--data-dir` is required and the command runs from any directory, its file logs under `<data-dir>/logs`; the toy's six stages take about 25 s under their own labels (`python -m pysuto run --case toy --data-dir /tmp/toy`).
 
 ---
 
@@ -146,7 +146,9 @@ cross-cutting (import nothing from the data layer):
 **Inputs:** raw flow data, classification mapping tables, Excel metadata file.
 **Outputs per feed:** weight matrix `W`, root flow vector `F_root`, standard deviation `σ_root`, metadata sidecar.
 
-**A case can run builders before its feed pipelines, and their order matters.** A builder reads one registered input and writes another, and a feed pipeline reads the result, so the case's Stage 1 hook runs the builders in a declared order. Each builder guards its inputs: it refuses a parent that another version made, so a skipped or reordered step fails by name. A builder that writes a registry takes the stage lock, because registries have no locking of their own. The application README lists the order of its own builders, with the reads, writes and guard of each step ([application README](../scripts/README.md), *Stage 1: feeds and builders*).
+**A case can run builders before its feed pipelines, and their order matters.** A builder reads a registered input and writes another input. A feed pipeline reads that result, so the order is fixed. The Stage 1 hook of the case runs the builders in this order. Each builder refuses a parent that another version made, so a skipped step fails by name. A builder that writes a registry takes the stage lock.
+
+The [Stage 1 section of the application README](../scripts/README.md#stage-1-feeds-and-builders) lists the builders of the application with the reads, writes and guard of each step.
 > so each takes `<data-dir>/proc/.stage.lock` like a stage function; under the Stage 1 hook, whose
 > `run_feed` holds it, the two it runs join that hold (`run_feed` names its process the holder in the children's `PYSUTO_STAGE_LOCK_PID`).
 
@@ -157,7 +159,7 @@ Upstream of the feed pipelines, one reader per source turns a published release 
 parse is indistinguishable from real data by the time it reaches the solver, and three of the last
 four correctness rounds were defects here rather than in the model.
 
-Each reader writes the tidy `values.csv` of one source, with a `Unit` column that the feed's `valuation_map` reads as contained content or gross mass. The application README lists its readers, what each writes and the behaviours that a reader should not have to discover from the code ([application README](../scripts/README.md), *Method notes*).
+Each reader writes the tidy `values.csv` of one source. A `Unit` column tells the `valuation_map` of the feed whether a value is contained content or gross mass. The [Parse layer section of the application README](../scripts/README.md#parse-layer) lists the readers of the application and what each writes.
 
 #### Math
 
@@ -215,7 +217,7 @@ When a feed sets `Row_penalty: TRUE` in its metadata sidecar, every **ROW-touchi
 - **`PedigreeScores` / `UncertaintyMixin` / `PropagationResult`** ([unc.py](../src/pysuto/unc.py)) — pedigree→CV computation and Lp / power-mean error propagation through `W`.
 - **`DataFeedMetadata`** ([meta.py](../src/pysuto/meta.py)) — parses the Excel sidecar.
 - **`DataFeedRegistry`** ([registry/feed.py](../src/pysuto/registry/feed.py)) — JSON index + per-feed metadata, pickle, and result.npz on disk.
-- **`FeedSpec` / `run_feed` / `step_A,C,D`** ([feedpipe.py](../src/pysuto/feedpipe.py)) — `run_feed(spec, acc_id=…, data_dir=…)` builds one feed run from a `FeedSpec` (loaders, concordance policy, hooks; an application keeps its own beside its drivers, with its labels and what its builders read from the inputs; see the [application README](../scripts/README.md), *The case*): read the registered inputs and the metadata sidecar → build concordance (`ConcordanceTable.from_raw`, with the spec's fan options) → assemble W → build `F_src` → apply + propagate → register + diagnostics. The `step_A,C,D` functions are its pieces; step B, the concordance, is the one `from_raw` call in `run_feed`, and `log_concordance_start` and `log_concordance_summary` log it for `run_feed` and the toy alike. A hook reads one frozen context (`WeightsContext` for `user_weights`, `PropagatedContext` for `post_propagate`) and returns what it adds; `run_feed` records the returned inputs in `parents.inputs`.
+- **`FeedSpec` / `run_feed` / `step_A,C,D`** ([feedpipe.py](../src/pysuto/feedpipe.py)) — `run_feed(spec, acc_id=…, data_dir=…)` builds one feed run from a `FeedSpec` (loaders, concordance policy, hooks; an application keeps its own beside its drivers, with its labels and what its builders read from the inputs; see [The case in the application README](../scripts/README.md#the-case)): read the registered inputs and the metadata sidecar → build concordance (`ConcordanceTable.from_raw`, with the spec's fan options) → assemble W → build `F_src` → apply + propagate → register + diagnostics. The `step_A,C,D` functions are its pieces; step B, the concordance, is the one `from_raw` call in `run_feed`, and `log_concordance_start` and `log_concordance_summary` log it for `run_feed` and the toy alike. A hook reads one frozen context (`WeightsContext` for `user_weights`, `PropagatedContext` for `post_propagate`) and returns what it adds; `run_feed` records the returned inputs in `parents.inputs`.
 
 #### Key parameters
 
@@ -266,8 +268,8 @@ would otherwise wrongly absorb — and onto which route-keyed weights of *other*
   pair inside ROW.
 - The edge scope of a bilateral feed drops rows resolving to domestic addresses ([ADR
   0014](adr/0014-bilateral-feeds-scoped-to-cross-region-edges.md)).
-- Do not read a mapped self-trade row as a domestic observation: its mass and its content do not agree
-  on one edge.
+- Do not read a mapped self-trade row as a domestic observation: the gross mass and the content
+  that the row puts on one edge do not agree.
 
 **Mirror duplicate** ([GLOSSARY.md](../GLOSSARY.md))
 
@@ -315,7 +317,7 @@ The decision rule is stated in [ADR 0014](adr/0014-bilateral-feeds-scoped-to-cro
   endpoint; only `Nature` and `SEM` are pure raw/secondary boundary crossings with no `Flow`
   endpoint.
 - The phrase "boundary type" is ambiguous between this `entity_sub` class (Nature/SEM/FD) and the
-  **sector** of the SB node (`CO`, `Slag`, `FU`, …, the finer per-commodity grain), so name the
+  **sector** of the SB node (the finer per-commodity grain), so name the
   grain you mean.
 
 **Observed zero** ([GLOSSARY.md](../GLOSSARY.md))
@@ -440,10 +442,10 @@ Three functions of [impute/screens.py](../src/pysuto/impute/screens.py) run in t
 - **`BaseImputer`** ([impute/](../src/pysuto/impute/)) — ABC; subclass and implement `.writer_scope(acc)` (the edges it may write) and `.impute(ledger, step, acc)` to add a new fill method; `.prepare(acc)` and `.attach(agg_result)` are optional hooks.
 - **`PriorLedger`** ([impute/ledger.py](../src/pysuto/impute/ledger.py)) — the one write path of the prior: every imputer writes through it, and it enforces no-overwrite, the imputer's declared writer scope and the edge bounds at write time, stamping imputer id and pass. A value outside its bounds is clipped at the write with a `UserWarning`, σ kept and the clipped value in the log row; `PriorLedger.bound(e, val, sig, widen_p)` is the one clip rule, and the network imputer calls it with `widen_p` to widen σ to the clip gap before its cv cap (#238 decides the σ rule). `ImputationEngine(strict_scope=True)` raises `ScopeError` on an out-of-scope write (the toy runs so); the default logs it at WARNING and drops it. A primary a relaxed recipe close counted as 0 (`assumed_absent`, ADR 0010) is refused silently to every later imputer except `FlatPriorImputer`, so `time_interp` and the other fills never write it (#312): the prior would hold both the close's 0 and the later value. The edge stays NaN until the flat prior writes its noisy zero.
 - **`FillImputer`** ([impute/fill.py](../src/pysuto/impute/fill.py)) — one `Fill(source, rule, scope, id)` of the params relation source ([relation/sources.py](../src/pysuto/relation/sources.py): a params file read as pair `Relation`s `b − r·a = 0`; `rule` ∈ forward / backward / both) with its own σ rule. The **trade** fill is the conc source forward (Mass→CC) in the cross-region `Flow→Process` content scope: it seeds those **CC** import legs from their bilateral **Mass** twin (`f_CC = conc·f_Mass`, method `trade_seed`); it runs **first** in the cascade so the network recipe gate can pool the covered legs (see [ADR 0010](adr/0010-trade-first-seeding-of-bilateral-flow-process-inputs.md)).
-- **`NetworkImputer`** ([impute/network.py](../src/pysuto/impute/network.py)) — process-recipe traversal: closes each Process node's CC mass balance (`product = eff·Σinputs`, SEM waste, Mass twins) plus Flow-node balances; the permitted writer of same-region chain edges (its writer scope). Its σ rules live in [impute/network_sigma.py](../src/pysuto/impute/network_sigma.py) (`NetworkSigma`, `RecipeLegs`, `SourceTotal`; see *Imputation — network recipe*). A missing same-region primary blocks the forward fill; missing `Scrap` and missing cross-region imports count as 0 (see [ADR 0004](adr/0004-process-recipe-traversal-imputer.md), [ADR 0010](adr/0010-trade-first-seeding-of-bilateral-flow-process-inputs.md)).
+- **`NetworkImputer`** ([impute/network.py](../src/pysuto/impute/network.py)) — process-recipe traversal: closes each Process node's CC mass balance (`product = eff·Σinputs`, SEM waste, Mass twins) plus Flow-node balances; the permitted writer of same-region chain edges (its writer scope). Its σ rules live in [impute/network_sigma.py](../src/pysuto/impute/network_sigma.py) (`NetworkSigma`, `RecipeLegs`, `SourceTotal`; see *Imputation — network recipe*). A missing same-region primary blocks the forward fill; a missing secondary input and missing cross-region imports count as 0 (see [ADR 0004](adr/0004-process-recipe-traversal-imputer.md), [ADR 0010](adr/0010-trade-first-seeding-of-bilateral-flow-process-inputs.md)).
 - **`FillEntry` / `CascadeStep`** ([case.py](../src/pysuto/case.py)) — how a case declares its cascade as data (#136): `ImpSection.cascade` lists the entries in declaration order, each a `FillEntry(id, params_id, rule, sigma_rule, twin, scope)` (one `Fill` of a params relation source, built from the registered params file) or a `CascadeStep(id, build)` (the network); the knob `CASCADE_ORDER` is the order they run in and `ImpSection.terminal(ctx)` returns the terminal imputers. The imp sidecar records each entry's params id, param types, rule, σ rule and scope name (`stage_config["case"]["imp"]["cascade"]`), and each fill step's `source_path` (its step record). Writer scopes are enforced by the ledger, not by the entries being exclusive ([ADR 0004](adr/0004-process-recipe-traversal-imputer.md) amendment, [ADR 0011](adr/0011-one-edge-relation-shared-across-imputation-and-constraints.md)).
 - **`TimeImputer`** — sliding-window temporal interpolation/extrapolation; `method ∈ {"linear","locf","nocb","mean"}`. Scoped to **same-region** edges by the case: a bilateral trade leg absent in a year is a recorded zero, not a gap ([ADR 0026](adr/0026-bilateral-trade-legs-are-not-time-interpolated.md)); never a stock-change leg.
-- **`ShareImputer`** ([impute/share.py](../src/pysuto/impute/share.py)) — the net-stock seed: a `Cathode→MESC` / `Cathode→USC` leg no feed reports is held at 0 with `σ = max(0.01·|co-located Cathode→FU flow|, 0.3 kt)`; terminal, before the flat prior ([ADR 0040](adr/0040-stock-change-legs-are-held-at-their-prior.md)). Its PSC share-transfer mode is pre-empted by the recipe and fires 0×; a PSC seed at 1 % of `CP→Cathode` was rejected on measurement ([ADR 0041](adr/0041-signed-edges-carry-no-one-signed-hard-band-and-are-seeded.md)).
+- **`ShareImputer`** ([impute/share.py](../src/pysuto/impute/share.py)) — the net-stock seed: a user or exchange stock-change leg that no feed reports is held at 0 with `σ = max(0.01·|co-located supply→final-use flow|, 0.3 kt)`; terminal, before the flat prior ([ADR 0040](adr/0040-stock-change-legs-are-held-at-their-prior.md)). Its producer-stock share-transfer mode is pre-empted by the recipe and fires 0×; a producer-stock seed at 1 % of the producing flow was rejected on measurement ([ADR 0041](adr/0041-signed-edges-carry-no-one-signed-hard-band-and-are-seeded.md)).
 - **`FlatPriorImputer`** — final-fallback flat prior keyed by `AccountingStructure` edge masks; register **last**.
 - **`ImputationLog`** — per-edge provenance table: `edge_id`, `step`, `imputer_id`, `pass`, `method`, `source_edges`, `coefficients`, `f_before/after`, `sigma_before/after`, `description`, `param_id`, `relaxed`, `assumed_absent` (`f_before` / `sigma_before` are always NaN: a write only fills a NaN cell).
 - **`AggregationResult`** ([agg.py](../src/pysuto/agg.py)) — dataclass holding `f_agg`, `sigma_agg`, `Omega`, `F`, `Sigma`, `feed_ids`, `coverage`, plus `imputation_log`, `imputation_metadata` and `flat_prior` (the edges the last-resort imputer filled) once imputation has run.
@@ -488,8 +490,8 @@ The glossary entries below keep their definition and their aliases to avoid. Thi
 
 **Bounds-clip (in-imputer) — `network_*_clipped` fill.** ([GLOSSARY.md](../GLOSSARY.md))
 
-- The floor to the bounds keeps a negative residual (e.g. `Ore→SXEW = Mining→Ore − Ore→MF` in a
-  region with little/no SXEW) from cascading and dragging downstream sums below their true values.
+- The floor to the bounds keeps a negative residual (e.g. the output of one route, derived as a
+  total minus the other routes, in a region with little or none of that route) from cascading and dragging downstream sums below their true values.
 - A clipped network fill counts as real val-coverage because it is a network inference, and its low
   confidence lives in the widened σ, not in coverage.
 - _Distinct from_: (1) the ledger's **write-time bounds clip**
@@ -500,19 +502,19 @@ The glossary entries below keep their definition and their aliases to avoid. Thi
 **Recovery efficiency (`eff`).** ([GLOSSARY.md](../GLOSSARY.md))
 
 - The `(1 − eff)` complement is the residual that leaves as the **SEM** residual output.
-- Smelting/CFR consume Scrap, so `product = eff·(primary + scrap)`. Both the imputer prior and the
-  `eff` **ratio constraint** now pool that *same* set, so there is no longer an `eff·Scrap` gap
+- A process may consume a secondary input, so `product = eff·(primary + secondary)`. Both the imputer prior and the
+  `eff` **ratio constraint** now pool that *same* set, so there is no longer an `eff·secondary` gap
   between them — see [ADR 0005](adr/0005-pool-scrap-into-eff-constraint-and-stripping-ratio.md). The
   pooling is **declared explicitly in the eff params file** by the `agg` flag on the row (a reader
   sees it in the CSV), never inferred from code. The input-tier distinction is retained only for
   **NaN-propagation** in the imputer, *not* for what gets summed. There are **three** tiers (all
   pooled into `Σin`): **primary** (same-region Flow / SB-Nature inputs — a missing one *blocks* the
   forward fill while derivation is still possible; once the traversal has converged, a missing
-  primary counts as 0 *provided ≥1 primary is known* — parallel technology routes such as CP's
-  CER+CSXEW, where an underivable leg means the region lacks that route; a recipe with **no** known
+  primary counts as 0 *provided ≥1 primary is known* — parallel technology routes, where an
+  underivable leg means the region lacks that route; a recipe with **no** known
   primary stays blocked, [ADR 0010
   amendment](adr/0010-trade-first-seeding-of-bilateral-flow-process-inputs.md)); **SEM-secondary**
-  (`Scrap` — missing counts as 0); and **bilateral-import** (cross-region `Flow→Process` legs —
+  (the scrap input — missing counts as 0); and **bilateral-import** (cross-region `Flow→Process` legs —
   missing counts as 0, non-blocking, [ADR
   0010](adr/0010-trade-first-seeding-of-bilateral-flow-process-inputs.md)). The same
   cross-region-as-0 rule applies to the Flow-node balance (a missing cross-region leg is counted as
@@ -520,15 +522,15 @@ The glossary entries below keep their definition and their aliases to avoid. Thi
 
 **Process recipe.** ([GLOSSARY.md](../GLOSSARY.md))
 
-- **Mining and `CP` are the exceptions**: Mining has *no* `eff` row (eff defaults to 1.0, so CC is
-  conserved CO→Ore) and its `WR` satellite output follows the **stripping ratio** (below) on Mass
-  (`WR_Mass = stripping_ratio·Ore_Mass`), not the generic `(1−eff)·Σin` SEM-residual rule; `CP` has
-  no `eff` row either, so the recipe writes its SEM output `PSC` — a **stock-change leg**, not a
-  residual — as `0` on every unreported region-year, at `σ 0.3 kt` rather than the hidden hard pin
+- **A process with no `eff` row is an exception**: its `eff` defaults to 1.0, so CC is conserved
+  through it. Its satellite output follows the **stripping ratio** (below) on Mass
+  (`satellite_Mass = stripping_ratio·input_Mass`), not the generic `(1−eff)·Σin` SEM-residual rule.
+  A process with a stock-change output and no `eff` row gets that SEM output — a **stock-change
+  leg**, not a residual — written as `0` on every unreported region-year, at `σ 0.3 kt` rather than the hidden hard pin
   `0 ± 0` it was until #36 (to be measured; [ADR
   0041](adr/0041-signed-edges-carry-no-one-signed-hard-band-and-are-seeded.md)).
-- The recipe's **SEM residual-output** (Slag / Tailings / WR) is reached via a *supply* edge; `PSC`
-  shares the `entity_sub` but is a stock-change leg. A **SEM secondary input** (Scrap) is reached
+- The recipe's **SEM residual-output** (slag, tailings, waste rock) is reached via a *supply* edge; a
+  stock-change output shares the `entity_sub` but is a stock-change leg. A **SEM secondary input** (scrap) is reached
   via a *use* edge. Both carry `entity_sub == "SEM"`, and only the edge direction distinguishes the
   two roles.
 
@@ -581,11 +583,11 @@ Five built-in constraint types populate rows of `G`:
 
 **Scale totals, anchors and the no-data σ anchor.** The Type 2 rows of a case are *anchors*: soft sums that pin the group-sum of a masked edge family to the model's own Stage-2 prior (`c = Σ f_agg`), built by `from_mask_anchor` with `σ_c = cv·|c|` and the families of [constraints/anchors.py](../src/pysuto/constraints/anchors.py): the supply and use **scale totals** per process / flow ([ADR 0006](adr/0006-scale-total-supersedes-external-control-total.md); cv by provenance, [ADR 0016](adr/0016-provenance-aware-sigma-on-scale-totals.md), loosened on contradicted nodes, [ADR 0019](adr/0019-contradicted-flow-nodes-lose-anchor-authority.md), with a reporting-resolution σ floor on feed-backed totals only, [ADR 0025](adr/0025-scale-totals-carry-the-feeds-reporting-resolution-as-a-sigma-floor.md)) and the **scrap level anchors** ([ADR 0031](adr/0031-icsg-scrap-series-anchor-their-level-not-only-their-share.md)). Two further Stage 3 mechanisms act on the edges, not on rows: the **no-data σ anchor** (`anchors.NodataAnchor`) replaces the global-median σ_a of flat-prior edges by a sibling-median scale, sparing the structurally determined sectors ([ADR 0013](adr/0013-no-data-flat-prior-anchor.md)), and the **flat-prior pin** (`pin_flat_prior_zeros`; `anchors.pin_mask`, `bounds.pin_to_zero`) sets `l = u = 0` on `ConstraintRun` for the feasibility probe; an optional prior box (`prior_box_k`, off by default; `bounds.apply_prior_box`) tightens bounds to `a₀ ± kσ_a`. The cv of a scale total is one `anchors.ScaleTotalRule` (`anchor_cv`, `fabricated_cv`, `feed_share_observed`, `abs_floor`). `ConstraintEngine.run` orchestrates: it gates NaN, lifts σ_a (`_sigma_lift.SigmaLift`), applies the anchor, builds `G` and the per-year c / σ_c, lifts σ_c, partitions `G` (`partition.partition_G_by_time`), edits the bounds, then calls `validate.validate` (raises) and `validate.report` (logs). Their knobs are the UPPER_CASE fields of the case's Stage 3 section (the values live in the case module, not here).
 
-**Type 3 (soft ratio).** $r$ is `value_nominal` from the params CSV; σ_c follows the three uncertainty modes (`sd`, `min_max`, `pedigree`) shared with the parametric fill. The same CSV file thus serves both stages. The mode states σ in ratio units; the builder carries it as the relative `σ_r = σ/|r|`, floors it at `sigma_rel_floor` and scales it to flow space by `max(Σ|a₀,num|, |r|·Σ|a₀,denom|, scale_abs_floor)` (a net-stock row, `stock_bound`, reads its half-band `value_max` as p95 ≈ 1.645 σ and scales by the throughput `Σ|a₀,denom|` alone; it needs a `value_max` and one valuation on both sides, else it raises) — see [GLOSSARY.md](../GLOSSARY.md) "Relative ratio σ". A row with `agg=true` is **set-scoped**: `RatioConstraintBuilder` pools every matched a-side edge against every matched b-side edge per `(region_to, time, valuation)` bucket into one soft row $\sum b - r\sum a = \varepsilon$ — used for the pooled recovery recipe `product = eff·(Concentrate/Matte + Scrap)` at Smelting/CFR (see [ADR 0005](adr/0005-pool-scrap-into-eff-constraint-and-stripping-ratio.md)).
+**Type 3 (soft ratio).** $r$ is `value_nominal` from the params CSV; σ_c follows the three uncertainty modes (`sd`, `min_max`, `pedigree`) shared with the parametric fill. The same CSV file thus serves both stages. The mode states σ in ratio units; the builder carries it as the relative `σ_r = σ/|r|`, floors it at `sigma_rel_floor` and scales it to flow space by `max(Σ|a₀,num|, |r|·Σ|a₀,denom|, scale_abs_floor)` (a net-stock row, `stock_bound`, reads its half-band `value_max` as p95 ≈ 1.645 σ and scales by the throughput `Σ|a₀,denom|` alone; it needs a `value_max` and one valuation on both sides, else it raises) — see [GLOSSARY.md](../GLOSSARY.md) "Relative ratio σ". A row with `agg=true` is **set-scoped**: `RatioConstraintBuilder` pools every matched a-side edge against every matched b-side edge per `(region_to, time, valuation)` bucket into one soft row $\sum b - r\sum a = \varepsilon$ — used for the pooled recovery recipe `product = eff·(primary + secondary)` at a process that consumes a secondary input (see [ADR 0005](adr/0005-pool-scrap-into-eff-constraint-and-stripping-ratio.md)).
 
 **Build-time checks.** After assembly `validate.validate` raises `ValueError` on an impossible state: a `G` whose width is not the edge count or that references a column outside it, a hard row with σ_c ≠ 0 or a soft row with σ_c ≤ 0 (or non-finite) in any year, a flow with `u < l`, a builder whose per-year block has another row count than its static block; and `ConstraintUnitMixingError` on a row of a non-ratio type that mixes valuations. The mass-balance row count and the per-year uniformity of the ratio rows only log (`CHECK WARN`): a ratio template legitimately expands to a different row count in a year whose feed covers fewer edges. `FlowBoundsBuilder` raises on a structural `l > 0`, which no row would enforce.
 
-**Type 4 / Type 5.** Hard inequalities, σ_c = 0. When a ratio-bound row sets `agg=true`, `RatioBoundBuilder` sums every matched a-side edge into one G row and every matched b-side edge into another, scoped per `(region_to, time, valuation)` bucket — used both for stock-change bounds (numerator/denominator summed over source regions per destination region; see `data/input/params/stock_bounds/current/params.csv`) and for the pooled eff bounds at Smelting/CFR. Bucketing on `region_to` keeps each process region's recipe separate. Since Round X the stock-change rows cover the producer stock change (`CP→PSC`) only: the user and exchange stock-change legs (`Cathode→USC`, `Cathode→MESC`) carry no row and are held at their prior by the Stage-2 net-stock seed σ, `max(0.01·|co-located FU flow|, 0.3 kt)`, because a signed leg with a loose σ is a sink for every contradiction of the cathode balance and a zero-centred row pulled the reported stock changes toward zero ([ADR 0040](adr/0040-stock-change-legs-are-held-at-their-prior.md)). Since Round Y the producer stock change is tied to its Mass twin by the cathode concentration row, and `RatioBoundBuilder` emits no one-signed hard band on any signed edge — such a band is satisfiable for a negative pair only at zero, which had kept every USC/MESC leg non-negative; seeding PSC like USC/MESC was measured and rejected ([ADR 0041](adr/0041-signed-edges-carry-no-one-signed-hard-band-and-are-seeded.md)).
+**Type 4 / Type 5.** Hard inequalities, σ_c = 0. When a ratio-bound row sets `agg=true`, `RatioBoundBuilder` sums every matched a-side edge into one G row and every matched b-side edge into another, scoped per `(region_to, time, valuation)` bucket — used both for stock-change bounds (numerator/denominator summed over source regions per destination region; see the stock-bound params file of the case) and for the pooled eff bounds. Bucketing on `region_to` keeps each process region's recipe separate. Since Round X the stock-change rows cover the producer stock change only: the user and exchange stock-change legs carry no row and are held at their prior by the Stage-2 net-stock seed σ, `max(0.01·|co-located final-use flow|, 0.3 kt)`, because a signed leg with a loose σ is a sink for every contradiction of the product balance and a zero-centred row pulled the reported stock changes toward zero ([ADR 0040](adr/0040-stock-change-legs-are-held-at-their-prior.md)). Since Round Y the producer stock change is tied to its Mass twin by the concentration row, and `RatioBoundBuilder` emits no one-signed hard band on any signed edge — such a band is satisfiable for a negative pair only at zero, which had kept every user and exchange stock-change leg non-negative; seeding the producer stock change like them was measured and rejected ([ADR 0041](adr/0041-signed-edges-carry-no-one-signed-hard-band-and-are-seeded.md)).
 
 **Prior regularisation.** Before persisting the `ConstraintRun`, the engine applies an Lp regularisation to both edge-level σ_a and free-cone row-level σ_c:
 
@@ -636,9 +638,9 @@ The glossary entries below keep their definition and their aliases to avoid. Thi
 **Satellite flow** ([GLOSSARY.md](../GLOSSARY.md))
 
 - The `massbal_scope` mask is the acc `masks.csv`.
-- A satellite flow carries mass and no content; its mass enters its node from nature without an
-  input edge, so the reported PSUT does not balance that node in gross mass by exactly the
-  satellite flow.
+- A satellite flow carries a calculated value and the `massbal_scope` mask excludes it from the
+  mass balance of its source node, so the reported PSUT does not balance that node in gross mass
+  by exactly the satellite flow.
 
 **Structural lower bound** ([GLOSSARY.md](../GLOSSARY.md))
 
@@ -653,17 +655,17 @@ The glossary entries below keep their definition and their aliases to avoid. Thi
 **Stock-change leg** ([GLOSSARY.md](../GLOSSARY.md))
 
 - The structural lower bound of a stock-change leg is −1e6.
-- For `PSC` an unreported year is priced at `± 0.3 kt` since #36 (to be measured; a seed at 1 % of
-  `CP→Cathode` was rejected on measurement, [ADR
+- For the producer stock change an unreported year is priced at `± 0.3 kt` since #36 (to be measured; a seed at 1 % of
+  the producing flow was rejected on measurement, [ADR
   0041](adr/0041-signed-edges-carry-no-one-signed-hard-band-and-are-seeded.md)).
 
 **Net-stock seed** ([GLOSSARY.md](../GLOSSARY.md))
 
-- The seed is held with `σ = max(0.01·|co-located Cathode(i)→FU(j) flow|, 0.3 kt)` — the same
+- The seed is held with `σ = max(0.01·|co-located supply(i)→final-use(j) flow|, 0.3 kt)` — the same
   pricing as a feed-backed level ([ADR
   0040](adr/0040-stock-change-legs-are-held-at-their-prior.md)).
-- The same seed on `PSC`, priced at 1 % of the region's `CP→Cathode`, was a sink (272 kt/yr
-  absorbed) and is rejected on measurement ([ADR
+- The same seed on the producer stock change, priced at 1 % of the region's producing flow, was a
+  sink and is rejected on measurement ([ADR
   0041](adr/0041-signed-edges-carry-no-one-signed-hard-band-and-are-seeded.md)).
 - The "throughput-scaled band" is the retired p95 pricing.
 
@@ -696,16 +698,6 @@ at a prior on the ratio is `σ·Σ|a₀,denom|`. The imputers read `σ` itself, 
   line. Do not read a scale total as only a prior-preservation device: on no-data subgraphs it is
   also what holds scale against the zero anchors (ADR 0016).
 
-**Scrap level anchor** ([GLOSSARY.md](../GLOSSARY.md))
-
-- The row exists only where a feed observed the level, which is what makes ADR 0025's σ floor
-  unconditional for it. The anchor is needed because `Scrap` is an `SB` node: `Scrap→Process` edges
-  are in neither output-total family, so before [ADR
-  0031](adr/0031-icsg-scrap-series-anchor-their-level-not-only-their-share.md) the only statement
-  about them was the `scrap_share` **band**, and a share band over a node with no throughput is
-  satisfied trivially.
-- An absent scrap-level row is an *unstated* level, and the edge keeps exactly the freedom it had.
-
 **Contradicted flow node** ([GLOSSARY.md](../GLOSSARY.md))
 
 - Because `σ_c = ANCHOR_CV·|c|` scales with the total, the *smaller* side is the cheaper anchor to
@@ -714,8 +706,8 @@ at a prior on the ratio is `σ·Σ|a₀,denom|`. The imputers read `σ` itself, 
 - The detection is outflow < `K_CLOSE`·inflow. Treating the node by stripping the **outflow** side's
   authority — σ on its covered edges and on its `usetotout` anchor — was tried and **rejected**: σ
   reprices a data contradiction without resolving it (ADR 0019).
-- Anode exports are not an outlet for the node: they are produced *by* CFR *from* matte, so they
-  raise the matte requirement rather than relieving it. See [ADR
+- Exports of a downstream product are not an outlet for the node: a later process makes them *from*
+  the node's output, so they raise the requirement rather than relieving it. See [ADR
   0019](adr/0019-contradicted-flow-nodes-lose-anchor-authority.md).
 
 **Anchor placement** ([GLOSSARY.md](../GLOSSARY.md))
@@ -916,7 +908,7 @@ The identity of a row is `(variant, sector, region, valuation, …)` node-scoped
 
 - Name the category: a sector, a node, a region or an SB class.
 - The per-sector, per-year retention is the second row of SD-R-08, SD-R-09 and SD-R-10.
-- On a signed category whose prior sum is near zero (`MESC`, `USC`, `PSC`) the ratio is undefined,
+- On a signed category whose prior sum is near zero (the stock-change legs) the ratio is undefined,
   so quote the mass moved `Σ|a* − a_prior|` beside it.
 
 **Cone** ([GLOSSARY.md](../GLOSSARY.md))
@@ -925,7 +917,7 @@ The identity of a row is `(variant, sector, region, valuation, …)` node-scoped
 
 **Sink** ([GLOSSARY.md](../GLOSSARY.md))
 
-The exchange-location `MESC` legs at σ ≈ 553 kt were a sink (Round X).
+A stock-change leg at a loose σ was a sink (Round X, ADR 0040).
 
 **Defect** ([GLOSSARY.md](../GLOSSARY.md))
 
