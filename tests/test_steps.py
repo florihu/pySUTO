@@ -125,15 +125,22 @@ def test_the_steps_with_knobs_take_set_and_the_feed_step_refuses_it(name):
 
 def test_the_psut_flags_and_the_prior_mode_default():
     args = _parse(["psut", "--case", "toy", "--data-dir", "d", "--opt-run-id", "o",
-                   "--primary", "CC", "--timesteps", "2020", "2021", "--sankey", "2020",
+                   "--timesteps", "2020", "2021", "--sankey", "2020",
                    "--no-png", "--figs-dir", "f"])
-    assert (args.primary, args.timesteps, args.sankey, args.png, args.figs_dir) == \
-        ("CC", ["2020", "2021"], ["2020"], False, "f")
+    assert (args.timesteps, args.sankey, args.png, args.figs_dir) == \
+        (["2020", "2021"], ["2020"], False, "f")
     bare = _parse(["psut", "--case", "toy", "--data-dir", "d", "--opt-run-id", "o",
                    "--sankey"])
-    assert bare.sankey == [] and bare.png is True and bare.primary is None
+    assert bare.sankey == [] and bare.png is True
     assert _parse(["opt", "--case", "toy", "--data-dir", "d",
                    "--const-run-id", "c"]).prior_mode == "cold"
+
+
+def test_the_psut_step_has_no_primary_flag_the_knob_is_the_one_way():
+    with pytest.raises(SystemExit) as exc:
+        _parse(["psut", "--case", "toy", "--data-dir", "d", "--opt-run-id", "o",
+                "--primary", "CC"])
+    assert exc.value.code == 2
 
 
 @pytest.mark.parametrize("argv, message", [

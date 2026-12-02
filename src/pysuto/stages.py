@@ -518,7 +518,7 @@ def run_uncprop(case: CaseSpec, opt_run_id: str, label: str = "",
 @_locked("psut")
 @stage_timer()
 def run_psut(case: CaseSpec, opt_run_id: str, label: str = "",
-             primary: Optional[str] = None, timesteps: Optional[list] = None, *,
+             timesteps: Optional[list] = None, *,
              data_dir: str = "data", sankey: Optional[list] = None,
              figs_dir: str = FIGS_DIR, png: bool = True,
              overrides: Optional[dict] = None,
@@ -526,9 +526,9 @@ def run_psut(case: CaseSpec, opt_run_id: str, label: str = "",
     """Materialise opt run ``opt_run_id`` of ``<data_dir>/proc/opt`` as a tidy PSUT and
     persist it under ``<data_dir>/proc/psut``; return the psut run id.
 
-    ``primary`` is the valuation the views default to (``None``: the ``PRIMARY`` knob of
+    The valuation the views default to is the ``PRIMARY`` knob of
     :class:`~pysuto.knobs.PsutKnobs`, set by the case's ``driver_knobs["psut"]`` and
-    then ``overrides``, else the acc's content valuation); ``case`` is recorded in the
+    then ``overrides`` (else the acc's content valuation); ``case`` is recorded in the
     sidecar and must be the case that made the opt run. ``sankey`` lists the periods whose World
     supply-use and process-network Sankeys are written to ``figs_dir`` (``[]``: the
     latest period; ``None``: none), each also as a PNG when ``png`` and kaleido can
@@ -536,16 +536,13 @@ def run_psut(case: CaseSpec, opt_run_id: str, label: str = "",
     """
     _log = logger or get_logger("stages")
     _log.info("=== run_psut START ===")
-    _log.info("opt_run_id=%s  primary=%s  timesteps=%s  data_dir=%s",
-              opt_run_id, primary, timesteps or "all", data_dir)
-
     knobs = case.knobs_for("psut", overrides)
-    if primary is None:
-        primary = knobs.PRIMARY
+    _log.info("opt_run_id=%s  primary=%s  timesteps=%s  data_dir=%s",
+              opt_run_id, knobs.PRIMARY, timesteps or "all", data_dir)
     layout = DataLayout(data_dir)
     check_case(OptimRunRegistry(layout.stage_dir("opt")).load_sidecar(opt_run_id), case)
     psut = PSUT.from_opt_run(opt_run_id, timesteps=timesteps, data_dir=data_dir,
-                           primary=primary)
+                           primary=knobs.PRIMARY)
 
     registry    = PsutRunRegistry(layout.stage_dir("psut"))
     psut_run_id = registry.register(
