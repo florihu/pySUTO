@@ -313,10 +313,10 @@ Every stage subcommand takes `--case` (required), `--data-dir` (required), `--la
 | Option | `feed` | `imp` (2) | `const` (3) | `opt` (4) | `uncprop` (5) | `psut` (6) |
 |---|---|---|---|---|---|---|
 | upstream run | none | `--feed-run-id` (repeatable) | `--imp-run-id` | `--const-run-id` | `--opt-run-id` | `--opt-run-id` |
-| `--set` (knobs) | no | yes | yes | yes | yes (`ALPHA`, `BIND_TOL`, `RANK_TOL`, `EXCLUDE_SCALE_TOTALS`) | yes (`PRIMARY`; the flag `--primary` wins over it) |
+| `--set` (knobs) | no | yes | yes | yes | yes (`ALPHA`, `BIND_TOL`, `RANK_TOL`, `EXCLUDE_SCALE_TOTALS`) | yes (`PRIMARY`) |
 | `--config` | no | yes | yes | no: Stage 4 reads the acc id from the const sidecar | no | no |
 | run directories | none | `--imp-dir` (output) | `--imp-dir` (input), `--const-dir` (output) | `--const-dir` (input) | none | none |
-| own flags | none | `--pin-inputs-from` | none | `--prior-mode cold\|warm` | none | `--primary`, `--timesteps`, `--sankey`, `--figs-dir`, `--no-png` |
+| own flags | none | `--pin-inputs-from` | none | `--prior-mode cold\|warm` | none | `--timesteps`, `--sankey`, `--figs-dir`, `--no-png` |
 
 A stage takes a run directory (`--imp-dir`, `--const-dir`, #108) where a sweep redirects it to a scratch store: the `relocatable` stages of the table. The builds and the re-renders that are not stages are commands too: `python -m pysuto acc --id <id> --data-dir <dir>`, `solver-stats <opt_run_id> --years …`, `solve-diag <opt_run_id>` and `uncprop-diag <uncprop_run_id>`, each with `--data-dir`. `solver-stats` takes its `opt_run_id` as a required argument.
 

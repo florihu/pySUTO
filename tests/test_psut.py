@@ -553,7 +553,8 @@ def test_step_writes_one_parquet_per_period(tmp_path, monkeypatch, toy_acc, F, p
     opt_id, _, _ = _persist_opt_chain(tmp_path, toy_acc, F)
     monkeypatch.chdir(tmp_path)                       # logs/ lands in the tmp dir
 
-    run_id = find_step("psut").run(toy.CASE, opt_id, "cli", data_dir=str(tmp_path), primary="CC")
+    run_id = find_step("psut").run(toy.CASE, opt_id, "cli", data_dir=str(tmp_path),
+                                   knobs={"PRIMARY": "CC"})
 
     run_dir = tmp_path / "proc" / "psut" / run_id
     for t in PERIODS:

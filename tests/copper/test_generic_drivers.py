@@ -32,8 +32,7 @@ class _Stop(Exception):
 
 def test_copper_s_psut_primary_resolves_to_cc_through_driver_knobs(monkeypatch, tmp_path):
     """One resolution point: ``stages.run_psut`` applies the case's ``driver_knobs``, so
-    the library call, the step's ``run`` and the command line (which passes
-    ``--primary`` None) agree."""
+    the library call, the step's ``run`` and the command line agree."""
     from pysuto.steps import find_step
     seen = {}
 
@@ -49,7 +48,7 @@ def test_copper_s_psut_primary_resolves_to_cc_through_driver_knobs(monkeypatch, 
     monkeypatch.setattr(stages, "OptimRunRegistry", _Registry)
     monkeypatch.setattr(stages.PSUT, "from_opt_run", staticmethod(_from_opt_run))
     monkeypatch.chdir(tmp_path)
-    for options, expected in (({}, "CC"), ({"primary": "Mass"}, "Mass")):
+    for options, expected in (({}, "CC"), ({"knobs": {"PRIMARY": "Mass"}}, "Mass")):
         with pytest.raises(_Stop):
             find_step("psut").run(copper.CASE, "opt_x", "", data_dir=str(tmp_path), **options)
         assert seen["primary"] == expected

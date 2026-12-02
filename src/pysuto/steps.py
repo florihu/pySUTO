@@ -193,11 +193,7 @@ STEP_TABLE = (
          "run_uncprop", upstream="opt", knobs=True),
     Step("psut", "Stage 6: the tidy PSUT of an opt run, optionally its Sankeys.",
          "run_psut", upstream="opt", knobs=True,
-         flags=(Flag("--primary", "primary", dict(
-                    default=None, help="Valuation the views default to; every valuation "
-                                       "is loaded (default: the PRIMARY knob, else the "
-                                       "acc's content valuation).")),
-                Flag("--timesteps", "timesteps", dict(
+         flags=(Flag("--timesteps", "timesteps", dict(
                     nargs="+", default=None,
                     help="Subset of timestep labels (default: every timestep).")),
                 Flag("--sankey", "sankey", dict(
