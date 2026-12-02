@@ -56,7 +56,7 @@ Papua New Guinea's 2019-2022 legs are the low-side case: PNG → Philippines
 tonnes.  The leg gate is not the floor: a value is net of payables and
 treatment charges, so real concentrate sits at 0.15-0.20.
 
-_Avoid_: reading the fraction as a grade.  GLOSSARY.md's **Concentrate grade**
+_Avoid_: reading the fraction as a grade.  scripts/GLOSSARY.md's **Concentrate grade**
 entry already warns that values of 0.6-0.9 "are not grades at all" but a
 statement that the recorded export mass is too small.
 
