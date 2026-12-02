@@ -10,6 +10,7 @@ build:
     python: "3.13"
   jobs:
     build:
+      # -W fails the build on a warning, as fail_on_warning would.
       html:
         - if [ "$READTHEDOCS_VERSION_TYPE" = tag ]; then export PYSUTO_DOCS_REF="$READTHEDOCS_GIT_IDENTIFIER"; fi; python -m sphinx -b html -c docs/site -W --keep-going -n . "$READTHEDOCS_OUTPUT/html"
 
@@ -19,7 +20,3 @@ python:
       path: .
       extra_requirements:
         - docs
-
-sphinx:
-  configuration: docs/site/conf.py
-  fail_on_warning: true
