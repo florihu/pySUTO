@@ -82,7 +82,7 @@ def test_every_hard_row_closes_to_1e_10_over_six_stages(chain):
     const = ConstraintRunRegistry(str(root / "proc" / "const")).load(ids["const"])
     meta  = const.row_meta
     hard  = meta["is_hard"].to_numpy().astype(bool) & (meta["type"] != "bound").to_numpy()
-    assert hard.sum() > 0                                   # the equalities; bounds are slack
+    assert hard.sum() > 0                        # the equalities; the bounds are slack
     for t, res in OptimRunRegistry(str(root / "proc" / "opt")).load(ids["opt"]).items():
         assert res.solver_status == "solved"
         assert np.abs(res.residuals[hard[res.rows_t]]).max() <= 1e-10, t

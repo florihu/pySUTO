@@ -30,8 +30,9 @@ from scipy.stats import norm
 
 from ._plot import _C, _savefig
 
-# What "a* matches the truth" means on an edge with σ_a* = 0: the solve's tolerance, a
-# few orders above Clarabel's 1e-8 feasibility tolerance (ADR 0039).
+# What "a* matches the truth" means on an edge with σ_a* = 0: the distance a flow held at
+# its bound keeps from it after an interior-point solve at the ADR 0039 tolerances (about
+# 1e-7 kt at most on the toy; the solver's feasibility tolerance is 1e-8).
 BOUND_TOL = 1e-6
 
 
@@ -172,7 +173,7 @@ class TruthDiag:
         """Whether each edge's ``(1 − α)`` interval ``a* ± z·σ_a*`` holds the truth; an
         edge with ``σ_a* = 0`` (held at a bound or pinned by hard rows) counts as covered
         only where ``a*`` matches the truth to ``BOUND_TOL`` (in its valuation's unit):
-        the interior point leaves a flow held at its bound about 1e-8 off it."""
+        the interior point leaves a flow held at its bound a little off it."""
         a_star = self._require_posterior()
         half   = norm.ppf(1.0 - self.alpha / 2.0) * self.sigma_post
         diff   = np.abs(a_star - self.truth)

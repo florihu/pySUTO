@@ -268,9 +268,9 @@ def test_every_hard_row_closes_to_1e_10(chain):
     root, ids = chain["root"], chain["ids"]
     const = ConstraintRunRegistry(str(root / "proc" / "const")).load(ids["const"])
     meta  = const.row_meta
-    hard  = (meta["is_hard"].to_numpy().astype(bool)) & (meta["type"] != "bound").to_numpy()
+    hard  = meta["is_hard"].to_numpy().astype(bool) & (meta["type"] != "bound").to_numpy()
     assert hard.sum() == 180 + 15                 # mass balances + stripping rows
-    assert (meta["type"] == "bound").sum() == 420 - 30   # non-negativity: every unsigned edge
+    assert (meta["type"] == "bound").sum() == 420 - 30   # one per unsigned edge
     for t, res in OptimRunRegistry(str(root / "proc" / "opt")).load(ids["opt"]).items():
         assert res.solver_status == "solved"
         assert np.abs(res.residuals[hard[res.rows_t]]).max() <= 1e-10, t
@@ -338,7 +338,8 @@ def test_a_posterior_flow_is_negative_only_on_the_signed_stock_change(chain):
     of any year is left below zero by more than the solve tolerance (#204)."""
     root, ids, acc = chain["root"], chain["ids"], chain["acc"]
     a      = toy_score.global_vector(
-        OptimRunRegistry(str(root / "proc" / "opt")).load(ids["opt"]), "F_opt", acc.n_edges)
+        OptimRunRegistry(str(root / "proc" / "opt")).load(ids["opt"]), "F_opt",
+        acc.n_edges)
     signed = acc.bounds.l < 0.0
     assert (a[~signed] >= -1e-6).all()
     assert (a[signed] < -1e-9).sum() == 14                  # the draw-downs (seed 59)
@@ -492,7 +493,8 @@ def test_the_exercise_checks_accept_the_reference_and_reject_a_wrong_answer(chai
         toy_score.check_2_1(root, sorted(gaps)[:1])
 
     n_hard, n_soft = toy_score._ref_3_1(root)
-    assert n_hard == 117 and n_soft > 0           # 36 mass balances + 3 stripping + 78 bounds
+    # 36 mass balances + 3 stripping rows + 78 bounds
+    assert n_hard == 117 and n_soft > 0
     assert toy_score.check_3_1(root, n_hard, n_soft).startswith("✓ 3.1")
     with pytest.raises(AssertionError):
         toy_score.check_3_1(root, n_hard + 1, n_soft)

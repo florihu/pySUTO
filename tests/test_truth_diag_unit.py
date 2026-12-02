@@ -56,8 +56,9 @@ class TestTables:
     def test_an_edge_without_a_posterior_sigma_is_covered_only_where_exact(self):
         covered = _diag().covered()
         assert covered.tolist() == [True, False, False, True, True, False]
-        # edge 0: |1| <= 1.96; edge 1: sigma 0 and |0.5| > 1e-9; edge 2: |2| > 1.96;
+        # edge 0: |1| <= 1.96; edge 1: sigma 0 and |0.5| > BOUND_TOL; edge 2: |2| > 1.96;
         # edge 4: sigma 0 and exact; edge 5: NaN estimate never holds the truth.
+        assert _diag().coverage() == pytest.approx(3 / 6, rel=1e-12)
 
     def test_an_edge_held_at_its_bound_is_covered_within_the_solve_tolerance(self):
         """A flow held at zero (σ_a* = 0, truth 0) is left about 1e-8 off by the interior
@@ -69,7 +70,6 @@ class TestTables:
         rec[1] = 1e-4
         assert not _diag(estimates={"prior": np.zeros(N),
                                     "reconciled": rec}).covered()[1]
-        assert _diag().coverage() == pytest.approx(3 / 6, rel=1e-12)
 
     def test_z_post_is_nan_where_sigma_is_zero(self):
         z = _diag().z_post()

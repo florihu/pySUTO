@@ -160,7 +160,7 @@ def test_the_gap_decides_where_the_solver_stops_on_the_toys_non_negativity_cone(
     assert s["objective"][0] != s["objective"][1]
     assert len(out["table"]) == 6
     assert out["table"]["diff_over_sigma"].is_monotonic_decreasing
-    assert out["runs"]["const"] == tree["base"]["const"]    # the base chain's own const run
+    assert out["runs"]["const"] == tree["base"]["const"]   # the base chain's const run
     assert _core_latest(tree["root"]) == tree["base"]
 
 

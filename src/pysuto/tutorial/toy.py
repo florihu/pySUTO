@@ -160,11 +160,6 @@ MAX_ITER     = 2000
 # largest hard-row residual is 9.1e-11 kt under "defects" and 4.5e-13 kt under "flows",
 # for the same a*. ``CASE.driver_knobs`` hands it to ``python -m pysuto opt --case toy``.
 QP_VARIABLES = "flows"
-# Cold years solve concurrently, each in its own backend call; a serial run asks the
-# backend to reuse its factorisation across years and stops at another point of the
-# gap tolerance, up to 3e-2 kt on an edge. Two threads or more give the same a*, as the
-# drivers' ``N_WORKERS`` does on any machine of two cores or more.
-N_WORKERS    = 2
 ALPHA        = 0.05         # Stage 5: (1 − α) intervals
 BIND_TOL     = 1e-6
 RANK_TOL     = 1e-10
@@ -381,6 +376,9 @@ class ToyRun:
         0039 tolerances. Returns the opt run id."""
         tree = self.tree
         const_run_id = const_run_id or self.latest("const")
+        # The worker count is the driver's own, from the case's knobs: a serial run
+        # reuses the factorisation across years and stops at another point of the gap
+        # tolerance (up to 3e-2 kt on an edge), so both paths must take the same one.
         backend = ClarabelBackend(
             tol_feas            = TOL_FEAS,
             tol_gap_rel         = TOL_GAP_REL,
@@ -397,7 +395,7 @@ class ToyRun:
             acc_dir             = str(tree["acc"]),
             verbose_first_solve = False,
             prior_mode          = "cold",
-            n_workers           = N_WORKERS,
+            n_workers           = self.case.knobs_for("opt").N_WORKERS,
             qp_variables        = QP_VARIABLES,
         )
         results = solver.solve_all(const_run_id, feasibility_check="all")
