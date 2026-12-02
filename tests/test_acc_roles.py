@@ -140,7 +140,8 @@ def test_own_labels_give_copper_labels_structure_edge_for_edge():
     own = AccountingStructure.from_spec(OWN_LABELS,    "own")
     cu  = AccountingStructure.from_spec(COPPER_LABELS, "cu")
     relabel = {"Content": "CC", "Gross": "Mass"}
-    renamed = own.edge_index.assign(valuation=own.edge_index["valuation"].map(relabel))
+    val = own.edge_index["valuation"].map(relabel).astype(object)
+    renamed = own.edge_index.assign(valuation=val)
     pd.testing.assert_frame_equal(renamed, cu.edge_index)
     pd.testing.assert_frame_equal(own.node_index[["sector", "entity", "region"]],
                                   cu.node_index[["sector", "entity", "region"]])

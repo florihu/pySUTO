@@ -128,6 +128,8 @@ def clean_prices(p):
 
     p["Type"] = p["Exchange_type"].replace(PRICE_RENAME)
 
+    # object: an all-missing Unit column is float64, which refuses the unit labels on pandas 3
+    p["Unit"] = p["Unit"].astype(object)
     mask = p["Unit"].isna()
     p.loc[mask, "Unit"] = p.loc[mask, "Exchange_type"].map(UNIT_MAP)
 
