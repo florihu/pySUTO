@@ -6,6 +6,8 @@ the tests in ``tests/test_docs_site.py`` run them without Sphinx).
 * ``resolve_link`` sends a relative link of a tracked file to the site page that renders
   the target, or to the target on GitHub at the commit or tag the site is built from.
 * ``scope_violations`` finds the terms of the application in the text of the method pages.
+* ``external_loads`` finds the scripts, style sheets and other files that a built page
+  loads from another host. A link (``<a href>``) is not a load.
 """
 from __future__ import annotations
 
@@ -85,4 +87,33 @@ def scope_violations(pages: Mapping[str, str], excluded: Sequence[str],
         for number, line in enumerate(text.splitlines(), 1):
             for hit in _TERM.finditer(line):
                 found.append((page, hit.group(0).lower(), number))
+    return found
+
+
+_TAG = re.compile(r"<(script|link|img|iframe|source|audio|video|embed|object)\b[^>]*>",
+                  re.IGNORECASE)
+_URL_ATTR = re.compile(r"""\b(src|href|data)\s*=\s*["']((?:https?:)?//[^"']+)["']""",
+                       re.IGNORECASE)
+_LOADING_REL = re.compile(r"stylesheet|preload|modulepreload|prefetch|preconnect", re.I)
+
+
+def external_loads(html: str) -> list[tuple[str, str]]:
+    """Return ``(tag, url)`` for every file that a page loads from another host.
+
+    A ``script``, ``img``, ``iframe`` or similar tag with an absolute ``src`` is a load,
+    and so is a ``link`` whose ``rel`` is a style sheet or a preload. The ``href`` of an
+    ``a`` tag and of a ``link`` with another ``rel`` (``canonical``, ``icon``) is not.
+    """
+    found = []
+    for tag in _TAG.finditer(html):
+        text = tag.group(0)
+        name = tag.group(1).lower()
+        for attr in _URL_ATTR.finditer(text):
+            if name == "link" and attr.group(1).lower() == "href":
+                rel = re.search(r"""\brel\s*=\s*["']([^"']*)["']""", text, re.I)
+                if not (rel and _LOADING_REL.search(rel.group(1))):
+                    continue
+            elif attr.group(1).lower() == "href":
+                continue
+            found.append((name, attr.group(2)))
     return found

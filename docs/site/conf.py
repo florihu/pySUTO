@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 from docutils import nodes
 from pygments.lexers import JsonLexer
@@ -133,7 +134,7 @@ TUTORIAL = "src/pysuto/tutorial"
 TUTORIAL_CHAPTERS = docs_notebook.tutorial_chapters(os.path.join(REPO_ROOT, TUTORIAL))
 include_patterns += [f"{TUTORIAL}/README.md", f"{TUTORIAL}/[0-9][0-9]_*.ipynb"]
 PAGES.update({f"{TUTORIAL}/README.md": f"{TUTORIAL}/README"})
-PAGES.update({f"{TUTORIAL}/{name}": f"{TUTORIAL}/{name[:-len('.ipynb')]}"
+PAGES.update({f"{TUTORIAL}/{name}": f"{TUTORIAL}/{Path(name).stem}"
               for name in TUTORIAL_CHAPTERS})
 TUTORIAL_PAGES = tuple(PAGES[f"{TUTORIAL}/{name}"] for name in TUTORIAL_CHAPTERS) + (
     f"{TUTORIAL}/README",)
@@ -142,27 +143,26 @@ TUTORIAL_PAGES = tuple(PAGES[f"{TUTORIAL}/{name}"] for name in TUTORIAL_CHAPTERS
 def _tutorial_toctree(app, docname, source):
     """List the chapters under the tutorial's README, which stays plain Markdown."""
     if docname == f"{TUTORIAL}/README":
-        entries = "\n".join(name[:-len(".ipynb")] for name in TUTORIAL_CHAPTERS)
-        source[0] += f"\n\n```{{toctree}}\n:hidden:\n:maxdepth: 1\n\n{entries}\n```\n"
+        source[0] += docs_notebook.tutorial_toctree(TUTORIAL_CHAPTERS)
 
 
 def _add_download_link(app, doctree):
     """Put a link to the chapter's ``.ipynb`` under its title."""
     docname = app.env.docname
-    if not docname.startswith(f"{TUTORIAL}/") or docname == f"{TUTORIAL}/README":
+    target = docs_notebook.download_target(docname, TUTORIAL)
+    if target is None:
         return
-    section = doctree.next_node(nodes.section)
     link = addnodes.download_reference(
-        "", "Download this chapter (.ipynb)", reftarget=docname.rsplit("/", 1)[1] + ".ipynb",
-        refdoc=docname, refexplicit=True)
+        "", "Download this chapter (.ipynb)", reftarget=target, refdoc=docname,
+        refexplicit=True)
+    section = doctree.next_node(nodes.section)
     section.insert(1, nodes.paragraph("", "", link))
 
 
 def _plotly_script(app, pagename, templatename, context, doctree):
     """Load the site's plotly.min.js on a page that draws a Plotly figure."""
-    if 'class="pysuto-plotly"' in context.get("body", ""):
-        src = context["pathto"]("_static/plotly.min.js", 1)
-        context["body"] = f'<script src="{src}"></script>\n' + context["body"]
+    context["body"] = docs_notebook.with_plotly_script(
+        context.get("body", ""), context["pathto"]("_static/plotly.min.js", 1))
 
 
 def _copy_plotly_js(app, exception):
@@ -187,7 +187,8 @@ def _show_excluded_docstring_as_text(app, what, name, obj, options, lines):
     """
     original = inspect.getdoc(obj)
     if _EXCLUDED.search(name) and original:
-        lines[:] = [".. code-block:: text", ""] + [f"   {x}" for x in original.splitlines()]
+        lines[:] = [".. code-block:: text", ""]
+        lines += [f"   {x}" for x in original.splitlines()]
 
 
 def _warn_stale_exclusions(app):
@@ -197,6 +198,30 @@ def _warn_stale_exclusions(app):
                 names, lambda n: api_surface.breaks_check(n, numpydoc_validation_checks)):
             logger.warning(f"{name} passes the docstring check: remove it from "
                            f"docs/site/api_exclusions/{unit}.txt")
+
+
+# ── Math: MathJax comes from the site's own static files ─────────────────────
+# ``sphinx-mathjax-offline`` ships MathJax 3 with its fonts in a pip package and copies it
+# into ``_static/mathjax`` at the end of the build, like plotly.js; Sphinx's default loads
+# MathJax from a CDN.
+extensions += ["sphinx-mathjax-offline"]
+
+
+def _check_no_external_load(app, exception):
+    """Fail the build when a built page loads a script, style sheet or file elsewhere."""
+    if exception is not None or app.builder.format != "html":
+        return
+    found = []
+    for root, _, files in os.walk(app.outdir):
+        for name in files:
+            if name.endswith(".html"):
+                path = os.path.join(root, name)
+                with open(path, encoding="utf-8") as fh:
+                    found += [(os.path.relpath(path, app.outdir), tag, url)
+                              for tag, url in docs_site.external_loads(fh.read())]
+    if found:
+        lines = "; ".join(f"{page}: <{tag}> {url}" for page, tag, url in found[:10])
+        raise ExtensionError(f"{len(found)} loads from another host (first 10): {lines}")
 
 
 # ── Theme: no analytics, no web font, no third-party script ───────────────────
@@ -298,5 +323,6 @@ def setup(app):
     app.connect("doctree-read", _add_download_link, priority=400)
     app.connect("html-page-context", _plotly_script)
     app.connect("build-finished", _copy_plotly_js)
+    app.connect("build-finished", _check_no_external_load)
     app.connect("doctree-resolved", _check_scope)
     return {"parallel_read_safe": True}

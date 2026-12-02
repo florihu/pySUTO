@@ -2,8 +2,8 @@
 =======================
 ``tools/docs_notebook.py`` and the configuration of the tutorial pages of the
 documentation site (``docs/site/conf.py``): the chapters are pages with their stored
-outputs, the Plotly figure draws from the site's own ``plotly.min.js``, and the build never
-runs a notebook. None of it needs Sphinx.
+outputs, the Plotly figure draws from the site's own ``plotly.min.js``, and the build
+never runs a notebook. None of it needs Sphinx.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ CONF = ROOT / "docs" / "site" / "conf.py"
 
 
 def _conf_values() -> dict:
-    """The top-level ``name = literal`` assignments of conf.py, read without running it."""
+    """The top-level ``name = literal`` assignments of conf.py, read without running."""
     found = {}
     for node in ast.parse(CONF.read_text(encoding="utf-8")).body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 \
@@ -109,3 +109,22 @@ class TestNoExecution:
     def test_the_reader_is_the_one_that_does_not_run(self):
         assert _conf_values().get("nb_custom_formats") == {
             ".ipynb": ["docs_notebook.read_notebook", {}]}
+
+
+class TestHooks:
+    def test_the_toctree_lists_the_chapters_in_order_without_their_suffix(self):
+        text = N.tutorial_toctree(["00_a.ipynb", "01_b.ipynb"])
+        assert "```{toctree}" in text and text.index("00_a") < text.index("01_b")
+        assert ".ipynb" not in text
+
+    def test_a_chapter_page_offers_its_notebook_and_no_other_page_does(self):
+        folder = "src/pysuto/tutorial"
+        page = f"{folder}/03_constraints"
+        assert N.download_target(page, folder) == "03_constraints.ipynb"
+        assert N.download_target(f"{folder}/README", folder) is None
+        assert N.download_target("docs/architecture", folder) is None
+
+    def test_a_page_with_a_figure_gets_the_script_first(self):
+        body = '<div class="pysuto-plotly"></div>'
+        assert N.with_plotly_script(body, "x.js").startswith('<script src="x.js">')
+        assert N.with_plotly_script("<p>a</p>", "x.js") == "<p>a</p>"
