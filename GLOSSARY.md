@@ -1,6 +1,8 @@
 # GLOSSARY — pySUTO glossary
 
-The project's single glossary. Glossary only — no implementation details.
+The glossary of the method: every term that the library uses. Glossary only — no implementation details.
+A term that only an application uses is in the glossary of that application,
+[scripts/GLOSSARY.md](scripts/GLOSSARY.md), which links back here.
 
 Pick the bold term; the listed `_Avoid_` aliases are ambiguous and should not be used.
 Detail that does not fit an entry is in [docs/architecture.md](docs/architecture.md), under each stage's
@@ -33,8 +35,8 @@ commodity/product node — not to be confused with "flow" meaning an edge.)
 _Avoid_: "node type" (collides with the constraint-row `type` column).
 
 **Sector** (`sector_from` / `sector_to`):
-The named *instance* within an entity kind — the copper-chain classification (`Ore`, `Matte`,
-`Cathode`, `SR`, `FU`, …). "Cathode" is a sector; its entity says whether that node is a
+The named *instance* within an entity kind — one class of the case's classification of its
+supply chain. A sector such as "Cathode" is one sector; its entity says whether that node is a
 `Process` or a `Flow`.
 
 **Region**:
@@ -42,10 +44,11 @@ The geography of a node. An edge is **domestic** (same region both ends) unless 
 tradable use edge.
 
 **Valuation**:
-The measurement basis of a flow. In the copper model: `Mass` (gross tonnage) and `CC` (copper
-content), both in kt; the framework also admits money / energy bases. A mass-balance row is
-**per-valuation** (Mass balances with Mass, CC with CC). Bases are bridged by intensive-
-property relations: `CC = concentration × Mass`.
+The measurement basis of a flow. A case declares its valuations, each with a valuation **role**:
+`gross` (gross product mass) or `content` (contained-metal mass); the framework also admits money /
+energy bases. A mass-balance row is **per-valuation** (a gross mass balances with gross mass, a
+content with content). Bases are bridged by intensive-property relations:
+`content = concentration × gross`.
 _Avoid_: "price basis" (valuation is not monetary-only here); "layer" (STAN's word for it, which
 the paper names once, in the introduction).
 
@@ -57,19 +60,19 @@ per node by hard mass balance.
 **Supply edge**:
 A `(sector_from, sector_to)` pair in `supply_pairs`; structurally **Process → Flow** (a
 process produces a commodity) or **Process → SB** (a process books a residual on a
-satellite, e.g. Mining → WR).
+satellite, e.g. a mine's waste rock).
 
 **Use edge**:
 A pair in `use_pairs`; structurally **Flow → Process**, **Flow → final-demand category**,
-and **SB → Process** (a satellite stock or scrap input, e.g. Deposit → Mining, Scrap →
-Smelting). The `tradable` mask is what permits a use edge to cross
+and **SB → Process** (a satellite stock or secondary-material input, e.g. a deposit → a mine, scrap → a
+smelter). The `tradable` mask is what permits a use edge to cross
 regions.
 
 **SB (system boundary)**:
 A user-defined boundary entity, **excluded from mass balance** (an open source/sink).
-An **SB-input edge** (`entity_from == "SB"`) feeds the system, e.g. crude ore from nature → a
+An **SB-input edge** (`entity_from == "SB"`) feeds the system, e.g. an extracted raw material from nature → a
 process. An **SB-output edge** (`entity_to == "SB"`) lets the system deliver to the boundary,
-e.g. cathode → stock addition or out to another system. The built-in `sb` mask flags
+e.g. a product → a stock addition or out to another system. The built-in `sb` mask flags
 SB-*output* edges only.
 
 **Tradable**:
@@ -77,15 +80,8 @@ A mask marking which edges may be **traded across regions**; every other edge is
 (same-region). Only meaningful on use edges.
 
 **Final-demand category**:
-A destination sector where flows terminate: `FU` (Final Use), `MESC` (Metal Exchange Stock
-Change), `USC` (User Stock Change).
-
-**End-use category (IWCC)**:
-A demand segment, one of 16 in six groups, to which IWCC assigns the copper content of
-semi-finished products, e.g. Power utility or Automotive electrical; it includes direct-melt
-scrap and lies outside the model, which does not reconcile it. A different quantity from the
-`FU` (Final Use) **Final-demand category**, the cathode leaving the modelled system.
-_Avoid_: "final use" when the IWCC categories are meant.
+A destination sector where flows terminate: a case's sectors that bind to the
+`final_demand` boundary role (see **Role**), such as final use or a stock change.
 
 **Root** (root edge / root accounting structure):
 The canonical internal **data model** of this system — the common index every external feed is
@@ -95,7 +91,7 @@ _Avoid_: "common structure" (ambiguous about which side is canonical).
 
 **Control total** *(removed — superseded by **Scale total**, see [ADR 0006](docs/adr/0006-scale-total-supersedes-external-control-total.md))*:
 A Type-2 **soft-sum** constraint (`Σ aᵢ = c + ε`, free cone) whose RHS `c(t)` is an externally published
-total — here ICSG production + usage, per year — that a defined edge-set must sum to. Internal edge
+total — for example a published production + usage, per year — that a defined edge-set must sum to. Internal edge
 consistency is *not* a control total — that is the job of hard mass balance. _Avoid_: "anchor" for an
 external total (the live term **Anchor** below is the model's own prior), "coherence soft-sum" (removed
 mechanism).
@@ -409,8 +405,8 @@ asserts a fabricated partner pattern at the observation's confidence, whereas th
 knowledge is "total known, split unknown". The raw value stays undistributed (excluded from the feed's
 projected mass). See [ADR 0008](docs/adr/0008-unweighted-fans-are-not-distributed.md).
 
-**Qualifier fan** — a Use fan whose source variable names its **input product** (e.g. smelter production
-*from scrap*, refinery production *from matte*). Only root legs whose supplier sector matches the named
+**Qualifier fan** — a Use fan whose source variable names its **input product** (e.g. a smelter's
+production *from scrap*, a refinery's production *from matte*). Only root legs whose supplier sector matches the named
 product belong to the fan. A qualifier fan with **zero** matching legs marks a structurally impossible
 mapping (the named product does not feed that consumer in the accounting structure) and is a hard error,
 never a silent fan. See [ADR 0008](docs/adr/0008-unweighted-fans-are-not-distributed.md).
@@ -422,24 +418,11 @@ measurement of that edge. Bilateral feeds are therefore **scoped to cross-region
 0014](docs/adr/0014-bilateral-feeds-scoped-to-cross-region-edges.md)). _Avoid_: reading a mapped
 self-trade row as a domestic observation.
 
-**Mirror duplicate** — a BACI flow under one code that repeats copper another code already declares, so
-mapping both to one region counts it twice. The test is the balance, not the customs record: in the years
-the true exporter's own declarations already reach about its production, so that the second code would
-push them past it, the two codes' flows are duplicates and only one declaration survives; in the years
-they fall clearly short, the second code fills the gap and is kept. _Avoid_: "mis-coded flow" for every
-year of such a code — it is a duplicate only where the balance says so.
-
-**Transit declaration** — a BACI flow of refined copper (HS 7403.1x) into a country it only passes
-through, whose final buyer declares the true exporter as origin too, so the same copper is exported
-twice ([ADR 0014](docs/adr/0014-bilateral-feeds-scoped-to-cross-region-edges.md)). _Distinct from_: a
-**re-export**, which the record shows leaving the hub again. _Avoid_: "transit" alone, which the
-**transit residual ledger** uses for what the re-export netting leaves behind.
-
 **Reporting territory** — the real-world territory a feed's rows describe, which is *not* the same as the
 **source region label** those rows carry. Two source labels denote one territory exactly when the region
 map assigns them to the same **real-country root**. Anything computed *before* the region map is applied
 must therefore group by territory, not by label ([ADR 0032](docs/adr/0032-one-territory-one-label.md)).
-_Avoid_: reading a handover-year pair as two measurements.
+_Avoid_: reading a pair of labels of one territory as two measurements.
 
 **Vintage** — the release a feed row came from, when a source publishes the same series repeatedly. A
 later vintage **restates** an earlier one, so rows sharing a key are resolved by keeping the newest. That
@@ -461,10 +444,8 @@ not create feasibility conflicts.
 0002](docs/adr/0002-single-endpoint-rows-fan-out-not-replicate.md).
 
 **System-boundary category (`entity_sub` on SB nodes)** — the sub-classification carried by every `SB`
-node, naming *what kind* of boundary crossing it is. In the copper model: `Nature` (primary extraction
-entering the system — crude ore, `CO`), `FD` (final demand leaving the system — the final-demand
-categories `FU` / `MESC` / `USC`), `SEM` (secondary / residual material — `Scrap` recycling inputs, the
-`Slag` / `Tailings` / `WR` residual outputs, and `PSC`, the producer stock-change leg). `entity_sub` is
+node, naming *what kind* of boundary crossing it is: the case's own labels for primary extraction entering
+the system, for final demand leaving it and for secondary or residual material. `entity_sub` is
 meaningful only on `SB` nodes (`Flow` / `Process` nodes leave it empty). It is the case's **label**; the
 library reads the boundary **role** bound to it (see Role). _Avoid_: conflating `entity_sub` with
 **entity** (only `Process` | `Flow` | `SB`); and avoid "boundary type" as a loose synonym for it.
@@ -507,19 +488,6 @@ uncovered edge (no feed observed it; NaN in Stage 2) and from the net-stock seed
 reports). _Avoid_: "fed zero"; "zero pin" (the `l = u = 0` bound on no-data edges, [ADR
 0013](docs/adr/0013-no-data-flat-prior-anchor.md)).
 
-**Non-producer** — a region-year ICSG covers whose own ICSG production of a product is 0: ICSG
-lists the region in some table, in some year, but reports none of that product for it that
-year. Never ROW (a sum of members), a region ICSG never lists (Luxembourg) or a region-year ICSG
-reports inside one of its own aggregates: their zero is a gap, not a report. _Avoid_: "non-miner"
-for a region that only lacks SX-EW; "unreported region".
-
-**Non-processing region** — a model region with no ICSG smelter, refinery or SX-EW production
-row in any year: the set on which ledger row A3 scores the edge objective of cross-region legs.
-It is read from the ICSG feed, not from the posterior, which books some processing output
-everywhere. It mixes trading economies (Switzerland, Singapore), fabricators (France, Portugal)
-and mine-only exporters (Papua New Guinea, Panama). _Avoid_: "merchant hub" or "hub" for this
-set (a hub is a region whose trade the re-export netting re-attributes); "transit region".
-
 ## Defect, residual & violation vocabulary
 
 **a_prior (warm-start prior)** — the per-**period** prior mean the optimiser uses for year `t`. Under
@@ -555,7 +523,7 @@ _Avoid_: "prior violation"; "infeasible prior" — the prior as a whole is never
 one row's.
 
 **Structural lower bound** — the per-edge `l` of the accounting structure (`acc.bounds.l`): 0 on every
-edge except the signed stock-change edges (`Cathode→USC`, `Cathode→MESC`, `CP→PSC`), which carry a
+edge except the signed stock-change edges, which carry a
 negative `l`. Since [ADR 0039](docs/adr/0039-flow-lower-bounds-are-enforced-in-the-qp.md) each `l = 0`
 enters the QP as one hard `nonneg` row `−a ≤ 0`. A signed edge (`l < 0`) carries no **one-signed band**
 ([ADR 0041](docs/adr/0041-signed-edges-carry-no-one-signed-hard-band-and-are-seeded.md)). _Avoid_:
@@ -569,8 +537,8 @@ that spans zero (`bl < 0`, the stock bands) is sign-safe and stays hard
 _Avoid_: "positive band", "non-negative band".
 
 **Forced vs discretionary deletion** — the split of a node's prior-to-posterior mass loss into the part
-no optimiser could have avoided and the part it chose. Copper leaves a mine node only as domestic smelter
-intake `U` or as export mass `X` times a grade the hard cone caps, so `cap = g·X + U` (`g` the grade cap)
+no optimiser could have avoided and the part it chose. A node may leave through outlets whose capacity the hard cone caps
+(for example a domestic intake `U` plus an export mass `X` times a grade cap `g`), so `cap = g·X + U`
 bounds its discharge and `Σ max(0, P − cap)` is **forced** — arithmetic, not optimisation. The remainder
 is **discretionary**: the solver could have kept it and priced the disagreement elsewhere. The
 distinction says which lever can move a number: σ, anchor placement and pricing reach only the
@@ -608,7 +576,7 @@ in **forced vs discretionary deletion**. _Avoid_: "adaptation", "recovery", "sur
 quoted without its category and year; a retention on a signed category whose prior sum is near zero.
 
 **Category** — the pooling set of a per-category table: one sector pair in one valuation,
-labelled `sector_from→sector_to valuation` (`Scrap→CFR CC`), as the sweep's category tables, the
+labelled `sector_from→sector_to valuation` (`A→B content`), as the sweep's category tables, the
 Table S19 stages and the posterior contraction per category (Figure 5a) use it; the **retention**
 entry's wider sense (a node, a region, an SB class) also applies where the category is named.
 _Avoid_: "stage" for a category outside Table S19's nine; "flow" (that is one edge); "sector"
@@ -616,7 +584,7 @@ alone (a category is a pair).
 
 **Pooled retention** — a retention whose sums run over a stated **window** of years: `Σ_t Σa* /
 Σ_t Σa_prior`, one ratio of sums, so the large years weigh most. It is always quoted with its
-category and window (e.g. Scrap→CFR CC, 1995–2024).
+category and window (e.g. `A→B content`, 1995–2024).
 _Avoid_: a pooled retention quoted without its window; "average retention" (it is not a mean of
 the yearly ratios); a pooled retention on a signed category.
 
@@ -689,26 +657,21 @@ intervals.
 
 ## Stock-change vocabulary
 
-**Stock-change leg** — one of the three signed edges of the account: `Cathode→USC`, `Cathode→MESC` and
-`CP→PSC`, each a net addition to a stock (negative = a draw-down). No one-signed hard band sits on it.
-For `USC` / `MESC` the prior is a reported value or the **net-stock seed** and no imputer writes it; for
-`PSC` an unreported year is still the recipe's eff-less `0` ([ADR
+**Stock-change leg** — one of the signed edges of the account, each a net addition to a stock
+(negative = a draw-down). No one-signed hard band sits on it. For a leg of a user or exchange stock the
+prior is a reported value or the **net-stock seed** and no imputer writes it; for a producer stock an
+unreported year is still the recipe's eff-less `0` ([ADR
 0041](docs/adr/0041-signed-edges-carry-no-one-signed-hard-band-and-are-seeded.md)). _Avoid_: "stock leg",
 "stock edge", "Δstock edge".
 
-**Exchange location** — a region in which ICSG reports exchange stocks: the LME warehouse countries by
-location, COMEX as the United States, SHFE as China. It is the destination of a `Cathode(i)→MESC(j)` leg,
-not a property of the origin. _Avoid_: "hub" (reserved for the merchant / re-export hubs of [ADR
-0027](docs/adr/0027-re-exports-are-re-attributed-at-feed-time.md)), "warehouse region".
-
-**Net-stock seed** — the prior of a `MESC` / `USC` leg that no feed reports: value 0, held there (priced
-as a feed-backed level, [ADR 0040](docs/adr/0040-stock-change-legs-are-held-at-their-prior.md)). A `MESC`
-/ `USC` leg's prior is a reported value or this seed; no imputer manufactures one. _Avoid_: reading a
+**Net-stock seed** — the prior of a user or exchange stock-change leg that no feed reports: value 0, held
+there (priced as a feed-backed level, [ADR 0040](docs/adr/0040-stock-change-legs-are-held-at-their-prior.md)).
+Such a leg's prior is a reported value or this seed; no imputer manufactures one. _Avoid_: reading a
 seeded 0 as a reported zero.
 
 **Supply-mix fan** — the split of a region's reported stock change over the origins of its
-stock-change legs, in proportion to the region's cathode supply: own production on the domestic
-leg, each partner's cathode exports to it on the import legs
+stock-change legs, in proportion to the region's supply of the stocked product: own production on the domestic
+leg, each partner's exports to it on the import legs
 ([ADR 0043](docs/adr/0043-a-stock-change-is-drawn-from-its-regions-cathode-supply.md)). _Avoid_:
 "domestic residual" (the flow fan's rule, ADR 0024), "imports first".
 
@@ -718,75 +681,34 @@ legs are the structural candidates (they alone may be negative, ADR 0039). Relat
 discretionary deletion**: a sink converts a forced contradiction into a discretionary move. _Avoid_:
 "slack" (the soft-row residual), "buffer".
 
-**Stock level** — the end-of-period quantity ICSG reports for a region and one stock type
-(producers, consumers, merchants, government, or an exchange). It never enters the account
-directly. _Avoid_: "stock" when the account's `PSC` / `USC` / `MESC` entities are meant, "stock
-change" for a level.
+## Valuation, recipe & trade vocabulary
 
-**Net addition to stock (NAS)** — the change of one stock series between two consecutive years of
-one **vintage**: the reported value a **stock-change leg** carries. `PSC` is the producers' NAS
-(a region that prints only a total counts as producers), `MESC` the exchanges' NAS at one
-**exchange location**, `USC` the summed consumer, merchant and government NAS. _Avoid_: "stock
-change" for the quantity (ambiguous with the leg), a difference across vintages or a reporting gap.
-
-## Feed valuation & trade-share vocabulary
-
-**Valuation — `CC` vs `Mass`.** Every edge exists in two valuations. **`Mass`** is the gross product
-mass (tonnes of the commodity as traded/handled). **`CC`** (*copper content*) is the contained-copper
-mass (tonnes Cu). They are linked per sector by the **concentration coefficient**.
-
-**Concentration coefficient (`conc`).** The Cu mass fraction of a sector's commodity. The param's
-`value_nominal` drives the **soft** `CC = conc·Mass` ratio row; its `[value_min, value_max]` drives a
-**hard grade band** `value_min ≤ CC/Mass ≤ value_max` (`ratio`/`nonneg`). **Invariant: each commodity
+**Concentration coefficient (`conc`).** The mass fraction of the metal in a sector's commodity. The
+param's `value_nominal` drives the **soft** `content = conc·gross` ratio row; its `[value_min, value_max]`
+drives a **hard grade band** `value_min ≤ content/gross ≤ value_max` (`ratio`/`nonneg`). **Invariant: each commodity
 carries exactly one such band** ([ADR 0012](docs/adr/0012-scrap-one-mixed-grade-commodity.md)). _Avoid_:
-reading the `conc_*_supply` z-violation as a "bug" — it fires whenever the two feeds populating the CC
-and Mass sides of an edge disagree.
+reading the `conc_*_supply` z-violation as a "bug" — it fires whenever the two feeds populating the content
+and gross sides of an edge disagree.
 
-**Smelter scrap · direct-to-refinery scrap.** The model's two `Scrap` inflows, named by where the scrap
-enters: **smelter scrap** feeds `Smelting` with the primary concentrate and leaves as matte;
-**direct-to-refinery scrap** feeds `CFR` with the matte and leaves as anode. ICSG reports two *output*
-classifications — **secondary smelter production** and **secondary refined production** — and the second
-contains the first. Direct-to-refinery scrap is therefore secondary refined *minus* the smelter route.
-_Avoid_: booking secondary refined production as a second inflow beside smelter scrap.
-
-**Recovery efficiency (`eff`).** The copper-recovery fraction of a Process, in **`CC`** (from the `eff`
+**Recovery efficiency (`eff`).** The metal-recovery fraction of a Process, in the **`content`** valuation (from the `eff`
 param) — the sibling coefficient to `conc`. A process's recovered Flow product is
-`eff · Σ(all CC inputs)` in CC; the `(1 − eff)` complement is the residual that leaves as the **SEM**
-residual output. `eff` acts on the **sum of all CC inputs — primary plus the `Scrap` SEM-secondary**.
-_Avoid_: conflating `eff` (a CC recovery fraction) with `conc` (a Mass→CC fraction) — they are different
+`eff · Σ(all content inputs)`; the `(1 − eff)` complement is the residual that leaves as the
+**residual output**. `eff` acts on the **sum of all content inputs — primary plus the secondary input**.
+_Avoid_: conflating `eff` (a content recovery fraction) with `conc` (a gross→content fraction) — they are different
 coefficient families.
 
-**Process recipe.** A Process node viewed as a mass-closing transformation in CC: its **pooled inputs**
-(primary + `Scrap` secondary) → one **Flow product** (`eff·Σin`) + a **SEM residual output**
+**Process recipe.** A Process node viewed as a mass-closing transformation in content: its **pooled inputs**
+(primary + secondary) → one **Flow product** (`eff·Σin`) + a **residual output**
 (`(1−eff)·Σin`). The unit of reasoning for the network-traversal imputer ([ADR
-0004](docs/adr/0004-process-recipe-traversal-imputer.md)). _Avoid_: confusing the recipe's **SEM
-residual-output** with a **SEM secondary input**.
+0004](docs/adr/0004-process-recipe-traversal-imputer.md)). _Avoid_: confusing the recipe's **residual
+output** with a **secondary input**.
 
-**Stripping ratio (`stripping_ratio`).** The mass of waste rock (`WR`) stripped per unit of `Ore`
-extracted at a Mining process — `WR_Mass = stripping_ratio · Ore_Mass`, a **Mass→Mass** ratio between
-two **outputs** of Mining, held **hard**: it alone sets waste rock, a satellite
+**Stripping ratio (`stripping_ratio`).** The mass of waste rock stripped per unit of ore
+extracted at a mining process — `waste_gross = stripping_ratio · ore_gross`, a **gross→gross** ratio between
+two **outputs** of the process, held **hard**: it alone sets waste rock, a satellite
 flow with no data of its own ([ADR 0038](docs/adr/0038-waste-rock-is-a-satellite-mass-flow.md)).
-_Avoid_: calling it an `eff` — `eff` is strictly a CC copper-recovery fraction (above); reading
-waste rock as a residual (`CO − Ore`).
-
-**Allocated ore mass.** The `crude_ore` feed's ore Mass is S&P **price-allocated**: a
-poly-metallic mine's physical ore is split across its metals by price share, so the copper-
-attributed mass is *smaller than the physical ore mined*. `Ore`/`CO` Mass edges carry this
-allocated mass, and everything derived per unit of it (grade, waste rock) inherits the basis.
-_Avoid_: comparing it to physically mined/milled tonnages.
-
-**Recovered vs in-situ grade.** Two grade notions per region-year: **recovered grade** = metal produced ÷
-allocated ore; **in-situ grade** = copper contained in the mill feed ÷ allocated ore = recovered ÷
-recovery-`eff`. The model's `CO`/`Ore` **CC edges are in-situ**, so their grade rows use the **in-situ**
-value ([ADR 0015](docs/adr/0015-in-situ-ore-grades-on-allocated-ore-basis.md)). _Avoid_: applying a
-recovered-basis grade to an in-situ edge.
-
-**Concentrate grade.** The Cu mass fraction of copper concentrate — the `Concentrate` case of the
-concentration coefficient, one **global** row. Unlike an **in-situ ore grade** it is a *direct assay*: no
-allocation basis, no `eff` division, so it may be read against industry figures as it stands. It is
-deliberately **not** region-resolved the way ore grades are ([ADR
-0029](docs/adr/0029-the-concentrate-grade-stays-global.md)). _Avoid_: reading a region's implied
-`(P−U)/X` as its grade.
+_Avoid_: calling it an `eff` — `eff` is strictly a content recovery fraction (above); reading
+waste rock as a residual (extracted raw material minus ore).
 
 **Grade band vs grade σ.** A `conc`-family params row's `value_min`/`value_max` are read **twice**:
 as a **hard cone** by `RatioBoundBuilder` (`value_min·Mass ≤ CC ≤ value_max·Mass`, per edge per year — a
@@ -800,81 +722,14 @@ three things. _Avoid_: calling the band "the σ" — a band is the wall, σ is t
 its `value_nominal`. `RATIO_SIGMA_REL_FLOOR` floors it and the row's flow scale multiplies it. _Avoid_:
 calling `value_sd` a CV; quoting a ratio row's σ without saying which of the two it is.
 
-**Grade carried past the ore feed.** The `crude_ore` feed ends before ICSG production does. For a
-region-year with production but no ore mass the `ore_grade` generator carries the region's **last
-observed in-situ grade** forward. **The assumption is on the grade, never on the mass**: ore mass tracks
-production ([ADR 0023](docs/adr/0023-ore-grade-carried-past-the-crude-ore-feed.md)). _Avoid_: carrying
-the ore Mass itself (holds tonnage flat whatever was produced, and disagrees with the grade).
-
-**⚠ The grades in use are internal, not external.** Every `ore_grade` row the model consumes is *derived*
-from ICSG production and crude_ore allocated mass (ADR 0015). The **external** S&P factor series enters
-only as a fallback where ICSG production is absent; using its level would reintroduce the basis jump ADR
-0015 removed. _Avoid_: describing the ore-grade series as external data.
-
-**Feed semantics — ICSG vs BACI.** **ICSG** publishes production/usage statistics in **copper content
-(`CC`)**; its `Use` rows are **single-endpoint** (consumer known, producer open) ⇒ producer **fan-out**.
-**BACI** publishes **bilateral gross trade** in **`Mass`**. On a trade edge the ICSG-CC value is
-therefore a *fan artifact* and the BACI-Mass value is the real observation — for a leg the **re-export**
-netting did not change. _Avoid_: treating a per-edge ICSG-CC trade value as a measurement.
-
-**Trade-share fan weighting** ([ADR 0002](docs/adr/0002-single-endpoint-rows-fan-out-not-replicate.md)
-option D) — weighting ICSG's producer fan by BACI bilateral import shares instead of uniformly, so
-ICSG-CC inherits BACI's geography. Since [ADR
-0027](docs/adr/0027-re-exports-are-re-attributed-at-feed-time.md) those shares are read from the
-**netted** BACI version. The domestic leg (X==Y) carries the residual `usage − Σ imports` (in CC units).
-_Avoid_: including **Scrap** — it is an ICSG `Use` type but is **not traded**.
-
-**Re-export (re-attributed leg)** — tonnage a region imported and shipped on unchanged. BACI records it
-as **two** gross border crossings (`A→h`, `h→Z`). ADR 0027 moves it at feed time: the volume is split by
-the hub's own observed origin and destination shares onto direct `A→Z` legs. The two caps `T ≤ X` and
-`T ≤ I` are the safety property. _Avoid_: calling every hub leg a re-export — only the part the caps
-admit is one, and the rest stays in the **transit residual ledger**.
-
-**Re-import** — the `A→h→A` branch of a re-attribution: goods that left `A`, reached the hub and came
-back. It is dropped rather than booked, for the same reason **mapped self-trade** is: its root address is
-the domestic edge, which it is not a measurement of. Where `A` is `ROW` the same branch is third-country
-trade folded onto one aggregate, and is dropped identically.
-
-**Merchanting** — a title trade in a third country while the cargo sails elsewhere (BPM6 §10.41). Two
-shapes, and only one is netted: **both legs recorded** is an ordinary re-export and re-attributes in
-full; **inbound only** cannot be, because nothing leaves the hub to carry it. _Avoid_: reading a small
-`T` at a merchanting hub as a failure of the rule — it is the rule declining to invent a destination.
-
-**Transit residual ledger** — what the netting deliberately leaves behind, written per (product, region,
-year) beside the feed with a label. Before ADR 0027 this tonnage was the fan's silent **clip**; it is the
-same material, now named. _Distinct from_: the **Bounds-clip** above, which is an imputer's saturated
-fill. _Avoid_: reading the residual as an error.
-
-**ICSG aggregate row** — an ICSG source row that reports several countries together. Its members and
-their years are declared in the `icsg_aggregates` params input, never inferred from names; the ICSG clean
-step splits it to its member ([ADR 0032](docs/adr/0032-one-territory-one-label.md)). _Distinct from_:
-`excluded-aggregate`, the ledger label for ROW, a *root* region; and from `agg=true` pooling and Stage-2
-aggregation, which are unrelated. _Avoid_: "aggregate" alone.
-
-**Handover year** — the first year ICSG publishes both an aggregate row and the members it contains, the
-year after the declared member years. It states each member's share of the aggregate's series, and the
-aggregate row in it is a republication of its members. _Avoid_: summing the two forms in that year.
-
-**BACI-observed region** — a consumer region for which the BACI feed records at least one cross-region
-import (any traded sector, any year). The flag is what makes `Σ imports = 0` *informative*: for an
-observed region it means "sourced domestically", for a trade-blind one it means "we cannot see". Derived
-in `feedprep.trade_shares.baci_observed_regions()` from the BACI `F_root`. _Avoid_: treating a zero import
-sum as evidence without checking observability — that is how a 100 %-domestic pattern gets fabricated at
-the observation's confidence.
-
-**Trade-seed** — the trade `Fill` that sets the **CC** value of a *cross-region* import leg from its
-already-aggregated BACI **Mass** twin. It is the imputation-time complement of the trade-share fan. A
-route with no BACI Mass observation is left NaN (an honest flat-prior gap), never seeded to 0. See [ADR
+**Trade-seed** — the trade `Fill` that sets the **content** value of a *cross-region* import leg from its
+already-aggregated bilateral-trade **gross** twin. It is the imputation-time complement of the trade-share fan (a fan weighted by bilateral trade shares, in the [application glossary](scripts/GLOSSARY.md)). A
+route with no such gross observation is left NaN (an honest flat-prior gap), never seeded to 0. See [ADR
 0010](docs/adr/0010-trade-first-seeding-of-bilateral-flow-process-inputs.md). _Avoid_: reading a
-trade-seed CC as a new measurement.
+trade-seed content value as a new measurement.
 
-**Value-implied Cu fraction** — `unit_value(product) / unit_value(cathode)` within one trade feed, one
-year. It is a **consistency check between a feed's two fields**, not a property of the material: where it
-leaves the physical band the *quantity* is the field in doubt ([ADR
-0033](docs/adr/0033-baci-quantity-contradicts-its-own-value.md)). _Avoid_: reading it as a grade.
-
-**Traded (realized) vs tradable; `region_crossed`.** **Tradable** is a *sector capacity* — the four
-ICSG-fanned sectors (Cathode, Concentrate, Anode, Matte) whose Use edges *may* cross regions (above).
+**Traded (realized) vs tradable; `region_crossed`.** **Tradable** is a *sector capacity* — the sectors whose Use edges *may* cross regions, as the `tradable`
+mask declares (above).
 **Traded / inter-regional** is a *realized* per-edge property — the Use edge actually crossed a border
 (`region_from != region_to`) — captured as the boolean **`region_crossed`**. A Sankey's **traded-flow
 share** is this *realized* split. _Avoid_: reading "traded share" as the *tradable-sector* fraction — it
@@ -889,22 +744,16 @@ _Avoid_: equating it with **useful output** (which is net of waste).
 **Total input** — of a process or flow, the sum of **all its incoming edges** (incl. SB secondary and
 nature inputs) ≙ PIOLab `x′ = i·U + k·O + m·E`.
 
-**Useful output** — a process's total output **minus** the SB outflows it supplies (waste / SEM
+**Useful output** — a process's total output **minus** the SB outflows it supplies (waste / secondary
 residuals); i.e. its process→flow edges only ≙ PIOLab *useful output* (supply table `S`,
 `x_new = S·j = x − P·l − W·n`). _Avoid_: "total output" — useful output is net of waste.
 
 **Scale total** — a Type-2 **soft-sum** (`Σ aᵢ = c + ε`, free cone) whose RHS `c` is the model's **own
 prior** group-sum (`c = Σ f_agg`), used for **scale-preservation** against the homogeneous collapse — not
-to add information. Three families: **supply total output**, **use total output**, and the **scrap level
-anchor** below. _Avoid_: **control total** ([ADR
+to add information. Two families: **supply total output** and **use total output**; a case may add a
+data-gated **level anchor** of one input class of a node. _Avoid_: **control total** ([ADR
 0006](docs/adr/0006-scale-total-supersedes-external-control-total.md)); **anchor** / **coherence
 soft-sum**.
-
-**Scrap level anchor** — the third **scale total** family (`smelterscrap`, `directrefscrap`): a soft-sum
-stating the **level** of *one input class* of a node — the scrap ICSG reports entering `Smelting` and
-entering `CFR` — per region-year, **CC only**, and **only where a feed observed it**. It is the one `sum`
-family whose *row existence is data-gated*. _Avoid_: calling it a **total input** (that is *all* incoming
-edges — this is one class of them); reading the **absence** of a scrap-level row as a prohibition.
 
 **Contradicted flow node** — a Flow node whose **inflow** prior (`Process→Flow`) and **outflow** prior
 (`Flow→Process` + `Flow→SB`) cannot both hold under its own **hard** mass balance. Detected by
@@ -914,8 +763,8 @@ reconciliation, and the remedy is data-side. _Avoid_: reading a downstream expor
 node ([ADR 0019](docs/adr/0019-contradicted-flow-nodes-lose-anchor-authority.md)).
 
 **Anchor** — a Type-2 **soft-sum** row built by `SumConstraintBuilder.from_mask_anchor` that pins the group-sum
-of a masked edge family to the model's **own** Stage-2 prior: the supply / use **scale totals** and the
-**scrap level anchors**. Also the **no-data σ anchor** (ADR 0013), a σ rule on flat-prior edges. Neither
+of a masked edge family to the model's **own** Stage-2 prior: the supply / use **scale totals** and a case's
+**level anchors**. Also the **no-data σ anchor** (ADR 0013), a σ rule on flat-prior edges. Neither
 imports an external total, so neither is a **Control total** (removed): the word "anchor" is live in both
 uses and the *Avoid* on **Control total** concerns only the external-total reading.
 _Avoid_: "control total", "coherence soft-sum" for either.
@@ -937,12 +786,12 @@ topology); a PSUT is that graph **carrying solved values**. _Avoid_: calling the
 "PSUT" (the bare graph is the **SUT**); "SUT" for a numeric realisation.
 
 **Block** — the PSUT quadrant a directed edge belongs to, read off its endpoint entity kinds. `S`
-Process→Flow, `U` Flow→Process, `Y` Flow→SB·FD, `E` SB·Nature→Process, `O` SB·SEM→Process, `P`
-Process→SB·SEM, `W` Process→SB·Nature. Every admissible edge lands in exactly one block. _Avoid_: "mask"
+Process→Flow, `U` Flow→Process, `Y` Flow→SB (final-demand role), `E` SB (nature role)→Process, `O` SB (secondary role)→Process, `P`
+Process→SB (secondary role), `W` Process→SB (nature role). Every admissible edge lands in exactly one block. _Avoid_: "mask"
 for a block — the `supply`/`use` **masks** are rule-derived edge selections that straddle blocks.
 
-**Primary valuation** — the valuation a multi-valuation PSUT's views and plots default to (`primary`; copper:
-`CC`, the `content` role, ADR 0034); `valuation=` overrides it. A PSUT carries **every** valuation of
+**Primary valuation** — the valuation a multi-valuation PSUT's views and plots default to (`primary`; the
+`content` role, ADR 0034); `valuation=` overrides it. A PSUT carries **every** valuation of
 its structure in one table, and the realized `conc` is the ratio of two of them. _Avoid_: reading the structure's
 first-listed valuation (`Mass`) as the default; one PSUT per valuation.
 
@@ -1002,8 +851,8 @@ of the region), **PTB** `= imports − exports`, **DMI** `= DE + imports`, **DMC
 world `Σ RMC = Σ DE`. _Avoid_: comparing DMC (territorial, gross trade) with RMC (consumption-based,
 embodied) as if they measured the same thing.
 
-**Realized `conc`** — the *ex-post* concentration `CC/Mass` of an edge in the materialised PSUT, versus the
-parametric **concentration coefficient** input; the gap is solver slack. Ore grade is the Ore-sector instance.
+**Realized `conc`** — the *ex-post* concentration `content/gross` of an edge in the materialised PSUT, versus the
+parametric **concentration coefficient** input; the gap is solver slack. A grade is the instance on an extraction sector.
 _Avoid_: reading a realized≠parametric gap as an error (cf. the `conc_*_supply` z-violation — it is absorbed slack).
 
 ## Constraint identity vocabulary
@@ -1019,8 +868,7 @@ reserved word for the constraint-row `type` column (see Glossary §Entity `_Avoi
 _Avoid_: using `type` for an entity kind (that is **entity**: `Process` | `Flow` | `SB`).
 
 **variant** — the second identity slot: the *role* a constraint plays within its family
-(`massbal`; `usefulsupply` / `subentity` / `supplytotout` / `usetotout` / `smelterscrap` /
-`directrefscrap` / a user csv label for `sum`;
+(`massbal`; `usefulsupply` / `subentity` / `supplytotout` / `usetotout` / a user csv label for `sum`;
 `ratioeq` / `bound` for `ratio`). _Avoid_: "name" (collides with **Sector**, "the named instance").
 
 **Node-scoped vs set-scoped constraint** — a `massbal` or node-`sum` row balances **one node**, so its
@@ -1041,8 +889,8 @@ whitelisted for mixed-valuation rows. _Avoid_: reading a ratio's two valuations 
 an `SB` node, `nature | secondary | final_demand`, and the **valuation role**, `content | gross`
 (contained-metal mass vs gross product mass). The entity kinds `Process | Flow | SB` are reserved
 framework words, not roles. A case binds its labels to roles in its acc spec ([ADR
-0034](docs/adr/0034-roles-are-the-frameworks-labels-are-the-cases.md)). _Avoid_: reading a label (`SEM`,
-`CC`) as the concept.
+0034](docs/adr/0034-roles-are-the-frameworks-labels-are-the-cases.md)). _Avoid_: reading a label (a secondary-material
+label, a content valuation) as the concept.
 
 **Relation** — one linear relation over edges with a σ (`Σ αᵢ aᵢ sense c ± σ`) that exists before either
 stage consumes it, one object (`pysuto.relation.relation.Relation`) carrying its `sense` (`eq` / `le`,
@@ -1068,7 +916,7 @@ once and consumed by both stages. _Avoid_: "relation" for the source; "parameter
 **Fill** — one entry of a cascade: a relation source, a **rule** (`forward`: `b` from `a`;
 `backward`: `a` from `b`; `both`), a **writer scope** and an imputer id
 (`pysuto.relation.sources.Fill`), run by a `FillImputer` under a σ rule (`trade` or `parametric`).
-A case declares it as data, a `FillEntry`; copper's are `trade`, `conc` and `ore_grade`. _Avoid_:
+A case declares it as data, a `FillEntry`. _Avoid_:
 "imputer" for the entry (the imputer is what runs it).
 
 **Case** — one metal's complete declaration: an accounting structure (referenced by registry id), its
@@ -1110,7 +958,7 @@ fixture" (the per-test structures built in the tests), "test case", "demo".
 **Ground truth** — the balanced per-edge values a synthetic case is generated from, in every
 valuation and year; every `Process` and `Flow` node closes. Never a property of a real case: a
 real case has a prior and a posterior, and no truth to score them against. _Avoid_: "true value"
-for a copper edge; "truth" for the prior or the posterior.
+for an edge of a real case; "truth" for the prior or the posterior.
 
 **Synthetic feed** — a datafeed derived from a **ground truth**: reclassified into its own
 vocabulary, noisy at exactly its pedigree CV, with gaps and **planted defects**. It enters Stage 1
@@ -1148,14 +996,14 @@ penalty contexts, "row" always means **ROW** (Rest of World).
 ## Facility-level vocabulary
 
 Vocabulary of the facility-level extension of the account (REMASS second half; agreed 2026-11-10,
-nothing built yet). The country × sector account of the copper case is unchanged — the facility level
+nothing built yet). The country × sector account of a case is unchanged — the facility level
 nests under it.
 
-**Facility** — one physical site with a mass balance of its own: a mine, a smelter, a refinery. A
+**Facility** — one physical site with a mass balance of its own: a mine or a processing plant. A
 facility is a **region** nested in its country (Region = the geography of a node), so a facility
 node is an ordinary `(sector, entity, region)` triple and a transfer between two facilities is an
-ordinary use edge. _Avoid_: "company" (a facility's owner, not the site); "asset" (S&P's and
-Climate TRACE's word — it also names a financial stake); "plant" (excludes mines).
+ordinary use edge. _Avoid_: "company" (a facility's owner, not the site); "asset" (the data vendors' word — it also names a financial stake);
+"plant" (excludes mines).
 
 **Remainder facility** — the one facility per country × sector that carries the share of the
 country's flow no registered facility covers. _Avoid_: "other", "unallocated"; "residual" (a soft
@@ -1180,7 +1028,7 @@ country level aggregates nodes by region; a derived view, never a node of the ac
 a border crossing, with a mode (rail, road, pipeline, sea) and, where a statistic exists, a
 throughput; a **route** is the ordered chain of links an edge takes. Routing is a derived view on
 the reconciled edges, like the PIOT on the PSUT (ADR 0037). _Avoid_: "transport infrastructure"
-for one link; "hub" (a region whose trade is re-exported — see re-export netting); "node" for a
+for one link; "hub" (a region whose trade is re-exported — see **Re-export** in the [application glossary](scripts/GLOSSARY.md)); "node" for a
 port (a port is not a node of the account).
 
 ## Review vocabulary

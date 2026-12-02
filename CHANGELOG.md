@@ -62,6 +62,10 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   `json_dump`, `json_load`, `NpEncoder` (#262).
 
 ### Changed
+- The glossary splits by kind of code. `GLOSSARY.md` holds the terms of the library and names
+  no copper term, so it is a page of the documentation site. The 26 terms that only the
+  copper application uses are in `scripts/GLOSSARY.md`, in the same format. The Glossary
+  page leaves the exclusion list of the scope check (#331).
 - Input format: every selector cell has one wildcard set, `*`, `nan`, `none` and the empty
   string, case-folded, plus a `None` or NaN cell. Before, a params table knew `None` but not
   `none` or `NONE`, and a mask or acc-spec cell knew `nan` but not `none`. `same` stays a
