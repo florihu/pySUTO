@@ -48,7 +48,7 @@ Groups, after the 2026-10-19 inventories of method/results and SI:
      ablation beside it): active set per year, Birge ratio, calibration of the
      shifts, contraction by prior class with and without the scale totals
  11  limitations (discussion.md §5.5.2, method.md §3.2.8 until 2026-11-12): the mine chains kept where ICSG reports no
-     mine output, stock legs beyond |z| 5, the world producer stock change
+     mine output, stock-change legs beyond |z| 5, the world producer stock change
      against ICSG, the regions that carry the scale-total objective
  12  knob sweep: A6 and the exporter-retention criterion (ADR 0025) on the latest sweep whose base is the opt
      run, read from the tables ``scripts/sweep_diag.py`` writes to its ``diag/``
@@ -90,7 +90,7 @@ BASE_RUN       = "opt_20260916_124721_c4d1d944"
 BASE_RETOL_RUN = "opt_20260930_093914_523d57d7"
 NUMBERS_JSON   = "docs/manuscript/figs/numbers.json"
 NUMBERS_OUT    = "docs/manuscript/figs/manuscript_numbers.json"   # committed: the refresh's diff base
-Z_BIG          = 5.0                         # a stock leg beyond |z| 5 is a limitation (Discussion §5.5.2)
+Z_BIG          = 5.0                         # a stock-change leg beyond |z| 5 is a limitation (Discussion §5.5.2)
 PSC_FIRST_YEAR = 1996                        # ICSG reports no producer stock change for 1995
 EXCESS_MIN_KT  = 5.0                         # BACI exports above ICSG production (Discussion §5.5.2)
 REEXPORT_ANCHORS = ["Netherlands", "Malaysia", "Taiwan", "United Arab Emirates"]  # the re-export anchors

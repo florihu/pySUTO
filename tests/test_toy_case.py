@@ -420,9 +420,9 @@ def test_truth_diag_draws_its_three_figures_and_summarises(chain, tmp_path, caps
     board = toy_score.scoreboard(toy.ToyRun(chain["root"]), chain["ids"])
     paths = board.plot(str(tmp_path))
     assert [os.path.basename(p) for p in paths] == [
-        "truth_error_by_stage.png", "truth_calibration.png", "truth_residual_rank.png"]
+        "truth_error_by_stage.png", "truth_calibration.png", "truth_defect_rank.png"]
     assert all((tmp_path / os.path.basename(p)).stat().st_size > 0 for p in paths)
-    assert board.residual_rank()["planted"].iloc[0]
+    assert board.defect_rank()["planted"].iloc[0]
     errors = board.error_by_stage()
     assert list(errors.index) == ["feed", "aggregate", "prior", "reconciled"]
     assert errors.loc["reconciled", "median"] < errors.loc["prior", "median"]

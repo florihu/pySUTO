@@ -2,7 +2,7 @@
 
 The manuscript quotes the default posterior, not the #87 scale-total ablation built
 from the same opt run, and its limitations name the mine chains the solver keeps
-where ICSG reports no mine output, the stock legs beyond |z| 5 and the regions that
+where ICSG reports no mine output, the stock-change legs beyond |z| 5 and the regions that
 carry the scale-total objective.
 """
 from __future__ import annotations

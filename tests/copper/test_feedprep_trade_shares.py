@@ -574,7 +574,7 @@ def test_a_flow_groups_usage_comes_from_the_raw_rows_not_the_feed_run():
 def test_a_stock_change_the_raw_rows_no_longer_carry_is_not_fanned():
     """trade_shares v27's defect in #65: icsg v12 had a Korea Cathode→USC change
     in 2007 and v13 none, yet the feed run built from v12 still fanned it, so
-    47 stale weights were emitted.  A stale stock leg must give no rows, and a
+    47 stale weights were emitted.  A stale stock-change leg must give no rows, and a
     change only the raw rows carry must be fanned by its magnitude."""
     stale = _belgium_mesc(19.1)                      # the stale feed run's legs
     assert compute_trade_share_weights(stale, _raw([]), CONC, {"Belgium"}).empty
@@ -696,7 +696,7 @@ def test_the_edge_frame_pairs_each_cc_edge_with_its_mass_twin_by_the_roles():
     out = T.build_edges_frame(_acc(), FROOT, ["Cathode"], LABELS)
     fu = out[out["root_sector_to"] == "FU"].set_index("root_region_from")["baci_mass"]
     assert fu.to_dict() == {"Chile": 70.0, "China": 0.0}
-    # the stock leg reads its import pattern on the carrier (FU) leg
+    # the stock-change leg reads its import pattern on the carrier (FU) leg
     mesc = out[out["root_sector_to"] == "MESC"].set_index("root_region_from")["baci_mass"]
     assert mesc.to_dict() == {"Chile": 70.0, "China": 0.0}
 

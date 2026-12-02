@@ -942,7 +942,7 @@ def _stock_imputer(tmp_path, acc, stock_sectors):
 
 def test_flow_balance_never_writes_a_stock_leg(stock_acc, tmp_path):
     """Cathode node: supply 100, FU 80 known, MESC unknown. Without the guard the
-    balance books the 20 kt residual on the stock leg (the sink pre-baked into the
+    balance books the 20 kt residual on the stock-change leg (the sink pre-baked into the
     prior); with stock_sectors=("MESC",) the leg stays NaN for the net-stock seed."""
     seeds = {("CP", "Cathode", "CC", "2020"): 100.0, ("Cathode", "FU", "CC", "2020"): 80.0}
     e_mesc = stock_acc.eid("Cathode", "MESC", "CC")
@@ -955,7 +955,7 @@ def test_flow_balance_never_writes_a_stock_leg(stock_acc, tmp_path):
 
 
 def test_flow_balance_counts_a_missing_stock_leg_as_zero(stock_acc, tmp_path):
-    """Supply 100 known, FU and MESC unknown: the stock leg is non-writable and
+    """Supply 100 known, FU and MESC unknown: the stock-change leg is non-writable and
     counts as 0, so FU closes at 100 (symmetric with the cross-region tier)."""
     seeds = {("CP", "Cathode", "CC", "2020"): 100.0}
     e_fu, e_mesc = stock_acc.eid("Cathode", "FU", "CC"), stock_acc.eid("Cathode", "MESC", "CC")
@@ -968,7 +968,7 @@ def test_flow_balance_never_derives_supply_from_uses_that_include_a_missing_stoc
         stock_acc, tmp_path):
     """FU 80 known, MESC missing (counts as 0), CP→Cathode unknown: the balance must
     not write production = 80 from the uses — production is the recipe's job and a
-    missing stock leg's 0 is an expectation, not a report. Without a stock leg on the
+    missing stock-change leg's 0 is an expectation, not a report. Without a stock-change leg on the
     node (CSXEW: SXEW→CSXEW unknown, CSXEW→CP known) the supply closure still fires."""
     seeds = {("Cathode", "FU", "CC", "2020"): 80.0, ("CSXEW", "CP", "CC", "2020"): 30.0}
     imp = _stock_imputer(tmp_path, stock_acc, ("MESC",))

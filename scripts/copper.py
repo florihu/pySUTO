@@ -46,7 +46,7 @@ from pysuto.impute import (
     NetworkImputer,
     ScreenContext,
     ShareImputer,
-    StockLeg,
+    StockChangeLeg,
     TimeImputer,
     damp_leg_sigma,
     screen_contradicted_nodes,
@@ -62,7 +62,7 @@ from pysuto.logging import get_logger
 _log = get_logger(__name__)
 
 # Supply-chain order of the sectors for the problem panel (``ProblemStatsDiagnostic``);
-# sinks (FU, Tailings, Slag, WR, stock legs) sort after every chain sector.
+# sinks (FU, Tailings, Slag, WR, stock-change legs) sort after every chain sector.
 CHAIN_ORDER = ["CO", "Mining", "Ore", "MF", "SXEW", "Concentrate", "Smelting",
                "Matte", "CFR", "Anode", "ER", "CER", "CSXEW", "CP", "Cathode", "Scrap"]
 
@@ -379,14 +379,14 @@ def terminal(ctx) -> list:
         str(inputs.params.resolve("stock_bounds") / "params.csv"),
         legs = [
             # PSC base = total cathode production = CSXEW + CER inputs to CP.
-            StockLeg("transfer", ("CP", "Process", "PSC", "SB"),
-                     (("CSXEW", "Flow", "CP", "Process"),
-                      ("CER", "Flow", "CP", "Process"))),
+            StockChangeLeg("transfer", ("CP", "Process", "PSC", "SB"),
+                           (("CSXEW", "Flow", "CP", "Process"),
+                           ("CER", "Flow", "CP", "Process"))),
             # MESC/USC base = the co-located Cathode→FU consumption edge.
-            StockLeg("seed", ("Cathode", "Flow", "MESC", "SB"),
-                     (("Cathode", "Flow", "FU", "SB"),)),
-            StockLeg("seed", ("Cathode", "Flow", "USC", "SB"),
-                     (("Cathode", "Flow", "FU", "SB"),)),
+            StockChangeLeg("seed", ("Cathode", "Flow", "MESC", "SB"),
+                           (("Cathode", "Flow", "FU", "SB"),)),
+            StockChangeLeg("seed", ("Cathode", "Flow", "USC", "SB"),
+                           (("Cathode", "Flow", "FU", "SB"),)),
         ],
         scale_abs_floor = spec.STOCK_SHARE_SCALE_ABS_FLOOR,
         p               = spec.P_PROP,
