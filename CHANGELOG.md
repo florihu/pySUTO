@@ -122,6 +122,10 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
 - On Windows, the taker of a stale stage lock, and a holder releasing its lock, retry the
   removal for about a second while another process reads the lock file. Before, they
   failed with `PermissionError` (WinError 32) instead of taking or releasing it (#279).
+- `tools/refresh_tutorial.py` runs the notebook kernels on one BLAS thread with MKL's
+  compatible kernels. Stage 5's σ_a* of a fully determined edge is `sqrt(1 − κ)` with
+  `1 − κ` at rounding level, so the thread count moved the toy's printed σ and interval
+  lines by about 1e-6 relative between refreshes (#288).
 
 ## [0.1.1] - 2026-11-30
 

@@ -8,6 +8,9 @@ checked-out ``pysuto`` package directory, the home directory) to stable relative
 and writes the notebooks back into ``src/pysuto/tutorial/``. It fails, writing nothing,
 if a ``/home/``, the temporary folder or the home directory survives in any notebook.
 
+The kernels run with one BLAS thread and MKL's compatible kernels (``BLAS_PIN``), so a
+refresh does not depend on the machine's core count.
+
 Needs ``pip install -e ".[tutorial]"`` (nbclient comes with jupyter). Not shipped.
 
     python tools/refresh_tutorial.py [--keep-tmp]
@@ -17,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
@@ -30,6 +34,12 @@ from nbclient import NotebookClient
 REPO     = Path(__file__).resolve().parents[1]
 PKG_DEST = REPO / "src" / "pysuto" / "tutorial"
 TIMEOUT  = 900
+
+# Stage 5's σ_a* of a fully determined edge is sqrt(1 − κ) with 1 − κ at rounding level, so
+# the BLAS thread count and the CPU's kernel choice move the printed σ and interval lines
+# by about 1e-6 relative; the kernel runs on one thread with MKL's compatible kernels.
+BLAS_PIN = {"MKL_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1",
+            "MKL_CBWR": "COMPATIBLE"}
 
 
 def _variants(path) -> list:
@@ -70,6 +80,7 @@ def main(argv=None) -> int:
     if spec is None or spec.origin is None:
         raise SystemExit("pysuto is not installed: pip install -e '.[tutorial]'")
     pkg = Path(spec.origin).resolve().parent
+    os.environ.update(BLAS_PIN)                  # the kernels inherit it
     tmp = Path(tempfile.mkdtemp(prefix="pysuto-tutorial-")).resolve()
     work = tmp / "tut"
     subprocess.run([sys.executable, "-m", "pysuto", "tutorial", str(work)], cwd=tmp,
