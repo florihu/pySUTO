@@ -23,6 +23,7 @@ from sphinx.util import logging
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
 import api_surface  # noqa: E402
+import docs_notebook  # noqa: E402
 import docs_site  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -100,6 +101,57 @@ def _write_api_pages(app):
         with open(os.path.join(API_DIR, name + ".md"), "w", encoding="utf-8") as fh:
             fh.write(source)
 
+# ── Tutorial: the chapters are pages that show their stored outputs ───────────
+# The build never runs a notebook (``nb_execution_mode``). The reader draws the one
+# Plotly figure of chapter 06 from its stored JSON with the site's own plotly.min.js.
+extensions += ["myst_nb"]
+nb_execution_mode = "off"
+nb_custom_formats = {".ipynb": ["docs_notebook.read_notebook", {}]}
+TUTORIAL = "src/pysuto/tutorial"
+TUTORIAL_CHAPTERS = docs_notebook.tutorial_chapters(os.path.join(REPO_ROOT, TUTORIAL))
+include_patterns += [f"{TUTORIAL}/README.md", f"{TUTORIAL}/[0-9][0-9]_*.ipynb"]
+PAGES.update({f"{TUTORIAL}/README.md": f"{TUTORIAL}/README"})
+PAGES.update({f"{TUTORIAL}/{name}": f"{TUTORIAL}/{name[:-len('.ipynb')]}"
+              for name in TUTORIAL_CHAPTERS})
+TUTORIAL_PAGES = tuple(PAGES[f"{TUTORIAL}/{name}"] for name in TUTORIAL_CHAPTERS) + (
+    f"{TUTORIAL}/README",)
+
+
+def _tutorial_toctree(app, docname, source):
+    """List the chapters under the tutorial's README, which stays plain Markdown."""
+    if docname == f"{TUTORIAL}/README":
+        entries = "\n".join(name[:-len(".ipynb")] for name in TUTORIAL_CHAPTERS)
+        source[0] += f"\n\n```{{toctree}}\n:hidden:\n:maxdepth: 1\n\n{entries}\n```\n"
+
+
+def _add_download_link(app, doctree):
+    """Put a link to the chapter's ``.ipynb`` under its title."""
+    docname = app.env.docname
+    if not docname.startswith(f"{TUTORIAL}/") or docname == f"{TUTORIAL}/README":
+        return
+    section = doctree.next_node(nodes.section)
+    link = addnodes.download_reference(
+        "", "Download this chapter (.ipynb)", reftarget=docname.rsplit("/", 1)[1] + ".ipynb",
+        refdoc=docname, refexplicit=True)
+    section.insert(1, nodes.paragraph("", "", link))
+
+
+def _plotly_script(app, pagename, templatename, context, doctree):
+    """Load the site's plotly.min.js on a page that draws a Plotly figure."""
+    if 'class="pysuto-plotly"' in context.get("body", ""):
+        src = context["pathto"]("_static/plotly.min.js", 1)
+        context["body"] = f'<script src="{src}"></script>\n' + context["body"]
+
+
+def _copy_plotly_js(app, exception):
+    """Copy plotly.js from the ``plotly`` package into the built site's static files."""
+    if exception is None and app.builder.format == "html":
+        from plotly.offline import get_plotlyjs
+
+        with open(os.path.join(app.outdir, "_static", "plotly.min.js"), "w",
+                  encoding="utf-8") as fh:
+            fh.write(get_plotlyjs())
+
 # ── Theme: no analytics, no web font, no third-party script ───────────────────
 html_theme = "pydata_sphinx_theme"
 html_theme_options = {
@@ -118,6 +170,8 @@ SCOPE_EXCLUDED = ("docs/architecture", "docs/workflow", "GLOSSARY")
 # docstring ticket then also clears the application's terms from its docstrings.
 SCOPE_EXCLUDED += tuple(f"docs/site/api/{row}" for row in {e.row for e in _ENTRIES}
                         if _EXCLUSIONS[api_surface.unit_of(row)])
+# The tutorial's chapters and index are its own words, not method pages.
+SCOPE_EXCLUDED += TUTORIAL_PAGES
 # The one mention that passes, on Home only: the link to the application folder.
 SCOPE_ALLOWED = {"docs/site/index": ("the copper application",)}
 
@@ -190,5 +244,9 @@ def setup(app):
     app.connect("builder-inited", _warn_ref_fallback)
     app.connect("builder-inited", _write_api_pages)
     app.connect("doctree-read", _rewrite_links)
+    app.connect("source-read", _tutorial_toctree)
+    app.connect("doctree-read", _add_download_link, priority=400)
+    app.connect("html-page-context", _plotly_script)
+    app.connect("build-finished", _copy_plotly_js)
     app.connect("doctree-resolved", _check_scope)
     return {"parallel_read_safe": True}

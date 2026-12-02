@@ -29,5 +29,6 @@ The application folder is the example of a real case:
 Method <../architecture>
 Workflow <../workflow>
 Glossary <../../GLOSSARY>
+Tutorial <../../src/pysuto/tutorial/README>
 API reference <api/index>
 ```

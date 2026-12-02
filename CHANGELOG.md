@@ -26,6 +26,11 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   the strict build on a missing summary, `Parameters` entry or `Returns` section; the names
   that still lack them are listed per docstring unit in `docs/site/api_exclusions/`
   (`tools/api_surface.py`, #325).
+- The eleven tutorial chapters are pages of the documentation site, in chapter order under the
+  tutorial's README, with their stored outputs, a download link for each `.ipynb` and the
+  chapter 06 Sankey as an interactive Plotly figure that loads the site's own `plotly.min.js`.
+  The build never runs a notebook (`nb_execution_mode = "off"`) and does not edit one
+  (`tools/docs_notebook.py`, #324).
 - `pysuto.steps`: one `Step` table drives `python -m pysuto run`, `compare` and the CLI.
   The subcommands `feed`, `imp`, `const`, `opt`, `uncprop` and `psut` take `--case`,
   `--data-dir` and `--set KNOB=VALUE`, and print their run id (#244).
