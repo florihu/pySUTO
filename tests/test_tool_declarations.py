@@ -49,6 +49,12 @@ class TestRefreshTutorialPathRule:
         assert "~/data" in out
         assert "path:/path/to/tutorial/case.py" in out
 
+    def test_the_kernels_run_on_one_blas_thread_with_compatible_kernels(self, rt):
+        assert rt.BLAS_PIN["MKL_NUM_THREADS"] == "1"
+        assert rt.BLAS_PIN["OPENBLAS_NUM_THREADS"] == "1"
+        assert rt.BLAS_PIN["OMP_NUM_THREADS"] == "1"
+        assert rt.BLAS_PIN["MKL_CBWR"] == "COMPATIBLE"
+
     def test_a_surviving_home_or_temp_path_is_reported(self, rt, tmp_path):
         tmp = tmp_path / "pysuto-tutorial-x"
         assert rt.leaks("clean text", tmp) == []

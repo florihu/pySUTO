@@ -146,6 +146,10 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   - The edge index keeps `object` labels, and `clean_prices` casts `Unit` to `object` before
     it fills the unit labels.
   - The output on pandas 2.3.3 is unchanged.
+- `tools/refresh_tutorial.py` runs the notebook kernels on one BLAS thread with MKL's
+  compatible kernels. Stage 5's σ_a* of a fully determined edge is `sqrt(1 − κ)` with
+  `1 − κ` at rounding level, so the thread count moved the toy's printed σ and interval
+  lines by about 1e-6 relative between refreshes (#288).
 
 ## [0.1.1] - 2026-11-30
 
