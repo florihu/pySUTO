@@ -24,7 +24,7 @@ from __future__ import annotations
 import numpy as np
 
 from .edge_catalog import edge_catalog
-from .params import A_FIELDS, B_FIELDS, WILDCARD
+from .params import A_FIELDS, B_FIELDS, is_wildcard
 from .relation import TYPE_RATIO, Relation
 from .structure import ProcessRecipe
 
@@ -43,7 +43,7 @@ def match_side_edges(row, prefix: str, acc_struct) -> np.ndarray:
     mask = np.ones(len(ei_exp), dtype=bool)
     for col_key, ei_col, _ in fields:
         val = row.selectors[col_key]
-        if val in WILDCARD or val == "same":
+        if is_wildcard(val) or val == "same":
             continue
         mask &= (ei_exp[ei_col].astype(str).to_numpy() == val)
     return edge_ids_arr[mask]

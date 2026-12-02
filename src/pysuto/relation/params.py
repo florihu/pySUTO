@@ -13,6 +13,7 @@ in the log; a malformed accepted row raises.
 Public API
 ----------
 WILDCARD, A_FIELDS, B_FIELDS, SELECTOR_KEYS    Column schema constants
+is_wildcard(cell)                              The one wildcard test (re-export of masks)
 ParamRow                                       One typed params row
 read_params(path, accepts)                     The reader
 """
@@ -25,6 +26,7 @@ import numpy as np
 import pandas as pd
 
 from pysuto.logging import get_logger
+from pysuto.masks import WILDCARD_VALUES, is_wildcard
 from pysuto.unc import PedigreeScores
 
 logger = get_logger(__name__)
@@ -34,7 +36,9 @@ logger = get_logger(__name__)
 # Column schema
 # ---------------------------------------------------------------------------
 
-WILDCARD = {"*", "nan", "None", ""}
+# the one selector wildcard set, defined in pysuto.masks; ``same`` is the params-only
+# extension on top of it
+WILDCARD = WILDCARD_VALUES
 
 # A-selector field → (ei_exp column, counterpart column for "same" constraint)
 A_FIELDS = [
@@ -112,7 +116,7 @@ class ParamRow:
     @property
     def specificity(self) -> int:
         """Count of A-selector fields that are not wildcards (higher = more specific)."""
-        return sum(self.selectors[k] not in WILDCARD for k in _A_SPEC_KEYS)
+        return sum(not is_wildcard(self.selectors[k]) for k in _A_SPEC_KEYS)
 
     def require_nominal(self) -> float:
         """``value_nominal``, or ``ValueError`` where the cell is blank."""
@@ -152,7 +156,7 @@ def _text(cell) -> str:
 def _number(cell, column: str, param_id: str, default: float = np.nan) -> float:
     """A numeric cell; ``default`` where it is blank or a wildcard. Raises otherwise."""
     s = str(cell).strip()
-    if not s or s in WILDCARD:
+    if is_wildcard(s):
         return default
     try:
         return float(s)
@@ -167,10 +171,10 @@ def _parse_row(rec: dict) -> ParamRow:
     selectors = {}
     for k in SELECTOR_KEYS:
         v = str(rec.get(k, "*")).strip()
-        selectors[k] = "*" if v in WILDCARD else v
+        selectors[k] = "*" if is_wildcard(v) else v
 
     unc = str(rec.get("unc_type", "")).strip()
-    unc = "" if unc in WILDCARD else unc
+    unc = "" if is_wildcard(unc) else unc
     nominal = _number(rec.get("value_nominal", ""), "value_nominal", pid)
     sd      = _number(rec.get("value_sd", ""),      "value_sd",      pid)
     vmin    = _number(rec.get("value_min", ""),     "value_min",     pid)
@@ -234,7 +238,8 @@ def read_params(path, accepts) -> list:
     -------
     list of ParamRow, in file order.
     """
-    df = pd.read_csv(path, sep=None, engine="python", comment="#", dtype=str)
+    df = pd.read_csv(path, sep=None, engine="python", comment="#", dtype=str,
+                     keep_default_na=False, na_values=[""])
     for col in ("param_id", "param_type"):
         if col not in df.columns:
             raise ValueError(f"params file {path}: no {col!r} column")

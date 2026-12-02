@@ -17,7 +17,7 @@ from pysuto.acc import BALANCE_ENTITIES
 from pysuto.logging import get_logger
 from pysuto.lp import P_DEFAULT
 from pysuto.relation.param_relation import ParamRelationResolver, expand_edge_index
-from pysuto.relation.params import SELECTOR_KEYS, WILDCARD, ParamRow
+from pysuto.relation.params import SELECTOR_KEYS, ParamRow, is_wildcard
 from pysuto.relation.relation import Relation
 
 from .activation import SumPrior
@@ -399,9 +399,10 @@ class SumConstraintBuilder(BaseConstraintBuilder):
 
         def _read_cell(val, default):
             s = str(val).strip()
-            return default if s in ("", "nan", "None", "*") else float(s)
+            return default if is_wildcard(s) else float(s)
 
-        df = pd.read_csv(path, dtype=str).fillna("*")
+        df = pd.read_csv(path, dtype=str, keep_default_na=False,
+                         na_values=[""]).fillna("*")
         resolver = ParamRelationResolver(acc_struct)
         scope = cls._resolve_scope_mask(acc_struct, mask)
 
@@ -456,7 +457,7 @@ class SumConstraintBuilder(BaseConstraintBuilder):
                 grp["time"].astype(str).str.strip().unique().tolist()
                 if "time" in grp.columns else []
             )
-            if len(time_vals) == 1 and time_vals[0] not in WILDCARD:
+            if len(time_vals) == 1 and not is_wildcard(time_vals[0]):
                 spec_time = time_vals[0]
             else:
                 spec_time = None

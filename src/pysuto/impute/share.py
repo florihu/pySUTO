@@ -54,7 +54,7 @@ import numpy as np
 from pysuto.logging import get_logger
 from pysuto.lp import P_DEFAULT
 from pysuto.relation.edge_catalog import edge_catalog
-from pysuto.relation.params import WILDCARD, read_params
+from pysuto.relation.params import is_wildcard, read_params
 
 from .base import BaseImputer
 
@@ -153,7 +153,7 @@ class ShareImputer(BaseImputer):
             sector = row.selectors["b_sector_to"]
             region = row.selectors["b_region_to"]
             vmax   = row.value_max
-            if np.isnan(vmax) or region in WILDCARD or sector not in sectors:
+            if np.isnan(vmax) or is_wildcard(region) or sector not in sectors:
                 continue
             p95[(sector, region)] = abs(vmax)
         logger.info("ShareImputer.from_stock_bounds_csv: %d (sector,region) p95 entries",
