@@ -34,7 +34,7 @@ TOY_CONST = {
     "sigma_a_cv_min": 0.001, "sigma_a_abs_floor": 1e-06, "sigma_c_cv_min": 0.01,
     "sigma_c_abs_floor": 0.001, "nodata_anchor_cv": 0.05, "nodata_anchor_exclude": [],
     "ratio_sigma_rel_floor": 0.02, "ratio_scale_abs_floor": 1.0,
-    "massbal_mask": "massbal_scope", "stripping_ratio_hard": True, "hard_bands": False,
+    "massbal_mask": "massbal_scope", "stripping_ratio_hard": True, "hard_bands": True,
 }
 
 

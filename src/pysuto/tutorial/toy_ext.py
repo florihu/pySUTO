@@ -58,8 +58,7 @@ from pysuto.acc import AccountingStructure, read_acc_spec_dir
 from pysuto.acc_store import write_build_record
 from pysuto.tutorial import toy, toy_score, toy_world
 from pysuto.clarabel_backend import ClarabelBackend
-from pysuto.constraints import (BaseConstraintBuilder, ConstraintBlock, FlowBoundsBuilder,
-                                anchors)
+from pysuto.constraints import BaseConstraintBuilder, ConstraintBlock, anchors
 from pysuto.constraints.naming import ROW_META_COLS, build_constraint_id
 from pysuto.impute import BaseImputer
 from pysuto.input_registry import InputRegistries
@@ -306,16 +305,14 @@ def _solve_year(run: toy.ToyRun, const_run_id: str, year: str, gap_rel: float):
 
 
 def break_tolerance(run: toy.ToyRun, year: str = "2003", gap_rel: float = 1e-3,
-                    tight_gap_rel: float = 1e-6, bands: bool = True, top: int = 6,
-                    base: Optional[dict] = None, label: str = "toy_tolerance") -> dict:
+                    tight_gap_rel: float = 1e-6, top: int = 6,
+                    base: Optional[dict] = None) -> dict:
     """Solve ``year`` at relative gap ``gap_rel`` and at ``tight_gap_rel`` (ADR 0039) and
     compare the two period slices edge by edge, against each edge's prior σ.
 
-    Without ``bands`` the toy QP has no inequality cone: Clarabel solves its KKT system
-    directly (0 iterations) and both gaps return the same solution to the last digit.
-    With ``bands`` Stage 3 gains copper's non-negativity rows (``FlowBoundsBuilder``,
-    ADR 0039, a const run under ``label``), the interior-point iteration runs and the
-    gap decides where it stops.
+    The toy's Stage 3 carries copper's non-negativity rows (``FlowBoundsBuilder``, ADR
+    0039), so Clarabel's interior-point iteration runs and the gap decides where it
+    stops. Nothing is added to the base chain: its const run is solved twice.
 
     Returns
     -------
@@ -329,11 +326,6 @@ def break_tolerance(run: toy.ToyRun, year: str = "2003", gap_rel: float = 1e-3,
     base = base or base_ids(run)
     tree = run.tree
     const_id = base["const"]
-    if bands:
-        def builders(ctx) -> list:
-            return toy.builders(ctx) + [FlowBoundsBuilder()]
-        exp = run.variant(label, _with_builders(builders))
-        const_id = exp.stage3(base["imp"])
     loose, tight = (_solve_year(run, const_id, year, g)
                     for g in (gap_rel, tight_gap_rel))
     const = ConstraintRunRegistry(str(tree["const"])).load(const_id)

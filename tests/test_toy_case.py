@@ -267,8 +267,10 @@ def test_six_stages_run_into_a_run_tree_in_under_60_s(chain):
 def test_every_hard_row_closes_to_1e_10(chain):
     root, ids = chain["root"], chain["ids"]
     const = ConstraintRunRegistry(str(root / "proc" / "const")).load(ids["const"])
-    hard  = const.row_meta["is_hard"].to_numpy().astype(bool)
+    meta  = const.row_meta
+    hard  = meta["is_hard"].to_numpy().astype(bool) & (meta["type"] != "bound").to_numpy()
     assert hard.sum() == 180 + 15                 # mass balances + stripping rows
+    assert (meta["type"] == "bound").sum() == 420 - 30   # one per unsigned edge
     for t, res in OptimRunRegistry(str(root / "proc" / "opt")).load(ids["opt"]).items():
         assert res.solver_status == "solved"
         assert np.abs(res.residuals[hard[res.rows_t]]).max() <= 1e-10, t
@@ -279,7 +281,7 @@ def test_the_toy_registers_no_scale_totals(chain):
     only restated the hard Flow balances (largest |z| 5.3e-13) and are gone."""
     root, ids = chain["root"], chain["ids"]
     const = ConstraintRunRegistry(str(root / "proc" / "const")).load(ids["const"])
-    assert set(const.row_meta["type"]) == {"massbal", "ratio"}
+    assert set(const.row_meta["type"]) == {"massbal", "ratio", "bound"}
     assert not hasattr(toy.CASE.const, "SUM_SIGMA_FRACTION")
 
 
@@ -311,20 +313,36 @@ def test_the_planted_leg_is_recovered_inside_its_interval(chain):
 
 def test_stage5_coverage_of_the_420_edges_lies_in_its_recorded_band(chain):
     root, ids, acc = chain["root"], chain["ids"], chain["acc"]
-    truth   = toy_world.truth_vector(toy_world.truth(), acc)
-    covered = np.zeros(acc.n_edges, dtype=bool)
-    post    = UncPropRunRegistry(str(root / "proc" / "uncprop")).load(ids["uncprop"])
-    for ts in post.per_timestep.values():
-        cols = np.asarray(ts.cols_t)
-        covered[cols] = (ts.lower <= truth[cols]) & (truth[cols] <= ts.upper)
-    coverage = covered.mean()
+    board   = toy_score.scoreboard(toy.ToyRun(root), ids)
+    coverage = board.coverage()
     # Band fixed on the first run of this test (2026-11-11, seed 59): observed 0.936,
     # 393 of 420 edges inside their 95 % interval. Never loosen it. With copper's
     # cascade order (review of 9c797e3): 0.933, 392 of 420. After #60's hooks (the
-    # inert sum rows removed, one edge observed by two feeds): 0.943, 396 of 420.
-    assert coverage == pytest.approx(0.943, abs=0.003), coverage   # 396 of 420, ±1 edge
-    assert toy_score.scoreboard(toy.ToyRun(root), ids).coverage() \
-        == pytest.approx(coverage)
+    # inert sum rows removed, one edge observed by two feeds): 0.943, 396 of 420. With
+    # the non-negativity rows (#204): 0.938, 394 of 420, the 25-26 edges held at a bound
+    # (σ_a* = 0, truth 0) counted as covered within the solve tolerance.
+    assert coverage == pytest.approx(0.938, abs=0.003), coverage   # 394 of 420, ±1 edge
+    held = board.sigma_post == 0.0
+    assert held.sum() > 0 and board.covered()[held].all()      # 25-26 edges, by BLAS
+    truth   = toy_world.truth_vector(toy_world.truth(), acc)
+    post    = UncPropRunRegistry(str(root / "proc" / "uncprop")).load(ids["uncprop"])
+    inside  = np.zeros(acc.n_edges, dtype=bool)
+    for ts in post.per_timestep.values():
+        cols = np.asarray(ts.cols_t)
+        inside[cols] = (ts.lower <= truth[cols]) & (truth[cols] <= ts.upper)
+    assert inside[~held].mean() == pytest.approx(board.covered()[~held].mean())
+
+
+def test_a_posterior_flow_is_negative_only_on_the_signed_stock_change(chain):
+    """Non-negativity rows (ADR 0039): the signed edges carry none, so no other edge
+    of any year is left below zero by more than the solve tolerance (#204)."""
+    root, ids, acc = chain["root"], chain["ids"], chain["acc"]
+    a      = toy_score.global_vector(
+        OptimRunRegistry(str(root / "proc" / "opt")).load(ids["opt"]), "F_opt",
+        acc.n_edges)
+    signed = acc.bounds.l < 0.0
+    assert (a[~signed] >= -1e-6).all()
+    assert (a[signed] < -1e-9).sum() == 14                  # the draw-downs (seed 59)
 
 
 def test_the_psut_supply_and_use_blocks_balance_per_node(chain):
@@ -475,7 +493,8 @@ def test_the_exercise_checks_accept_the_reference_and_reject_a_wrong_answer(chai
         toy_score.check_2_1(root, sorted(gaps)[:1])
 
     n_hard, n_soft = toy_score._ref_3_1(root)
-    assert n_hard == 39 and n_soft > 0            # 36 mass balances + 3 stripping rows
+    # 36 mass balances + 3 stripping rows + 78 bounds
+    assert n_hard == 117 and n_soft > 0
     assert toy_score.check_3_1(root, n_hard, n_soft).startswith("✓ 3.1")
     with pytest.raises(AssertionError):
         toy_score.check_3_1(root, n_hard + 1, n_soft)

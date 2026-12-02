@@ -73,6 +73,15 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   no copper term, so it is a page of the documentation site. The 26 terms that only the
   copper application uses are in `scripts/GLOSSARY.md`, in the same format. The Glossary
   page leaves the exclusion list of the scope check (#331).
+- The toy's Stage 3 registers copper's non-negativity rows (`FlowBoundsBuilder`, ADR 0039):
+  a toy posterior is negative only on the signed stock change, Stage 4 iterates and Stage 5
+  reads an active set. `TruthDiag.covered()` counts an edge held at its bound
+  (`σ_a* = 0`) as covered when `a*` is within `BOUND_TOL` (1e-6) of the truth. The tutorial
+  chapters, the toy module and the notebooks' outputs follow. `toy_ext.break_tolerance`
+  loses its `bands` and `label` arguments: the base chain already iterates. `ToyRun.stage4`
+  takes the worker count that the driver resolves from the case's knobs, so both take the
+  same solve path: a serial run reuses the factorisation and stops at another point inside
+  the gap tolerance (#204).
 - Input format: every selector cell has one wildcard set, `*`, `nan`, `none` and the empty
   string, case-folded, plus a `None` or NaN cell. Before, a params table knew `None` but not
   `none` or `NONE`, and a mask or acc-spec cell knew `nan` but not `none`. `same` stays a
