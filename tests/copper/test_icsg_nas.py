@@ -1,7 +1,7 @@
 """
 test_icsg_nas.py
 ================
-Net addition to stock (NAS) from ICSG stock levels (#35, GLOSSARY.md).
+Net addition to stock (NAS) from ICSG stock levels (#35, scripts/GLOSSARY.md).
 
 A NAS is the difference between a stock level and the same series' level in
 the preceding year of the same vintage; it never straddles two vintages or a
@@ -97,7 +97,7 @@ def test_mesc_sums_every_exchange_at_one_location():
 
 
 def test_a_lone_total_is_producer_stock():
-    """China prints only a total; it is booked as PSC (GLOSSARY.md)."""
+    """China prints only a total; it is booked as PSC (scripts/GLOSSARY.md)."""
     df = net_addition_to_stock(_levels([
         ("China", "PMC", "Total", 2004, 30.0, 2014),
         ("China", "PMC", "Total", 2005, 47.0, 2014)]))

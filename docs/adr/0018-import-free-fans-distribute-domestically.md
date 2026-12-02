@@ -107,5 +107,5 @@ consumer region; it stays undistributed when BACI is blind to that region.**
   from the weights themselves, so after an ICSG change the documented order was exact only on a
   second pass (trade_shares v27 → v28 in REP `…issue65-icsg-stock-parse` §6). After any ICSG or
   BACI change: rebuild the trade shares, then the ICSG feed, then the Stage-2 chain — one pass.
-- Glossary: see **Unweighted fan** and **Trade-share fan weighting** in
-  [GLOSSARY.md](../../GLOSSARY.md).
+- Glossary: see **Unweighted fan** in [GLOSSARY.md](../../GLOSSARY.md) and
+  **Trade-share fan weighting** in [scripts/GLOSSARY.md](../../scripts/GLOSSARY.md).

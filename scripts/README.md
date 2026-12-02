@@ -9,6 +9,7 @@ The pipeline, the run ids and the knobs are in [docs/workflow.md](../docs/workfl
 | File | What it is |
 |---|---|
 | [copper.py](copper.py) | The copper case: `CASE`, the Stage 2 and Stage 3 model as one `CaseSpec`. Pass it as `--case scripts/copper.py`. The Stage 2 and 3 knobs are fields of its sections, and the sidecars record every one of them; the class attribute `RECORDS` renames a key and `imp_extra_config` and `const_extra_config` add the values that are no knob. |
+| [GLOSSARY.md](GLOSSARY.md) | The application's glossary: the terms that only copper's sources, feeds, labels, regions and products use, in the format of the [method's glossary](../GLOSSARY.md). |
 | [copper_labels.py](copper_labels.py) | The case's labels: `LABELS`, the one `TradeLabels` record that the trade-share and re-export algorithms of `feedprep` read, `ORE_GRADE_LABELS`, and the ids and scalars the builders and feed specs share. It imports no pandas and no other case module. |
 | [copper_inputs.py](copper_inputs.py) | What the two trade builders read from the registered inputs: the eff nominals, the raw-ICSG readers (usage, intake, production) and the parents of the trade-share weights. |
 | [copper_feed.py](copper_feed.py) | Stage 1 of the case, the feed side: the three `FeedSpec`s, the loaders and the observed zeros of the ICSG feed. |
@@ -175,9 +176,9 @@ scale-free one.
 
 ## Feeds, trade and re-exports in detail
 
-Each block names the application glossary term that it extends and keeps the modelling detail that the term leaves out.
+Each block names the term of the [application glossary](GLOSSARY.md) that it extends and keeps the modelling detail that the term leaves out.
 
-**Feed semantics — ICSG vs BACI.** (term of the application glossary)
+**Feed semantics — ICSG vs BACI.** ([GLOSSARY.md](GLOSSARY.md))
 
 - BACI trade is fully classified X→Y; it has no self-trade rows *at source* — but region folding
   creates **mapped self-trade** at root, so the feed is scoped to cross-region edges and never
@@ -185,7 +186,7 @@ Each block names the application glossary term that it extends and keeps the mod
 - A re-attributed leg is part observation, part inference, and carries the compounded σ ADR 0027
   defines.
 
-**Trade-share fan weighting** (term of the application glossary)
+**Trade-share fan weighting** ([GLOSSARY.md](GLOSSARY.md))
 
 - A group whose imports the netting exhausted is **withheld** (left undistributed) rather than
   fanned all-domestic: its `Σ imports = 0` is constructed, not observed, so ADR 0018's condition
@@ -209,7 +210,7 @@ Each block names the application glossary term that it extends and keeps the mod
 - Do not read a large domestic leg as evidence of domestic mining: before ADR 0024 it was the
   BACI-vs-ICSG shortfall.
 
-**Re-export (re-attributed leg)** (term of the application glossary)
+**Re-export (re-attributed leg)** ([GLOSSARY.md](GLOSSARY.md))
 
 - The two gross border crossings would be read by the accounting structure as two statements about
   *supply origin* — the second one false, since `h` produced nothing.
@@ -220,14 +221,14 @@ Each block names the application glossary term that it extends and keeps the mod
   (Kazakhstan cathode — no imports) has `T = 0` however large `E` is and is never netted. See [ADR
   0027](../docs/adr/0027-re-exports-are-re-attributed-at-feed-time.md).
 
-**Merchanting** (term of the application glossary)
+**Merchanting** ([GLOSSARY.md](GLOSSARY.md))
 
 - Both legs recorded: Switzerland concentrate, `I ≈ X`, no process.
 - Inbound only: Zambia→Switzerland/Singapore/Luxembourg anode, `X ≈ 0`.
 - Inbound-only legs stay gross and the QP keeps refusing them at the exporter's capacity
   ([`zambia-anode-phantom-trade`](../docs/rep/analysis_20260910_zambia-anode-phantom-trade.md)).
 
-**Transit residual ledger** (term of the application glossary)
+**Transit residual ledger** ([GLOSSARY.md](GLOSSARY.md))
 
 - The ledger is `reexport_ledger.csv`; its label is one of `pass-through`, `partial`,
   `ceiling-relabel`, `inbound-only[/no-process]`, `producer`, `icsg-gap`, `excluded-aggregate` (ROW
@@ -236,7 +237,7 @@ Each block names the application glossary term that it extends and keeps the mod
 - The Rotterdam effect (imports a hub never re-exports on the record) genuinely cannot be
   re-attributed from BACI alone.
 
-**Value-implied Cu fraction** (term of the application glossary)
+**Value-implied Cu fraction** ([GLOSSARY.md](GLOSSARY.md))
 
 - Refined cathode is ~99.99 % Cu, so its unit value *is* the copper price on that feed's own terms,
   and the ratio is what the product's recorded value implies about its recorded mass.
@@ -254,19 +255,19 @@ Each block names the application glossary term that it extends and keeps the mod
 - Do not read 0.15–0.20 as a defect: a value is net of payables and treatment charges, so real
   concentrate sits there. Do not read a fraction ≪ 0.20 as a low grade.
 
-**Re-import** (term of the application glossary)
+**Re-import** ([GLOSSARY.md](GLOSSARY.md))
 
 The dropped re-import volume is 467 kt CC over 1995–2024 (ADR 0027; REP `opt_20260915_111233_def72bc3`, Round L1).
 
-**Exchange location** (term of the application glossary)
+**Exchange location** ([GLOSSARY.md](GLOSSARY.md))
 
 The feed has 16 exchange-location regions.
 
 ## Grades and scrap in detail
 
-Each block names the application glossary term that it extends and keeps the modelling detail that the term leaves out.
+Each block names the term of the [application glossary](GLOSSARY.md) that it extends and keeps the modelling detail that the term leaves out.
 
-**Concentration coefficient (`conc`).** (term of the application glossary)
+**Concentration coefficient (`conc`).** ([GLOSSARY.md](GLOSSARY.md))
 
 - Examples of the Cu mass fraction of a sector's commodity, from the `conc` param: Cathode 0.9975,
   Anode 0.94, Matte 0.525, Concentrate 0.275.
@@ -274,7 +275,7 @@ Each block names the application glossary term that it extends and keeps the mod
   two grade classes: two simultaneous hard bands on the one `Scrap/SB` node intersected to ∅ and
   collapsed all scrap ([ADR 0012](../docs/adr/0012-scrap-one-mixed-grade-commodity.md)).
 
-**Smelter scrap · direct-to-refinery scrap.** (term of the application glossary)
+**Smelter scrap · direct-to-refinery scrap.** ([GLOSSARY.md](GLOSSARY.md))
 
 - In fifteen countries the two published figures are identical and the direct route is nil.
   Direct-to-refinery scrap is also minus any imported anode the region refines beyond its primary
@@ -289,7 +290,7 @@ Each block names the application glossary term that it extends and keeps the mod
   twice, and the anode anchor discharges the surplus by deleting concentrate. "Secondary" is not the
   model's SEM input class when ICSG means an output classification.
 
-**Scrap level anchor** (term of the application glossary)
+**Scrap level anchor** ([GLOSSARY.md](GLOSSARY.md))
 
 - The row exists only where a feed observed the level, which is what makes ADR 0025's σ floor
   unconditional for it. The anchor is needed because `Scrap` is an `SB` node: `Scrap→Process` edges
@@ -298,7 +299,7 @@ Each block names the application glossary term that it extends and keeps the mod
   about them was the `scrap_share` **band**, and a share band over a node with no throughput is
   satisfied trivially.
 
-**Recovered vs in-situ grade.** (term of the application glossary)
+**Recovered vs in-situ grade.** ([GLOSSARY.md](GLOSSARY.md))
 
 - The recovered grade is `1/factor`, the raw S&P number.
 - The model's `CO`/`Ore` **CC edges are in-situ** because they are production ÷ eff, matching the
@@ -312,7 +313,7 @@ Each block names the application glossary term that it extends and keeps the mod
 - Applying a recovered-basis grade to an in-situ edge is a systematic 1/eff error; so is citing
   these grades against literature head grades without converting.
 
-**Concentrate grade.** (term of the application glossary)
+**Concentrate grade.** ([GLOSSARY.md](GLOSSARY.md))
 
 - The one **global** row is 0.275, band [0.20, 0.35]. As a direct assay it may be read against
   industry figures (20–35 % Cu) as it stands.
@@ -323,14 +324,14 @@ Each block names the application glossary term that it extends and keeps the mod
 - Where export mass is under-recorded, a region's implied `(P−U)/X` absorbs the missing tonnage and
   returns values (0.6–0.9, and negatives elsewhere) that are not grades at all.
 
-**Grade band vs grade σ.** (term of the application glossary)
+**Grade band vs grade σ.** ([GLOSSARY.md](GLOSSARY.md))
 
 - The `ore_grade` grade rows therefore carry `unc_type = "sd"` with an explicit `value_sd` (ADR
   0028); tailings rows still use `min_max`. The other `unc_type` mode is `pedigree` (σ = nominal ·
   Laner total CV).
 - Narrowing a `min_max` band when you only meant to move the wall is a mistake to avoid.
 
-**Grade carried past the ore feed.** (term of the application glossary)
+**Grade carried past the ore feed.** ([GLOSSARY.md](GLOSSARY.md))
 
 - The `crude_ore` feed ends in 2022; ICSG production ends in 2024.
 - The carried grade has `src=carry` and a band of ±20 % instead of ±10 %; the NetworkImputer then
@@ -339,7 +340,7 @@ Each block names the application glossary term that it extends and keeps the mod
 - Running any Mass extrapolator *after* the network cascade is also to avoid: it fills the boundary
   leg only, leaves the chain behind it at flat-prior zero and drops its anchor rows.
 
-**⚠ The grades in use are internal, not external.** (term of the application glossary)
+**⚠ The grades in use are internal, not external.** ([GLOSSARY.md](GLOSSARY.md))
 
 - The external S&P factor series
   (`data/input/params/ore_grade/current/all_integrated_est_fac_2024-07-04.csv`) is the basis of
@@ -354,9 +355,9 @@ Each block names the application glossary term that it extends and keeps the mod
 
 ## Regions, vintages and zeros in detail
 
-Each block names the application glossary term that it extends and keeps the modelling detail that the term leaves out.
+Each block names the term of the [application glossary](GLOSSARY.md) that it extends and keeps the modelling detail that the term leaves out.
 
-**Observed zero** (term of the application glossary)
+**Observed zero** ([GLOSSARY.md](GLOSSARY.md))
 
 The ICSG feed gives one to a **non-producer**'s domestic concentrate leg at
 trade-share weight 0, priced like the **net-stock seed** on the usage its fans distribute, and to
@@ -365,21 +366,21 @@ ICSG's reporting resolution
 ([ADR 0024](../docs/adr/0024-fan-domestic-leg-bounded-by-own-production.md) amendments). A zero weight
 in a producer, where imports exceed usage, is a residual, not an observation, and stays imputable.
 
-**ICSG aggregate row** (term of the application glossary)
+**ICSG aggregate row** ([GLOSSARY.md](GLOSSARY.md))
 
 An example is "Scandinavia" for Sweden, Finland and Norway until 2003.
 
-**Handover year** (term of the application glossary)
+**Handover year** ([GLOSSARY.md](GLOSSARY.md))
 
 For Scandinavia the handover year is 2004.
 
-**`row` mask** (term of the application glossary)
+**`row` mask** ([GLOSSARY.md](GLOSSARY.md))
 
 The registered input mask is `data/input/mask/row/`.
 
 ## Copper numbers behind the method pages
 
-The method pages state each fact below in general form. A line here gives the copper form with its source: the ADR, or the REP with its run id. Each number is relative to the run that the source names.
+The method pages state each fact below in general form. A line here gives the copper form with its source: the ADR, or the REP with its run id. Each number is relative to the run that the source names. The labels of copper for the method's terms (sectors, valuations, blocks, stock-change legs) are in [Copper's labels for the method's terms](GLOSSARY.md#coppers-labels-for-the-methods-terms).
 
 **Stage 1 and the feeds**
 
@@ -399,7 +400,7 @@ The method pages state each fact below in general form. A line here gives the co
 - **Flat prior.** The ~40 k edges with σ collapsed to 0 belonged to the copper chain of the REP `analysis_optim_const_copper_20260513_091054_65b9133e_20260513_112419.md`.
 - **TimeImputer scope.** The copper driver scopes the `TimeImputer` to same-region edges (ADR 0026).
 - **Trade-seed.** The trade-share fan of copper distributes ICSG-CC by BACI geography, and trade-seed reads the BACI-Mass observation. BACI is a complete matrix. Before ADR 0026 the unscoped interpolator invented 9,215 Mass legs, 20,252 kt of trade, and 75 % of it survived into the posterior (ADR 0026; REP `opt_20260915_103911_38b3fffc`, Round L0).
-- **Recipe labels.** Smelting and CFR consume Scrap, so `product = eff·(Concentrate/Matte + Scrap)` (ADR 0005). CP has the parallel routes CER and CSXEW. Mining has no `eff` row, and its `WR` satellite output follows the stripping ratio. CP has no `eff` row either, so the recipe writes its SEM output `PSC` as 0 on every unreported region-year (ADR 0041). The slag, tailings and `WR` flows are the SEM residual outputs.
+- **Recipe labels.** Smelting and CFR consume Scrap, so `product = eff·(Concentrate/Matte + Scrap)` (ADR 0005). CP has the parallel routes CER and CSXEW. Mining and CP have no `eff` row, so the recipe writes the SEM output `PSC` of CP as 0 on every unreported region-year (ADR 0041).
 - **Bounds clip.** The clipped residual of the glossary example is `Ore→SXEW = Mining→Ore − Ore→MF`, in a region with little or no SXEW.
 
 **Stage 3**
@@ -409,11 +410,11 @@ The method pages state each fact below in general form. A line here gives the co
 - **Scale total.** The 0.3 kt floor is the rounding σ of the integer-kt ICSG and crude_ore values (ADR 0025).
 - **Contradicted flow node.** Russia 1995: inflow 545 kt CC from ICSG concentrate use against outflow 50.8 kt CC from an under-reported ICSG refining series. The smelting chain collapsed (REP `opt_20260908_101628_420a30dc`, Round E; ADR 0019). Anode exports are produced by CFR from matte, so they raise the matte requirement (ADR 0019).
 - **Anchor placement.** ICSG smelter production ÷ `eff_Smelting` is the concentrate entering `Smelting` (one stage). ICSG refined production ÷ `eff_ER` is the anode entering `ER` (one stage). Dividing the refined series by `eff_CFR·eff_ER` placed it two stages back, on the matte entering `CFR`, and so assumed that every anode a region makes is refined at home, which is false for anode and blister exporters (ADR 0021).
-- **Stock changes.** The user and exchange stock-change legs are `Cathode→USC` and `Cathode→MESC`, the producer's is `CP→PSC`. The net-stock seed is `σ = max(0.01·|co-located Cathode→FU flow|, 0.3 kt)`. The stock-bound rows are in `data/input/params/stock_bounds/current/params.csv`. A seed on `PSC` at 1 % of `CP→Cathode` absorbed 272 kt/yr and was rejected (ADR 0041; REP `opt_20261005_134720_ee69cda9`, psc-mass-prior). The exchange-location `MESC` legs at σ ≈ 553 kt were a free sink (ADR 0040; REP `opt_20260930_092111_e3e0677d`, mesc-usc-stock-sink).
+- **Stock changes.** The net-stock seed is `σ = max(0.01·|co-located Cathode→FU flow|, 0.3 kt)`. The stock-bound rows are in `data/input/params/stock_bounds/current/params.csv`. A seed on `PSC` at 1 % of `CP→Cathode` absorbed 272 kt/yr and was rejected (ADR 0041; REP `opt_20261005_134720_ee69cda9`, psc-mass-prior). The exchange-location `MESC` legs at σ ≈ 553 kt were a free sink (ADR 0040; REP `opt_20260930_092111_e3e0677d`, mesc-usc-stock-sink).
 
 **Stage 4**
 
-- **Forced deletion.** Copper leaves a mine node only as domestic smelter intake `U` or as export mass `X` times a grade that the hard cone caps at 0.35, so `cap = 0.35·X + U`.
+- **Forced deletion.** The grade cap `g` of the glossary is 0.35, the hard cone of the concentrate grade.
 - **Solve times.** The Stage 4 section states the solve times of copper: 30 periods on 8 cores took about 12 min, of which the first-period probe took about 7 min (REP `opt_20261014_132742_1635b787`, issue 71, parallel solve). The later times of the section are in the sidecar of each opt run.
 
 **Stage 6**

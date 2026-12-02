@@ -64,8 +64,12 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
 ### Changed
 - `docs/architecture.md` and `docs/workflow.md` describe the library for any case. The
   passages about copper, its sources and its numbers moved to the application README
-  (`scripts/README.md`, *Method notes*), the examples use the toy, and the scope check now
-  covers both pages (#330).
+  (`scripts/README.md`), the examples use the toy, and the scope check now covers both
+  pages (#330).
+- The glossary splits by kind of code. `GLOSSARY.md` holds the terms of the library and names
+  no copper term, so it is a page of the documentation site. The 26 terms that only the
+  copper application uses are in `scripts/GLOSSARY.md`, in the same format. The Glossary
+  page leaves the exclusion list of the scope check (#331).
 - Input format: every selector cell has one wildcard set, `*`, `nan`, `none` and the empty
   string, case-folded, plus a `None` or NaN cell. Before, a params table knew `None` but not
   `none` or `NONE`, and a mask or acc-spec cell knew `nan` but not `none`. `same` stays a

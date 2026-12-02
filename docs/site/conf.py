@@ -57,9 +57,9 @@ html_theme_options = {
 lexers["jsonc"] = JsonLexer()
 
 # ── Scope check: method pages name no term of the application ─────────────────
-# The pages that are not case-neutral yet: the check skips them, and a page leaves the
-# list when it names no term of the application.
-SCOPE_EXCLUDED = ("GLOSSARY",)
+# The pages that are not case-neutral: the check skips them. The list is empty, so the
+# check covers every page; a page joins the list only to wait for its cleanup.
+SCOPE_EXCLUDED = ()
 # The one mention that passes, on Home only: the link to the application folder.
 SCOPE_ALLOWED = {"docs/site/index": ("the copper application",)}
 
