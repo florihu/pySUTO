@@ -110,7 +110,7 @@ Supply–use-table reconciliation (copper application): a σ-weighted QP solved 
 - Run ids are `{feed|imp|const|opt|uncprop|psut|sweep}_{YYYYMMDD_HHMMSS}_{8hex}`; feed runs embed the feed name (`feed_<feed_id>_…`).
 - Per-stage `registry.json` is a trimmed index. Lineage lives in each run's `metadata.json` (`parents.inputs` = input versions, `parents.upstream` = parent run ids) — read the sidecar for provenance.
 - Feed build order is load-bearing (ADR 0024, 0027, 0030 am.) and lives once, as the table `STEPS` in `scripts/copper_stage1.py` (rendered in `scripts/README.md`, *Stage 1*): each step with its reads, writes and guard, the hook's automatic rows and the manual ones (BACI parse, gross registration, `icsg_clean.py --to-feed`, `build_ore_grade.py`, whose checks the hook runs first). `build_ore_grade.py` feeds back into `icsg_feed.py`'s observed zeros (`docs/architecture.md` Stage 1). Hand runs of the builders and `icsg_clean.py` take the stage lock. The netting refuses an ICSG input parsed against another N (#63); `icsg_feed.py` refuses trade-share weights whose `parents.json` names another BACI feed run or input version (#53; stale ones once cost 6.2 pp of z²).
-- `opt --prior-mode` and `stages.run_opt` default to `cold`; the `Solver` class defaults to `warm`. Trust the sidecar's `prior_mode`.
+- `opt --prior-mode`, `stages.run_opt` and the `Solver` class default to `cold`; `warm` is opt-in (ADR 0009 am.). Trust the sidecar's `prior_mode`.
 
 ## Environment & commands
 
