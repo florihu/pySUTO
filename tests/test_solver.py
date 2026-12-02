@@ -566,7 +566,7 @@ class TestEngineToSolverIntegration:
             assert r.convergence["reused"] is False
 
     def test_block_path_warm_start_chains_posterior(self, tmp_path, monkeypatch):
-        """Block-path warm start stores the per-period prior on
+        """Block-path warm prior stores the per-period prior on
         each OptimResult and chains it: a_prior(t>0) == a_post(t-1)."""
         import dataclasses
         acc, cr, storage_dir = self._build_real_run(tmp_path)

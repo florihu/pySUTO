@@ -523,7 +523,7 @@ set (a hub is a region whose trade the re-export netting re-attributes); "transi
 ## Defect, residual & violation vocabulary
 
 **a_prior (warm-start prior)** — the per-**period** prior mean the optimiser uses for year `t`. Under
-`prior_mode='warm'` (the `Solver` class default) it is genuinely the *previous* year's posterior:
+`prior_mode='warm'` (opt-in; the `Solver` class and every driver default to `'cold'`) it is genuinely the *previous* year's posterior:
 `a_prior(t0) = f_agg` (the cold seed), `a_prior(t) = a_post(t-1)` for `t > 0`. Under `prior_mode='cold'`
 every year uses its own cold seed `f_agg(t)`. _Avoid_: reading `ConstraintRun.a0` as the per-year prior —
 `a0` is the global (time-replicated) cold vector; the year's prior is `a_prior`.

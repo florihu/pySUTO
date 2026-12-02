@@ -152,15 +152,15 @@ class Solver:
 
     QP variables (#33)
     ------------------
-    ``qp_variables='flows'`` solves for ``a``: ``q = −2·Σ_a^{-1}·a_prior``
-    and the backend's cost is J − Σ(a_prior/σ_a)². ``'defects'`` (the default, as in the
-    drivers) solves the same QP for the defect ``d = a − a_prior`` (same P and A, ``q = 0``, ``b = c − G·a_prior``), so
-    its cost is J itself. ``F_opt`` comes back as ``a_prior + d`` and ``objective`` in
-    the flows convention (J − Σ(a_prior/σ_a)²) either way; ``convergence`` and
-    ``iter_history`` keep the backend's own cost. gap_rel's denominator is that cost, so
-    the same ``tol_gap_rel`` is ~10× tighter in absolute terms under ``'defects'``
-    (J ≈ 1e5 against |J − Σ(a_prior/σ_a)²| ≈ 1e6 on copper). The feasibility probe has
-    no σ-weighted cost.
+    ``qp_variables='flows'`` solves for ``a``: ``q = −2·Σ_a^{-1}·a_prior`` and the
+    backend's cost is J − Σ(a_prior/σ_a)². ``'defects'`` (the default, as in the drivers)
+    solves the same QP for the defect ``d = a − a_prior`` (same P and A, ``q = 0``,
+    ``b = c − G·a_prior``), so its cost is J itself. ``F_opt`` comes back as
+    ``a_prior + d`` and ``objective`` in the flows convention (J − Σ(a_prior/σ_a)²)
+    either way; ``convergence`` and ``iter_history`` keep the backend's own cost.
+    gap_rel's denominator is that cost, so the same ``tol_gap_rel`` is ~10× tighter in
+    absolute terms under ``'defects'`` (J ≈ 1e5 against |J − Σ(a_prior/σ_a)²| ≈ 1e6 on
+    copper). The feasibility probe has no σ-weighted cost.
     """
 
     def __init__(
