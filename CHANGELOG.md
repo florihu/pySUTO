@@ -93,7 +93,8 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
 ### Removed
 - The `--primary` flag of `python -m pysuto psut` and the `primary` parameter of
   `stages.run_psut`: `--set PRIMARY=VALUATION` is the one way to set the valuation the
-  views default to (#342).
+  views default to, and `timesteps` moves up to the fourth positional parameter of
+  `run_psut` (#342).
 - The scripts `acc.py`, `collect_aggregate_impute.py`, `constraints.py`, `run_solver.py`,
   `uncertainty_propagation.py`, `psut.py`, `solver_stats.py`, `solve_diag.py` and
   `uncprop_diag.py`. Their subcommands: `acc`, `imp`, `const`, `opt`, `uncprop`, `psut`,
