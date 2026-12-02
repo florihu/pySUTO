@@ -59,6 +59,36 @@ class TestResolveLink:
             _link("../../etc/passwd")
 
 
+TRACKED = D.tracked_paths(["README.md", "src/pysuto/acc.py", "scripts/a/b.py"])
+
+
+def _checked(href, source="README.md"):
+    return D.resolve_link(href, source, PAGES, REPO, "v1.2.3", TRACKED)
+
+
+class TestTrackedCheck:
+    def test_tracked_file_goes_to_github(self):
+        assert _checked("src/pysuto/acc.py").kind == "external"
+
+    def test_folder_with_a_tracked_file_under_it_goes_to_github(self):
+        assert _checked("scripts/").target == f"{REPO}/tree/v1.2.3/scripts"
+        assert _checked("scripts/a/").kind == "external"
+
+    def test_missing_file_raises(self):
+        with pytest.raises(ValueError, match="not a tracked file"):
+            _checked("nope.md")
+
+    def test_untracked_folder_raises(self):
+        with pytest.raises(ValueError, match="not a tracked file"):
+            _checked("data/")
+
+    def test_page_link_needs_no_tracked_entry(self):
+        assert _checked("docs/architecture.md").kind == "page"
+
+    def test_no_tracked_set_skips_the_check(self):
+        assert _link("nope.md").kind == "external"
+
+
 COPPER_TEXT = "The BACI and ICSG feeds are built by copper_feed."
 
 

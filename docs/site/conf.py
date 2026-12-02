@@ -83,6 +83,19 @@ def _build_ref() -> tuple[str, bool]:
 BUILD_REF, REF_IS_FALLBACK = _build_ref()
 
 
+def _tracked() -> "frozenset | None":
+    """Return the tracked paths (``git ls-files``), or ``None`` without git metadata."""
+    try:
+        out = subprocess.run(["git", "ls-files", "-z"], cwd=REPO_ROOT, check=True,
+                             capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return docs_site.tracked_paths(n for n in out.stdout.split("\0") if n)
+
+
+TRACKED = _tracked()
+
+
 def _repo_path(app, node) -> str:
     """Repo-relative path of the file a node was parsed from (an included file too)."""
     source = node.source or app.env.doc2path(app.env.docname)
@@ -97,7 +110,7 @@ def _rewrite_links(app, doctree):
             continue
         try:
             link = docs_site.resolve_link(href, _repo_path(app, ref), PAGES, REPO_URL,
-                                          BUILD_REF)
+                                          BUILD_REF, TRACKED)
         except ValueError as err:
             logger.warning(str(err), location=ref)
             continue
@@ -117,6 +130,9 @@ def _warn_ref_fallback(app):
     if REF_IS_FALLBACK:
         logger.warning("no git metadata and no PYSUTO_DOCS_REF: links to GitHub use the "
                        "ref 'main'")
+    if TRACKED is None:
+        logger.warning("no git metadata: links to GitHub are not checked against the "
+                       "tracked files")
 
 
 def _check_scope(app, doctree, docname):
