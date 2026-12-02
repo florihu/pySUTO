@@ -14,6 +14,9 @@ Stage 5 now also stores each year's `lower_bound` and `keep` (#256). The check c
 the milestone are in `docs/rep/` (the architecture-fixes check REP).
 
 ### Added
+- CI builds the documentation site strictly on every push (the `docs` job), and
+  `.readthedocs.yaml` builds it on Read the Docs with the same command. `[project.urls]`,
+  README.md and README_PYPI.md link the site (#322).
 - The documentation site (`docs/site/`, built with Sphinx): the pages Home (the README's
   general sections), Method (`docs/architecture.md`), Workflow (`docs/workflow.md`) and
   Glossary (`GLOSSARY.md`), with their math and heading anchors. A relative link goes to a

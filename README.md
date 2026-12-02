@@ -214,6 +214,8 @@ python -m sphinx -b html -c docs/site -W --keep-going -n . build/docs
 
 - **Pages.** Home is the general sections of this README: the parts between its `<!-- docs-site: … -->` comments. Method is [docs/architecture.md](docs/architecture.md). Workflow is [docs/workflow.md](docs/workflow.md). Glossary is [GLOSSARY.md](GLOSSARY.md). The site covers the library, not the copper application.
 - **Links.** A relative link to a page resolves to the page. A relative link to any other tracked file or folder goes to GitHub, at the commit of the build. The environment variable PYSUTO_DOCS_REF names another tag or commit. `tools/docs_site.py` holds the rule.
+- **Versions.** The site is at <https://pysuto.readthedocs.io/>. `latest` follows `main`. `stable` and one frozen version for each release tag start at `v1.0.0`. The 0.x tags stay inactive.
+- **CI.** The `docs` job of [.github/workflows/ci.yml](.github/workflows/ci.yml) runs the build command above on every push and pull request, and fails on a warning. [.readthedocs.yaml](.readthedocs.yaml) runs the same command on Read the Docs. A tag build there sets PYSUTO_DOCS_REF to the tag.
 - **Scope.** The build fails when a method page names a term of the application. The exclusion list in [docs/site/conf.py](docs/site/conf.py) names the pages that are not case-neutral yet.
 
 ---
@@ -231,6 +233,7 @@ To cite pySUTO, use [CITATION.cff](CITATION.cff). GitHub shows it under "Cite th
 ## Links
 
 - Source and issues: <https://github.com/florihu/pySUTO>
+- Documentation: <https://pysuto.readthedocs.io/>
 - Package: <https://pypi.org/project/pysuto/>
 - Architecture: [docs/architecture.md](docs/architecture.md) · Workflow: [docs/workflow.md](docs/workflow.md) · Glossary: [GLOSSARY.md](GLOSSARY.md)
 - References (Laner et al. 2016; Lenzen et al. 2009; Pauliuk et al. 2019): [docs/architecture.md](docs/architecture.md#references)
