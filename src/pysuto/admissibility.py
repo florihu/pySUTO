@@ -113,8 +113,10 @@ def edge_index_from_pairs(pairs: NodePairTable, time_range, valuation) -> pd.Dat
         "edge_id":   np.arange(n_edges, dtype=np.int64),
         "from_id":   np.repeat(pairs.from_id, per_pair),
         "to_id":     np.repeat(pairs.to_id, per_pair),
-        "time":      np.tile(np.repeat(times, n_v), len(pairs.from_id)),
-        "valuation": np.tile(vals, len(pairs.from_id) * n_t),
+        # object, not the pandas 3 string dtype: the labels stay Python strings
+        "time":      pd.Series(np.tile(np.repeat(times, n_v), len(pairs.from_id)),
+                               dtype=object),
+        "valuation": pd.Series(np.tile(vals, len(pairs.from_id) * n_t), dtype=object),
     })
 
 

@@ -138,8 +138,11 @@ def clean_flows(sheet):
     # Some cells hold two types, separated by a line break: Type and Value split together
     split_re = r"_x000d_\n|\n"
 
-    df["Type"]  = df["Type"].astype(str).str.split(split_re)
-    df["Value"] = df["Value"].astype(str).str.split(split_re)
+    # map(str), not astype(str): a missing cell becomes the text "nan" on every pandas
+    # line, where the pandas 3 string dtype would keep it missing and the split would
+    # return no list
+    df["Type"]  = df["Type"].map(str).str.split(split_re)
+    df["Value"] = df["Value"].map(str).str.split(split_re)
 
     # pad the Value lists to the Type lists so the explode stays aligned
     df["Value"] = df.apply(

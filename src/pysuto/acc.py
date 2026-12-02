@@ -1355,7 +1355,9 @@ class AccountingStructure:
                 self.node_to_id[key] = node_id
                 self.id_to_node[node_id] = key
                 if has_sub:
-                    entity_sub_by_id[node_id] = node["entity_sub"]
+                    sub = node["entity_sub"]
+                    # a missing label is None whatever the pandas string dtype stores
+                    entity_sub_by_id[node_id] = None if pd.isna(sub) else sub
                 node_id += 1
 
         self.n_nodes  = node_id
@@ -1365,7 +1367,7 @@ class AccountingStructure:
             self.id_to_node, orient="index", columns=["sector", "entity", "region"]
         )
         if has_sub:
-            self.node_index["entity_sub"] = pd.Series(entity_sub_by_id)
+            self.node_index["entity_sub"] = pd.Series(entity_sub_by_id, dtype=object)
         else:
             self.node_index["entity_sub"] = None
         self.logger.info(f"Total nodes: {self.n_nodes}")
