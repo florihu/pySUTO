@@ -46,7 +46,8 @@ The measurement basis of a flow. In the copper model: `Mass` (gross tonnage) and
 content), both in kt; the framework also admits money / energy bases. A mass-balance row is
 **per-valuation** (Mass balances with Mass, CC with CC). Bases are bridged by intensive-
 property relations: `CC = concentration × Mass`.
-_Avoid_: "price basis" (valuation is not monetary-only here).
+_Avoid_: "price basis" (valuation is not monetary-only here); "layer" (STAN's word for it, which
+the paper names once, in the introduction).
 
 **Supply–Use Table (SUT)** / industrial system:
 The `Process` + `Flow` nodes, recording per (region, time, valuation) which processes
@@ -245,6 +246,27 @@ One lineage of runs through the pipeline, linked by `parents.upstream` — e.g. 
 chain** is the feed, imp, const and opt runs the manuscript cites.
 _Avoid_: "chaining" (that is plugin order inside an engine); "the run" for a whole lineage.
 
+**Stage output**:
+What one stage persists as its run and the next stage reads. _Avoid_: "result" (that is a
+**key result**); "flow" or "data flow" (a flow is an **edge**).
+
+**Interface**:
+The place between two consecutive stages, where one stage's output becomes the next stage's
+upstream data. _Avoid_: "interface" for a plugin's base class (that is an **extension point**).
+
+**Input**:
+Versioned data a stage reads from the input registry (feed, accounting structure, params, mask),
+beside its upstream stage output. _Avoid_: "input" for an upstream stage output.
+
+**Extension point**:
+A place where a case or a plugin changes what the method computes, with no change to the library:
+the case declaration, an engine's imputers and builders, and the QP backend. _Avoid_: "interface",
+"seam", "hook" (the Stage 1 hook is one extension point, not the term).
+
+**Flagged ambiguity — "input" and "data flow".** In an input–output paper an *input* is a product an
+industry uses (a **use edge**), and a *flow* is an edge. A pipeline figure speaks of **inputs** and
+**stage outputs** only, never of flows.
+
 **Knob**:
 A tuning constant of a stage (`P_PROP`, `ANCHOR_CV`, `TOL_GAP_REL`, the cascade order): an
 UPPER_CASE field of the stage's **KnobSet** (`pysuto.knobs`): the case's section for Stages 2 and 3, `OptKnobs`, `UncpropKnobs` or
@@ -314,6 +336,9 @@ _Avoid_: "time series" (that is the data), "trajectory" (the imputation steps).
 **Flagged ambiguity — "pipeline".** Before 2026-10-21 the glossary used "pipeline" for one
 stage's **engine**; README and CLAUDE.md always meant the six stages. It now means only the
 latter.
+
+**Flagged ambiguity — "stage".** A **stage** is one of the six stages of the pipeline. A step of a
+metal's supply chain (mining, smelting, refining) is a "supply-chain stage", never a bare "stage".
 
 ## Solver / time-partition vocabulary
 
@@ -471,6 +496,10 @@ edge?* — a **pre-imputation** notion, strictly **narrower** than val-coverage:
 **only** feed observations, never any imputation. _Avoid_: conflating the two — the stats
 column is `val_pct` (not `coverage_pct`) precisely because val-coverage also credits
 non-flat-prior imputations that feed-`Coverage` excludes.
+
+**Unmeasured edge** — an edge that no feed covers, so Stage 2 imputes its value. Whether the constraints
+can determine it plays no part. _Avoid_: "unobservable", which in data reconciliation (Crowe 1989)
+names only the unmeasured edges that the constraints cannot determine.
 
 **Observed zero** — an edge a feed reports at exactly 0 with a σ > 0 (the feed result's `observed_zero`
 mask): covered, so no imputer fills it, and any flow the solver puts on it is priced. Distinct from an
