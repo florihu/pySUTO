@@ -144,3 +144,27 @@ class TestScope:
     def test_violation_reports_its_line(self):
         found = D.scope_violations({"p": "clean\nclean\nnames Copper here"}, excluded=())
         assert found == [("p", "copper", 3)]
+
+
+class TestExternalLoads:
+    def test_a_script_from_another_host_is_a_load(self):
+        html = '<script defer src="https://cdn.example.org/m.js"></script>'
+        assert D.external_loads(html) == [("script", "https://cdn.example.org/m.js")]
+
+    def test_a_stylesheet_and_a_protocol_relative_image_are_loads(self):
+        html = ('<link rel="stylesheet" href="//fonts.example.org/a.css">'
+                '<img src="//img.example.org/a.png">')
+        assert [t for t, _ in D.external_loads(html)] == ["link", "img"]
+
+    def test_a_link_to_another_host_is_not_a_load(self):
+        html = ('<a href="https://github.com/x">x</a>'
+                '<link rel="canonical" href="https://example.org/p">'
+                '<link rel="icon" href="https://example.org/i.png">')
+        assert D.external_loads(html) == []
+
+    def test_a_file_of_the_site_is_not_a_load(self):
+        html = '<script src="../_static/plotly.min.js"></script><img src="a.png">'
+        assert D.external_loads(html) == []
+
+    def test_a_url_in_the_text_of_a_script_is_not_a_load(self):
+        assert D.external_loads('<script>var u = "https://plot.ly";</script>') == []
