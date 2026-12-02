@@ -56,6 +56,14 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   `json_dump`, `json_load`, `NpEncoder` (#262).
 
 ### Changed
+- The toy's Stage 3 registers copper's non-negativity rows (`FlowBoundsBuilder`, ADR 0039):
+  a toy posterior is negative only on the signed stock change, Stage 4 iterates and Stage 5
+  reads an active set. `TruthDiag.covered()` counts an edge held at its bound
+  (`σ_a* = 0`) as covered when `a*` is within `BOUND_TOL` (1e-6) of the truth. The tutorial
+  chapters, the toy module and the notebooks' outputs follow. `toy_ext.break_tolerance`
+  loses its `bands` and `label` arguments: the base chain already iterates. `ToyRun.stage4`
+  solves its years concurrently like the drivers, because a serial run reuses the
+  factorisation and stops at another point of the gap tolerance (#204).
 - Input format: every selector cell has one wildcard set, `*`, `nan`, `none` and the empty
   string, case-folded, plus a `None` or NaN cell. Before, a params table knew `None` but not
   `none` or `NONE`, and a mask or acc-spec cell knew `nan` but not `none`. `same` stays a

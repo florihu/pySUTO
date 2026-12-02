@@ -58,6 +58,17 @@ class TestTables:
         assert covered.tolist() == [True, False, False, True, True, False]
         # edge 0: |1| <= 1.96; edge 1: sigma 0 and |0.5| > 1e-9; edge 2: |2| > 1.96;
         # edge 4: sigma 0 and exact; edge 5: NaN estimate never holds the truth.
+
+    def test_an_edge_held_at_its_bound_is_covered_within_the_solve_tolerance(self):
+        """A flow held at zero (σ_a* = 0, truth 0) is left about 1e-8 off by the interior
+        point; one off by more than the solve's tolerance is not covered."""
+        rec = np.array([11.0, 1e-8, 18.0, 5.0, -3.0 + 1e-8, 1e-3])
+        covered = _diag(estimates={"prior": np.zeros(N), "reconciled": rec}).covered()
+        assert covered[1] and covered[4]
+        assert not covered[5]                      # σ_a* = 1, so edge 5 is not held
+        rec[1] = 1e-4
+        assert not _diag(estimates={"prior": np.zeros(N),
+                                    "reconciled": rec}).covered()[1]
         assert _diag().coverage() == pytest.approx(3 / 6, rel=1e-12)
 
     def test_z_post_is_nan_where_sigma_is_zero(self):

@@ -151,15 +151,8 @@ def test_stage_4_refuses_a_leg_larger_than_its_exporters_output(tree):
 # break_tolerance
 # =============================================================================
 
-def test_without_an_inequality_cone_both_gaps_return_the_same_solution(tree):
-    out = toy_ext.break_tolerance(tree["run"], bands=False)
-    assert out["summary"]["iterations"] == (0, 0)       # KKT solved directly
-    assert out["summary"]["max_abs_diff"] == 0.0
-    assert out["runs"]["const"] == tree["base"]["const"]
-
-
-def test_with_the_non_negativity_cone_the_gap_decides_where_the_solver_stops(tree):
-    out = toy_ext.break_tolerance(tree["run"], bands=True)
+def test_the_gap_decides_where_the_solver_stops_on_the_toys_non_negativity_cone(tree):
+    out = toy_ext.break_tolerance(tree["run"])
     s = out["summary"]
     assert s["iterations"][0] < s["iterations"][1]
     assert s["max_abs_diff"] > 1e-3                     # the loose solve is another point
@@ -167,6 +160,7 @@ def test_with_the_non_negativity_cone_the_gap_decides_where_the_solver_stops(tre
     assert s["objective"][0] != s["objective"][1]
     assert len(out["table"]) == 6
     assert out["table"]["diff_over_sigma"].is_monotonic_decreasing
+    assert out["runs"]["const"] == tree["base"]["const"]    # the base chain's own const run
     assert _core_latest(tree["root"]) == tree["base"]
 
 

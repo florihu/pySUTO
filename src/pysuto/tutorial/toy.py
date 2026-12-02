@@ -21,18 +21,14 @@ Limitations, stated once
   valuations and ``Raw``, ``Sec`` and ``Demand`` as its boundary subs, bound to the
   framework's roles in ``ACC_SPEC`` (a ``role`` on each ``SB`` sector and each valuation);
   they are defined once, beside ``ACC_SPEC``, and none of copper's labels appears here.
-* **No hard bands** (#27). No ``RatioBoundBuilder`` and no ``FlowBoundsBuilder`` are
-  registered: every hard row is an equality, so Stage 5's posterior has no active set to
-  choose and its intervals can be scored against the truth. The price is the band group
-  the manuscript describes for copper (Method §3.1, ADR 0039), which carries the
-  non-negativity of every flow: without it a posterior flow may go below zero. On the
-  seed-59 chain (``opt_20261123_134417_2ad7561c``) 55 edge-values fall below zero
-  (a* < -1e-9), 41 of them outside the signed stock-change leg: Concentrate → Smelting
-  (19, down to -2.58 kt), Milling → Concentrate (4, down to -2.50 kt), Deposit →
-  Mining, Mining → Ore and Ore → Milling (4 each, down to -0.77 kt), Mining →
-  WasteRock (2) and Milling → Tailings (4), all on edges whose truth is zero. The
-  acc's default ``l = 0`` is never enforced here (no ``FlowBoundsBuilder``), so its
-  bound vector is inert for the toy.
+* **Non-negativity rows, no other hard band** (ADR 0039). ``FlowBoundsBuilder`` is
+  registered, so every unsigned edge carries ``-a ≤ 0``; no ``RatioBoundBuilder`` is
+  (the pooled recovery bands are copper's). Stage 4 runs an interior point, and Stage 5
+  reads the active set as it does on copper (ADR 0044): a flow held at its bound has
+  ``σ_a* = 0``. A posterior flow is negative only on the signed stock change
+  (``Metal → Stock``, a draw-down), whose structural ``l`` is below zero and carries no
+  row. :meth:`pysuto.diag.truth.TruthDiag.covered` counts an edge held at its bound as
+  covered when ``a*`` matches the truth within the solve tolerance.
 * **A closed world.** No ``ROW`` region, so the ROW pedigree penalty never fires.
 * **One fixed seed.** This module is ``src/``'s exception to "no RNG" (CLAUDE.md): the
   truth's year-to-year wiggle and the feeds' noise come from ``np.random.default_rng``.
@@ -61,6 +57,7 @@ from typing import Optional, Union
 from pysuto.acc import AccountingStructure
 from pysuto.case import CascadeStep, CaseSpec, ConstSection, FillEntry, ImpSection
 from pysuto.constraints import (
+    FlowBoundsBuilder,
     MassBalanceBuilder,
     RatioConstraintBuilder,
 )
@@ -157,14 +154,17 @@ class ToyConst(ConstSection):
 TOL_FEAS, TOL_GAP_REL, TOL_GAP_ABS = 1e-8, 1e-8, 1e-8
 REDUCED_TOL_FEAS, REDUCED_TOL_GAP_REL, REDUCED_TOL_GAP_ABS = 1e-6, 1e-4, 10.0
 MAX_ITER     = 2000
-# The solver's own default, not the copper driver's "defects" (#33): the toy's QP has no
-# inequality cone, so Clarabel solves its KKT system directly (0 iterations) and the
-# gap tolerance #33 tuned never binds. Solving for the defects subtracts G·a_prior from
-# c first, and with one prior of ≈ 2·10⁴ kt among values of 1–10³ kt that costs digits:
-# on the seed-59 chain the largest hard-row residual is 9.1e-11 kt under "defects" and
-# 4.5e-13 kt under "flows", for the same a*. ``CASE.driver_knobs`` hands it to
-# ``python -m pysuto opt --case toy``.
+# The solver's own default, not the copper driver's "defects" (#33). Solving for the
+# defects subtracts G·a_prior from c first, and with one prior of ≈ 2·10⁴ kt among values
+# of 1–10³ kt that costs digits: on the seed-59 chain without non-negativity rows the
+# largest hard-row residual is 9.1e-11 kt under "defects" and 4.5e-13 kt under "flows",
+# for the same a*. ``CASE.driver_knobs`` hands it to ``python -m pysuto opt --case toy``.
 QP_VARIABLES = "flows"
+# Cold years solve concurrently, each in its own backend call; a serial run asks the
+# backend to reuse its factorisation across years and stops at another point of the
+# gap tolerance, up to 3e-2 kt on an edge. Two threads or more give the same a*, as the
+# drivers' ``N_WORKERS`` does on any machine of two cores or more.
+N_WORKERS    = 2
 ALPHA        = 0.05         # Stage 5: (1 − α) intervals
 BIND_TOL     = 1e-6
 RANK_TOL     = 1e-10
@@ -217,8 +217,9 @@ def imp_extra_config(ctx) -> dict:
 
 def builders(ctx) -> list:
     """The toy's constraint builders: hard mass balances (``massbal_scope``), soft
-    ``conc`` and ``eff`` ratio rows and the hard stripping ratio; no scale totals, no
-    ``RatioBoundBuilder``, no ``FlowBoundsBuilder`` (#27)."""
+    ``conc`` and ``eff`` ratio rows, the hard stripping ratio and copper's
+    non-negativity rows (``FlowBoundsBuilder``, ADR 0039); no scale totals, no
+    ``RatioBoundBuilder``."""
     spec, acc = ctx.case.const, ctx.acc
     # No scale totals (decided 2026-11-16). #59's ``from_acc_struct`` sum rows restated
     # the hard Flow balances (largest |z| 5.3e-13) and did nothing. Copper's
@@ -232,6 +233,7 @@ def builders(ctx) -> list:
             _params_csv(ctx, pid), acc_struct=acc,
             sigma_rel_floor=spec.RATIO_SIGMA_REL_FLOOR,
             scale_abs_floor=spec.RATIO_SCALE_ABS_FLOOR, hard=hard))
+    out.append(FlowBoundsBuilder())
     return out
 
 
@@ -239,7 +241,7 @@ def const_extra_config(ctx) -> dict:
     """What the const sidecar records beyond the section's knobs: the toy's fixed
     builder choices."""
     return {"massbal_mask": "massbal_scope", "stripping_ratio_hard": True,
-            "hard_bands": False}
+            "hard_bands": True}
 
 
 CASE = CaseSpec(
@@ -395,6 +397,7 @@ class ToyRun:
             acc_dir             = str(tree["acc"]),
             verbose_first_solve = False,
             prior_mode          = "cold",
+            n_workers           = N_WORKERS,
             qp_variables        = QP_VARIABLES,
         )
         results = solver.solve_all(const_run_id, feasibility_check="all")

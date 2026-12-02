@@ -83,8 +83,9 @@ def test_every_sidecar_records_the_case_id(chain):
 
 def test_the_command_chain_reproduces_the_toy_s_own_numbers(chain):
     """Same posterior as ``ToyRun.stage4`` on the same const run, and the scoreboard of
-    ``test_toy_case.py``: the planted leg leads the soft residuals and 396 of the 420
-    edges lie inside their interval (396 since #60's hooks, from 392)."""
+    ``test_toy_case.py``: the planted leg leads the soft residuals and 394 of the 420
+    edges lie inside their interval (396 from #60's hooks to #204, which added the
+    non-negativity rows)."""
     root, ids = chain["root"], chain["ids"]
     own = toy.ToyRun(root).stage4(ids["const"])
     registry = OptimRunRegistry(str(root / "proc" / "opt"))
@@ -96,7 +97,7 @@ def test_the_command_chain_reproduces_the_toy_s_own_numbers(chain):
     soft = toy_score.soft_residuals(toy.ToyRun(root), ids["opt"])
     assert soft.iloc[0]["z"] == pytest.approx(-4.779, abs=5e-4)
     board = toy_score.scoreboard(toy.ToyRun(root), ids)
-    assert round(board.coverage() * 420) == 396
+    assert round(board.coverage() * 420) == 394
 
 
 def _arrays(run_dir: Path) -> dict:
