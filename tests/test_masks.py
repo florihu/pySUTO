@@ -233,11 +233,12 @@ def test_apply_mask_overlay_overrides(tmp_path):
 # One wildcard matcher (masks and bounds), NA labels, empty selections
 # ---------------------------------------------------------------------------
 
-def test_match_selector_wildcards_are_star_empty_and_nan_only():
-    arr = np.array(["A", "none", "any", "B"])
-    for wildcard in ("*", "", "nan", " NaN ", None):
+def test_match_selector_wildcards_are_the_one_set():
+    arr = np.array(["A", "none", "any", "same"])
+    for wildcard in ("*", "", "nan", " NaN ", "NONE", "none", "None", None, float("nan")):
         assert match_selector(arr, wildcard).all()
-    assert match_selector(arr, "none").tolist() == [False, True, False, False]
+    # ``same`` is a params-only extension: here it is a label
+    assert match_selector(arr, "same").tolist() == [False, False, False, True]
     assert match_selector(arr, "any").tolist() == [False, False, True, False]
     assert match_selector(arr, "A").tolist() == [True, False, False, False]
 

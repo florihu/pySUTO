@@ -140,8 +140,11 @@ def load(id: str, storage_dir: str = DEFAULT_STORAGE_DIR) -> AccountingStructure
     obj.edge_index = pd.read_csv(os.path.join(path, "edge_index.csv"))
     # Ensure time column is string — pandas infers year integers from CSV
     obj.edge_index["time"] = obj.edge_index["time"].astype(str)
-    obj.root_nodes = pd.read_csv(os.path.join(path, "root_nodes.csv"))
-    obj.node_index = pd.read_csv(os.path.join(path, "node_index.csv"))
+    # a label such as Namibia's ``NA`` is not a missing value: only an empty cell is
+    obj.root_nodes = pd.read_csv(os.path.join(path, "root_nodes.csv"),
+                                 keep_default_na=False, na_values=[""])
+    obj.node_index = pd.read_csv(os.path.join(path, "node_index.csv"),
+                                 keep_default_na=False, na_values=[""])
     if "entity_sub" not in obj.node_index.columns:
         obj.node_index["entity_sub"] = None
 

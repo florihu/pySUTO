@@ -41,7 +41,7 @@ from pysuto.logging import get_logger
 from .edge_catalog import EdgeKey, edge_catalog
 # scripts/copper.py and scripts/copper_feed.py import expand_edge_index from here.
 from .edge_catalog import expand_edge_index  # noqa: F401
-from .params import A_FIELDS, B_FIELDS, WILDCARD, ParamRow, read_params
+from .params import A_FIELDS, B_FIELDS, ParamRow, is_wildcard, read_params
 
 logger = get_logger(__name__)
 
@@ -85,10 +85,10 @@ def conc_nominal_lookup(*paths, gross: str) -> dict:
             continue
         for row in read_params(path, CONC_ACCEPTS):
             sector = row.selectors["a_sector_from"]
-            if sector in WILDCARD or row.selectors["a_valuation"] != gross:
+            if is_wildcard(sector) or row.selectors["a_valuation"] != gross:
                 continue
             region = row.selectors["a_region_from"]
-            if region in WILDCARD:
+            if is_wildcard(region):
                 region = "*"
             out[(sector, region)] = row.require_nominal()
     return out
@@ -160,7 +160,7 @@ def _enumerate_a_edges(row: ParamRow, field_vals):
     same_to: dict = {}
     for i, (col_key, ei_col, counterpart) in enumerate(A_FIELDS):
         v = row.selectors[col_key]
-        if v in WILDCARD:
+        if is_wildcard(v):
             dims.append(field_vals(ei_col))
         elif v == "same" and counterpart is not None:
             cpart_pos = next(j for j, (_, ec, _) in enumerate(A_FIELDS) if ec == counterpart)
@@ -188,7 +188,7 @@ def _resolve_b_ids(row: ParamRow, a_key: EdgeKey, cat) -> list:
     dims: list = []
     for col_key, ei_col, a_col in B_FIELDS:
         v = row.selectors[col_key]
-        if v in WILDCARD:
+        if is_wildcard(v):
             dims.append(cat.field_values(ei_col))
         elif v == "same":
             dims.append((getattr(a_key, a_col),))
@@ -250,7 +250,7 @@ class ParamRelationResolver:
         prod_size = 1
         for col_key, ei_col, _ in A_FIELDS:
             v = row.selectors[col_key]
-            if v in WILDCARD or v == "same":
+            if is_wildcard(v) or v == "same":
                 prod_size *= len(cat.field_values(ei_col))
                 if prod_size > A_PRODUCT_THRESHOLD:
                     break
@@ -265,7 +265,7 @@ class ParamRelationResolver:
         a_mask_np = np.ones(n, dtype=bool)
         for col_key, ei_col, counterpart in A_FIELDS:
             val = row.selectors[col_key]
-            if val in WILDCARD:
+            if is_wildcard(val):
                 continue
             if val == "same" and counterpart is not None:
                 m = cat.same_mask(ei_col, counterpart)

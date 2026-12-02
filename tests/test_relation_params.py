@@ -100,6 +100,12 @@ class TestReadParams:
         with pytest.raises(ValueError, match=field):
             read_params(p, {"concentration"})
 
+    @pytest.mark.parametrize("token", ["NA", "N/A", "null"])
+    def test_a_pandas_NA_token_in_a_value_cell_raises(self, tmp_path, token):
+        p = _write(tmp_path / "na.csv", [_rec(value_max=token)], ",")
+        with pytest.raises(ValueError, match="value_max"):
+            read_params(p, {"concentration"})
+
     def test_malformed_row_outside_accepts_does_not_raise(self, tmp_path):
         p = _write(tmp_path / "c.csv", [
             _rec(param_id="ok"), _rec(param_id="bad", param_type="efficiency",
@@ -113,6 +119,20 @@ class TestReadParams:
         with pytest.raises(ValueError, match="value_sd"):
             read_params(_write(tmp_path / "b.csv", [_rec(value_sd="")]),
                         {"concentration"})
+
+    def test_every_wildcard_spelling_reads_as_star(self, tmp_path):
+        cells = ["*", "nan", "NaN", "none", "NONE", "None", ""]
+        recs = [_rec(param_id=f"p{i}", a_sector_from=c, b_region_to=c)
+                for i, c in enumerate(cells)]
+        for row in read_params(_write(tmp_path / "w.csv", recs), {"concentration"}):
+            assert row.selectors["a_sector_from"] == "*"
+            assert row.selectors["b_region_to"] == "*"
+
+    def test_a_literal_NA_cell_survives_as_a_label(self, tmp_path):
+        p = _write(tmp_path / "na.csv", [_rec(a_region_from="NA", b_region_to="NA")])
+        (row,) = read_params(p, {"concentration"})
+        assert row.selectors["a_region_from"] == "NA"
+        assert row.selectors["b_region_to"] == "NA"
 
     def test_missing_param_type_column_raises(self, tmp_path):
         p = tmp_path / "c.csv"

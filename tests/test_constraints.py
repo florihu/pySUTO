@@ -452,6 +452,21 @@ class TestSumConstraintBuilder:
         assert block.G_rows.shape[0] >= 1, "Should produce at least 1 row"
         assert block.sigma_c[0] == pytest.approx(5.0)
 
+    def test_sum_from_csv_NA_cell_is_a_label_and_wildcards_are_one_set(
+            self, toy_acc, tmp_path):
+        """A ``NA`` region matches no edge (Namibia, not a wildcard); ``NONE`` matches all."""
+        from pysuto.constraints import SumConstraintBuilder
+        head = ("constraint_id,sector_from,entity_from,region_from,sector_to,entity_to,"
+                "region_to,time,valuation,coefficient,c_k\n")
+        na = tmp_path / "na.csv"
+        na.write_text(head + "s,Mining,Process,NA,Ore,Flow,*,2020,Mass,1.0,0\n")
+        assert SumConstraintBuilder.from_csv(str(na), toy_acc).build(
+            toy_acc).G_rows.shape[0] == 0
+        wild = tmp_path / "wild.csv"
+        wild.write_text(head + "s,Mining,Process,NONE,Ore,Flow,nan,2020,Mass,1.0,0\n")
+        assert SumConstraintBuilder.from_csv(str(wild), toy_acc).build(
+            toy_acc).G_rows.shape[0] >= 1
+
     def test_sum_sense(self, toy_acc):
         """All sum constraint rows have sense='eq' and is_hard=False."""
         from pysuto.constraints import SumConstraintBuilder

@@ -24,9 +24,11 @@ User entry points
        domestic  | exclude | *           | *         | *           | ROW       | *         | *    | *           | *
 
    - ``mask_name`` and ``logic`` are required. Every selector column is optional;
-     missing or wildcard (``*``, empty, ``nan``, case-folded) cells match everything.
-     The same wildcard set serves the bounds rules of an acc spec
-     (:func:`match_selector`).
+     missing or wildcard cells match everything. :data:`WILDCARD_VALUES` (``*``,
+     empty, ``nan``, ``none``, case-folded, and a ``None`` cell) is the one wildcard
+     set of the library, tested by :func:`is_wildcard`: it serves the bounds rules of
+     an acc spec (:func:`match_selector`) and the params tables
+     (:mod:`pysuto.relation.params`, which adds ``same``).
    - For a given ``mask_name``, ``include`` rows are OR-unioned, then
      ``exclude`` rows are AND-NOT'd. Row order within the file is preserved.
    - The same rows as records (one dict per row) are the ``masks`` entry of an
@@ -64,8 +66,16 @@ _SELECTOR_COLS: tuple[str, ...] = (
     "entity_to",
 )
 
-# Cell values that mean "match anything" for a selector.
-_WILDCARD_VALUES: frozenset[str] = frozenset({"*", "", "nan"})
+# Case-folded cell values that mean "match anything" for a selector: the one wildcard
+# set of every selector (masks, acc-spec bounds, params tables). ``same`` is a params-only
+# extension and is not in it.
+WILDCARD_VALUES: frozenset[str] = frozenset({"*", "", "nan", "none"})
+
+
+def is_wildcard(val: object) -> bool:
+    """True for a selector cell that matches everything: ``*``, the empty string, ``nan``
+    and ``none`` (stripped, case-folded), a ``None`` and a float NaN cell."""
+    return str(val).strip().lower() in WILDCARD_VALUES
 
 MaskPredicate = Callable[[pd.DataFrame], np.ndarray]
 MaskInput = Union[np.ndarray, MaskPredicate]
@@ -82,11 +92,10 @@ def _check_columns(columns, source: str) -> None:
 
 
 def match_selector(arr: np.ndarray, val: object) -> np.ndarray:
-    """Wildcard-aware equality of a label array with one selector cell: ``*``, empty and
-    ``nan`` (case-folded) match everything. Shared by the mask rules and the bounds
-    rules of an acc spec."""
-    s = str(val).strip().lower()
-    if val is None or s in _WILDCARD_VALUES:
+    """Wildcard-aware equality of a label array with one selector cell: every value of
+    :data:`WILDCARD_VALUES` (case-folded), a ``None`` and a NaN cell match everything.
+    Shared by the mask rules, the bounds rules of an acc spec and the params resolver."""
+    if is_wildcard(val):
         return np.ones(len(arr), dtype=bool)
     return arr == str(val).strip()
 
@@ -128,7 +137,7 @@ class MaskRuleSet:
         rules: list[_MaskRule] = []
         for i, row in df.iterrows():
             name = str(row["mask_name"]).strip()
-            if not name or name.lower() in _WILDCARD_VALUES:
+            if not name or is_wildcard(name):
                 continue
             logic = str(row["logic"]).strip().lower()
             if logic not in ("include", "exclude"):

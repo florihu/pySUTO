@@ -352,6 +352,20 @@ class TestSaveLoad:
         }
         return _acc(root, id="save_test", forbid=[("P", "P")], storage_dir=storage_dir)
 
+    def test_a_literal_NA_label_survives_load_in_node_and_root_tables(self, tmp_path):
+        """Namibia's ``NA`` is a label: only an empty cell reads as missing."""
+        acc = self._build(str(tmp_path))
+        acc_store.save(acc)
+        d = tmp_path / "save_test"
+        for name in ("node_index.csv", "root_nodes.csv"):
+            f = d / name
+            df = pd.read_csv(f, dtype=str, keep_default_na=False)
+            df["region"] = "NA"
+            df.to_csv(f, index=False)
+        loaded = acc_store.load("save_test", storage_dir=str(tmp_path))
+        assert (loaded.node_index["region"] == "NA").all()
+        assert (loaded.root_nodes["region"] == "NA").all()
+
     def test_save_load_node_to_id(self, tmp_path):
         acc = self._build(str(tmp_path))
         acc_store.save(acc)

@@ -165,6 +165,25 @@ class TestResolverWildcards:
         assert a_ids == {0, 1}
 
 
+class TestResolverOneWildcardSet:
+
+    @pytest.mark.parametrize("cell", ["*", "nan", "NaN", "none", "NONE", "None", "",
+                                      None, float("nan")])
+    def test_every_wildcard_spelling_matches_everything(self, acc, cell):
+        resolver = ParamRelationResolver(acc)
+        row = _row(a_region_from=cell, a_time=cell, a_valuation=cell)
+        assert resolver.match_a_edges(row) == resolver.match_a_edges(_row())
+        assert len(resolver.match_a_edges(row)) == 8
+
+    def test_same_is_a_params_extension_and_a_wildcard_is_not_same(self, acc):
+        resolver = ParamRelationResolver(acc)
+        row = _row(a_region_to="same", a_time="2020", a_valuation="Mass")
+        assert set(resolver.match_a_edges(row)) == {0, 1, 4, 5}
+        # masks' selector matcher knows no ``same``: it is a plain label there
+        from pysuto.masks import match_selector
+        assert not match_selector(np.array(["A", "B"]), "same").any()
+
+
 class TestResolverSameDirective:
 
     def test_a_region_to_same_couples_regions(self, acc):
