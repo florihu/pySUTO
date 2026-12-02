@@ -20,6 +20,12 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   page, or to the file on GitHub at the build's commit. A scope check stops the build when a
   method page names a term of the copper application; three pages are excluded until they
   are case-neutral. The `docs` extra holds the build dependencies (#321).
+- The API reference of the documentation site: pages for the declared public surface (the
+  module reference's *Public API* column and the `__all__` of its modules), written from
+  their docstrings, with links to the Python, numpy, scipy and pandas docs. numpydoc fails
+  the strict build on a missing summary, `Parameters` entry or `Returns` section; the names
+  that still lack them are listed per docstring unit in `docs/site/api_exclusions/`
+  (`tools/api_surface.py`, #325).
 - `pysuto.steps`: one `Step` table drives `python -m pysuto run`, `compare` and the CLI.
   The subcommands `feed`, `imp`, `const`, `opt`, `uncprop` and `psut` take `--case`,
   `--data-dir` and `--set KNOB=VALUE`, and print their run id (#244).

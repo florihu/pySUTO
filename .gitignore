@@ -46,3 +46,6 @@ src/pysuto/tutorial/.ipynb_checkpoints/
 .scratch/
 build/
 dist/
+
+# the API reference pages, written at build time (docs/site/conf.py)
+docs/site/api/

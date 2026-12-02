@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import posixpath
+import shutil
 import subprocess
 import sys
 
@@ -21,6 +22,7 @@ from sphinx.util import logging
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
+import api_surface  # noqa: E402
 import docs_site  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -46,6 +48,58 @@ myst_enable_extensions = ["dollarmath", "amsmath"]
 myst_heading_anchors   = 6              # GitHub's heading slugs
 myst_all_links_external = True          # every link goes through the rewrite below
 
+# ── API reference: the declared public surface, from its docstrings ───────────
+# ``tools/api_surface.py`` holds the selection rule: the names of the module reference in
+# docs/architecture.md and the ``__all__`` of their modules. The pages are generated into
+# ``docs/site/api/`` (untracked) when the build starts. numpydoc checks every documented
+# name; a name of ``docs/site/api_exclusions/<unit>.txt`` is skipped until the docstring
+# ticket of its unit empties the file.
+extensions += ["sphinx.ext.autodoc", "sphinx.ext.intersphinx", "numpydoc"]
+include_patterns += ["docs/site/api/*.md"]
+API_DIR = os.path.join(REPO_ROOT, "docs", "site", "api")
+
+autodoc_member_order = "bysource"
+autodoc_typehints    = "none"           # the docstring's types are the contract
+intersphinx_mapping  = {
+    "python" : ("https://docs.python.org/3", None),
+    "numpy"  : ("https://numpy.org/doc/stable/", None),
+    "scipy"  : ("https://docs.scipy.org/doc/scipy/", None),
+    "pandas" : ("https://pandas.pydata.org/docs/", None),
+}
+autosummary_generate        = False     # numpydoc loads autosummary; no stub pages
+numpydoc_show_class_members = False
+numpydoc_validation_checks  = {"SS01", "PR01", "RT01"}   # summary, Parameters, Returns
+numpydoc_xref_param_type    = True
+numpydoc_xref_ignore        = "all"     # only the aliases below link: no free-text warning
+numpydoc_xref_aliases       = {
+    "pd.DataFrame"  : "pandas.DataFrame",
+    "pd.Series"     : "pandas.Series",
+    "pd.Index"      : "pandas.Index",
+    "sp.csr_matrix" : "scipy.sparse.csr_matrix",
+    "sp.csc_matrix" : "scipy.sparse.csc_matrix",
+    "sp.coo_matrix" : "scipy.sparse.coo_matrix",
+}
+_EXCLUSIONS = api_surface.read_exclusions(os.path.join(REPO_ROOT, "docs", "site",
+                                                       "api_exclusions"))
+numpydoc_validation_exclude = set(api_surface.exclusion_patterns(
+    [name for names in _EXCLUSIONS.values() for name in names]))
+
+
+with open(os.path.join(REPO_ROOT, "docs", "architecture.md"), encoding="utf-8") as _fh:
+    _ENTRIES = api_surface.surface(api_surface.parse_module_reference(_fh.read()))
+
+
+def _write_api_pages(app):
+    """Write one page per row of the module reference, and the index, into ``API_DIR``."""
+    entries = _ENTRIES
+    shutil.rmtree(API_DIR, ignore_errors=True)
+    os.makedirs(API_DIR)
+    pages = api_surface.api_pages(entries)
+    pages["index"] = api_surface.api_index(entries)
+    for name, source in pages.items():
+        with open(os.path.join(API_DIR, name + ".md"), "w", encoding="utf-8") as fh:
+            fh.write(source)
+
 # ── Theme: no analytics, no web font, no third-party script ───────────────────
 html_theme = "pydata_sphinx_theme"
 html_theme_options = {
@@ -60,6 +114,10 @@ lexers["jsonc"] = JsonLexer()
 # The pages that are not case-neutral yet: the check skips them, and a page leaves the
 # list when it names no term of the application.
 SCOPE_EXCLUDED = ("docs/architecture", "docs/workflow", "GLOSSARY")
+# The API pages of a docstring unit are checked once its exclusion file is empty: its
+# docstring ticket then also clears the application's terms from its docstrings.
+SCOPE_EXCLUDED += tuple(f"docs/site/api/{row}" for row in {e.row for e in _ENTRIES}
+                        if _EXCLUSIONS[api_surface.unit_of(row)])
 # The one mention that passes, on Home only: the link to the application folder.
 SCOPE_ALLOWED = {"docs/site/index": ("the copper application",)}
 
@@ -130,6 +188,7 @@ def _check_scope(app, doctree, docname):
 
 def setup(app):
     app.connect("builder-inited", _warn_ref_fallback)
+    app.connect("builder-inited", _write_api_pages)
     app.connect("doctree-read", _rewrite_links)
     app.connect("doctree-resolved", _check_scope)
     return {"parallel_read_safe": True}
