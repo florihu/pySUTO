@@ -6,11 +6,12 @@ The selection rule behind the API reference of the documentation site
 * ``parse_module_reference`` reads the *Public API* column of the module reference in
   ``docs/architecture.md``.
 * ``surface`` resolves those names, with the ``__all__`` of their modules, to the
-  documented path of each class, function and constant. A leading underscore in any part
-  of a path, and the application's ``scripts/``, are never documented.
+  documented path of each class, function and constant. A leading underscore in any
+  part of a path, and the application's ``scripts/``, are never documented.
 * ``api_pages`` and ``api_index`` write the MyST source of the reference, one page per row.
 * ``read_exclusions`` and ``exclusion_patterns`` give the names that the docstring check
-  skips, one file per docstring unit (``UNITS``) in ``docs/site/api_exclusions/``.
+  skips, one file per docstring unit (``UNITS``) in ``docs/site/api_exclusions/``;
+  ``stale_exclusions`` finds the names that pass the check and so no longer belong there.
 """
 from __future__ import annotations
 
@@ -26,28 +27,32 @@ from typing import Sequence
 
 PACKAGE = "pysuto"
 
-# The docstring units: the id names the file of the exclusion list, the title heads the
-# reference's index, the ticket empties the file, and ``rows`` are the keys of the module
-# reference (a package row covers its sub-keys).
-UNITS = {
-    "input-layer": dict(
-        title="Input layer", ticket=326,
-        rows=("acc", "admissibility", "acc_store", "conc", "feed", "feedpipe", "unc",
-              "meta", "registry", "input_registry", "case", "logging", "config",
-              "masks")),
-    "stages-2-3": dict(
-        title="Stages 2 and 3", ticket=327,
-        rows=("relation", "flow_node_balance", "collector", "agg", "impute",
-              "constraints", "lp")),
-    "stages-4-5-drivers": dict(
-        title="Stages 4 and 5 and the drivers", ticket=328,
-        rows=("knobs", "stages", "compare", "pipeline", "__main__", "layout", "steps",
-              "commands", "period", "optrun", "solver", "qp", "clarabel_backend",
-              "uncprop", "posterior")),
-    "stage-6-diag-toy": dict(
-        title="Stage 6, diagnostics and toy", ticket=329,
-        rows=("tidyview", "blocks", "psut", "piot", "diag", "tutorial")),
-}
+@dataclass(frozen=True)
+class Unit:
+    """A docstring unit: ``id`` names its exclusion file, ``title`` heads the reference's
+    index and ``rows`` are the keys of the module reference it owns (a package row covers
+    its sub-keys)."""
+
+    id    : str
+    title : str
+    rows  : tuple
+
+
+# The docstring units: each docstring ticket owns one and empties its file.
+UNITS = {u.id: u for u in (
+    Unit("input-layer", "Input layer",
+         ("acc", "admissibility", "acc_store", "conc", "feed", "feedpipe", "unc", "meta",
+          "registry", "input_registry", "case", "logging", "config", "masks")),
+    Unit("stages-2-3", "Stages 2 and 3",
+         ("relation", "flow_node_balance", "collector", "agg", "impute", "constraints",
+          "lp")),
+    Unit("stages-4-5-drivers", "Stages 4 and 5 and the drivers",
+         ("knobs", "stages", "compare", "pipeline", "__main__", "layout", "steps",
+          "commands", "period", "optrun", "solver", "qp", "clarabel_backend", "uncprop",
+          "posterior")),
+    Unit("stage-6-diag-toy", "Stage 6, diagnostics and toy",
+         ("tidyview", "blocks", "psut", "piot", "diag", "tutorial")),
+)}
 
 
 @dataclass(frozen=True)
@@ -206,7 +211,7 @@ def unit_of(row_key: str) -> str:
     """
     top = row_key.split(".")[0]
     for unit, spec in UNITS.items():
-        if top in spec["rows"]:
+        if top in spec.rows:
             return unit
     raise ValueError(f"the module reference row {row_key!r} belongs to no docstring unit")
 
@@ -214,8 +219,9 @@ def unit_of(row_key: str) -> str:
 def api_pages(entries: Sequence[Entry]) -> dict:
     """Return ``{page name: MyST source}``, one page per row of the module reference.
 
-    A class lists its public members (``:undoc-members:`` puts the undocumented ones in
-    front of the docstring check); a function and a constant list themselves.
+    Each name sits in an ``eval-rst`` block, because a docstring is reStructuredText. A
+    class lists its public members (``:undoc-members:`` puts the undocumented ones in front
+    of the docstring check); a function and a constant list themselves.
     """
     by_row: dict = {}
     for entry in entries:
@@ -224,13 +230,12 @@ def api_pages(entries: Sequence[Entry]) -> dict:
     for row, items in by_row.items():
         out = [f"# `{PACKAGE}.{row}`", ""]
         for item in items:
-            if item.kind == "class":
-                out += [f"```{{autoclass}} {item.path}", ":members:", ":undoc-members:",
-                        "```", ""]
-            elif item.kind == "function":
-                out += [f"```{{autofunction}} {item.path}", "```", ""]
-            else:
-                out += [f"```{{autodata}} {item.path}", ":no-value:", "```", ""]
+            body = {"class": [":members:", ":undoc-members:"], "function": [],
+                    "data": [":no-value:"]}[item.kind]
+            directive = {"class": "autoclass", "function": "autofunction",
+                         "data": "autodata"}[item.kind]
+            out += ["```{eval-rst}", f".. {directive}:: {item.path}"]
+            out += [f"   {option}" for option in body] + ["```", ""]
         pages[row] = "\n".join(out)
     return pages
 
@@ -248,7 +253,7 @@ def api_index(entries: Sequence[Entry]) -> str:
     for unit, spec in UNITS.items():
         mine = [r for r in rows if unit_of(r) == unit]
         if mine:
-            out += ["```{toctree}", f":caption: {spec['title']}", ":maxdepth: 1", ""]
+            out += ["```{toctree}", f":caption: {spec.title}", ":maxdepth: 1", ""]
             out += mine + ["```", ""]
     return "\n".join(out)
 
@@ -274,3 +279,27 @@ def exclusion_patterns(names: Sequence[str]) -> list:
     and ``pysuto.acc.RuleSet.<member>``, no neighbour of a longer name.
     """
     return ["^%s(\\.|$)" % re.escape(name) for name in names]
+
+
+def stale_exclusions(names: Sequence[str], fails) -> list:
+    """Return the excluded names that pass the check and so can leave their file.
+
+    ``fails(name)`` says whether the name or one of its members breaks the check.
+    """
+    return [name for name in names if not fails(name)]
+
+
+def breaks_check(path: str, checks) -> bool:
+    """Whether a documented name, or a public member of a class, fails a numpydoc check.
+
+    ``checks`` is the set of numpydoc error codes the build enforces (imports numpydoc).
+    """
+    from numpydoc.validate import validate
+
+    module, _, attr = path.rpartition(".")
+    obj = getattr(importlib.import_module(module), attr)
+    paths = [path]
+    if inspect.isclass(obj):
+        paths += [f"{path}.{n}" for n, v in vars(obj).items()
+                  if not n.startswith("_") and (callable(v) or isinstance(v, property))]
+    return any(code in checks for p in paths for code, _ in validate(p)["errors"])

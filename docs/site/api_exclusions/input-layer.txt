@@ -75,3 +75,6 @@ pysuto.masks.coerce_mask
 pysuto.masks.load_masks_csv
 pysuto.masks.match_selector
 pysuto.masks.is_wildcard
+pysuto.acc.check_feed_accs
+pysuto.feedpipe.run_feed
+pysuto.registry.stage_lock

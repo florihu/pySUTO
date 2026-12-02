@@ -55,3 +55,4 @@ pysuto.tutorial.toy.latest_run_id
 pysuto.tutorial.toy_score.soft_residuals
 pysuto.tutorial.toy_score.scoreboard
 pysuto.tutorial.toy_score.solution
+pysuto.tutorial.copy_tutorial
