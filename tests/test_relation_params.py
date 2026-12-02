@@ -100,6 +100,12 @@ class TestReadParams:
         with pytest.raises(ValueError, match=field):
             read_params(p, {"concentration"})
 
+    @pytest.mark.parametrize("token", ["NA", "N/A", "null"])
+    def test_a_pandas_NA_token_in_a_value_cell_raises(self, tmp_path, token):
+        p = _write(tmp_path / "na.csv", [_rec(value_max=token)], ",")
+        with pytest.raises(ValueError, match="value_max"):
+            read_params(p, {"concentration"})
+
     def test_malformed_row_outside_accepts_does_not_raise(self, tmp_path):
         p = _write(tmp_path / "c.csv", [
             _rec(param_id="ok"), _rec(param_id="bad", param_type="efficiency",

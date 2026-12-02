@@ -12,8 +12,8 @@ in the log; a malformed accepted row raises.
 
 Public API
 ----------
-WILDCARD, A_FIELDS, B_FIELDS, SELECTOR_KEYS    Column schema constants
-is_wildcard(cell)                              The one wildcard test (re-export of masks)
+A_FIELDS, B_FIELDS, SELECTOR_KEYS              Column schema constants
+is_wildcard(cell)                              The one wildcard test (from pysuto.masks)
 ParamRow                                       One typed params row
 read_params(path, accepts)                     The reader
 """
@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from pysuto.logging import get_logger
-from pysuto.masks import WILDCARD_VALUES, is_wildcard
+from pysuto.masks import is_wildcard
 from pysuto.unc import PedigreeScores
 
 logger = get_logger(__name__)
@@ -35,10 +35,6 @@ logger = get_logger(__name__)
 # ---------------------------------------------------------------------------
 # Column schema
 # ---------------------------------------------------------------------------
-
-# the one selector wildcard set, defined in pysuto.masks; ``same`` is the params-only
-# extension on top of it
-WILDCARD = WILDCARD_VALUES
 
 # A-selector field → (ei_exp column, counterpart column for "same" constraint)
 A_FIELDS = [

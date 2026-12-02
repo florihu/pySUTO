@@ -24,9 +24,11 @@ User entry points
        domestic  | exclude | *           | *         | *           | ROW       | *         | *    | *           | *
 
    - ``mask_name`` and ``logic`` are required. Every selector column is optional;
-     missing or wildcard (``*``, empty, ``nan``, case-folded) cells match everything.
-     The same wildcard set serves the bounds rules of an acc spec
-     (:func:`match_selector`).
+     missing or wildcard cells match everything. :data:`WILDCARD_VALUES` (``*``,
+     empty, ``nan``, ``none``, case-folded, and a ``None`` cell) is the one wildcard
+     set of the library, tested by :func:`is_wildcard`: it serves the bounds rules of
+     an acc spec (:func:`match_selector`) and the params tables
+     (:mod:`pysuto.relation.params`, which adds ``same``).
    - For a given ``mask_name``, ``include`` rows are OR-unioned, then
      ``exclude`` rows are AND-NOT'd. Row order within the file is preserved.
    - The same rows as records (one dict per row) are the ``masks`` entry of an

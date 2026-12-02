@@ -60,7 +60,8 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   string, case-folded, plus a `None` or NaN cell. Before, a params table knew `None` but not
   `none` or `NONE`, and a mask or acc-spec cell knew `nan` but not `none`. `same` stays a
   params-only extension. The params, sum-constraint and acc-store readers keep a cell `NA`
-  (Namibia) as a label (#340).
+  (Namibia) as a label; in a params value column, `NA`, `N/A` or `null` now raises
+  as any other non-number does, where it read as a blank before (#340).
 - `PSUT.from_opt_run(opt_run_id, timesteps=None, *, data_dir="data", primary=None)` takes
   a data dir. It no longer takes `opt_dir`, `const_dir`, `acc_dir` and `input_dir` (#272).
 - Stage 5 stores each year's `lower_bound` and `keep`, and two records pin its per-year
