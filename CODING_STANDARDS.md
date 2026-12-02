@@ -14,6 +14,7 @@ Five documents describe the library, the copper case and how to contribute: [REA
 | a subcommand, a driver option, the knob protocol or the sweep | `docs/workflow.md`, *Pipeline and knobs* |
 | a module's role, its public names, or a module added, moved or removed | `docs/architecture.md`, *Module reference*; the layer table of *Import direction* |
 | a script, builder, parser or report of the application | `scripts/README.md` |
+| a passage that names copper, its sources or its labels | `scripts/README.md`: copper's documentation lives there, and the method's in `docs/architecture.md` and `docs/workflow.md`, which describe the library for any case; the scope check of the docs site fails the build on a copper term in either |
 | the install, a quickstart or a top-level folder | `README.md` |
 | the dev install, the test or lint command, the branch or commit convention | `CONTRIBUTING.md` |
 | a modelling choice or an assumption | the section that states it, with its ADR link |

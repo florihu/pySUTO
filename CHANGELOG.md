@@ -62,6 +62,10 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   `json_dump`, `json_load`, `NpEncoder` (#262).
 
 ### Changed
+- `docs/architecture.md` and `docs/workflow.md` describe the library for any case. The
+  passages about copper, its sources and its numbers moved to the application README
+  (`scripts/README.md`), the examples use the toy, and the scope check now covers both
+  pages (#330).
 - The glossary splits by kind of code. `GLOSSARY.md` holds the terms of the library and names
   no copper term, so it is a page of the documentation site. The 26 terms that only the
   copper application uses are in `scripts/GLOSSARY.md`, in the same format. The Glossary
