@@ -98,6 +98,9 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   short-code, timestamp and sha256 helpers (#262).
 - One Sankey export in `pysuto.diag.psut` (`export_world_sankeys`, `write_sankey`) serves
   `run_psut` and the toy, and it reads the unit from the accounting structure (#272).
+- `pysuto.impute.StockLeg` is now `StockChangeLeg`, and `TruthDiag.residual_rank` is now
+  `defect_rank` (figure `truth_residual_rank.png` is now `truth_defect_rank.png`), the
+  names of GLOSSARY.md "Stock-change leg" and "Defect". No alias stays (#347).
 
 ### Removed
 - The `--primary` flag of `python -m pysuto psut` and the `primary` parameter of

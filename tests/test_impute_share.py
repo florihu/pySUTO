@@ -10,15 +10,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pysuto.impute import ShareImputer, StockLeg, run_imputer
+from pysuto.impute import ShareImputer, StockChangeLeg, run_imputer
 from pysuto.impute.share import Z95
 from pysuto.relation.params import ParamRow
 
-# The copper instances of the stock legs (a PSC transfer and a MESC seed).
+# The copper instances of the stock-change legs (a PSC transfer and a MESC seed).
 _LEGS = [
-    StockLeg("transfer", ("CP", "Process", "PSC", "SB"),
-             (("CSXEW", "Flow", "CP", "Process"), ("CER", "Flow", "CP", "Process"))),
-    StockLeg("seed", ("Cathode", "Flow", "MESC", "SB"), (("Cathode", "Flow", "FU", "SB"),)),
+    StockChangeLeg("transfer", ("CP", "Process", "PSC", "SB"),
+                   (("CSXEW", "Flow", "CP", "Process"), ("CER", "Flow", "CP", "Process"))),
+    StockChangeLeg("seed", ("Cathode", "Flow", "MESC", "SB"),
+                   (("Cathode", "Flow", "FU", "SB"),)),
 ]
 
 
@@ -148,10 +149,11 @@ def test_seed_knobs_are_persisted_in_config():
 _RELABEL = {"CP": "Mill", "PSC": "Hoard", "CSXEW": "Raw", "CER": "Scrap2",
             "Cathode": "Ingot", "MESC": "Vault", "FU": "Demand"}
 _TOY_LEGS = [
-    StockLeg("transfer", ("Mill", "Process", "Hoard", "SB"),
-             (("Raw", "Flow", "Mill", "Process"), ("Scrap2", "Flow", "Mill", "Process"))),
-    StockLeg("seed", ("Ingot", "Flow", "Vault", "SB"),
-             (("Ingot", "Flow", "Demand", "SB"),)),
+    StockChangeLeg("transfer", ("Mill", "Process", "Hoard", "SB"),
+                   (("Raw", "Flow", "Mill", "Process"),
+                    ("Scrap2", "Flow", "Mill", "Process"))),
+    StockChangeLeg("seed", ("Ingot", "Flow", "Vault", "SB"),
+                   (("Ingot", "Flow", "Demand", "SB"),)),
 ]
 
 
@@ -203,11 +205,11 @@ def test_p95_is_keyed_by_the_row_sector_not_the_param_id(monkeypatch):
     assert imp._p95 == {("Hoard", "A"): 0.07}
 
 
-def test_stock_leg_validates_its_declaration():
+def test_stock_change_leg_validates_its_declaration():
     net, base = ("A", "Flow", "S", "SB"), (("B", "Flow", "C", "SB"),)
     with pytest.raises(ValueError):
-        StockLeg("share", net, base)
+        StockChangeLeg("share", net, base)
     with pytest.raises(ValueError):
-        StockLeg("seed", net, base + base)
+        StockChangeLeg("seed", net, base + base)
     with pytest.raises(ValueError):
-        StockLeg("seed", ("A", "S"), base)
+        StockChangeLeg("seed", ("A", "S"), base)

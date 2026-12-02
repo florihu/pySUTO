@@ -1004,7 +1004,7 @@ class TestRatioConstraintBuilder:
         assert full.G_rows.shape[0] == 2                       # region A × 2020, 2021
 
         covered = np.zeros(toy_acc.n_edges, dtype=bool)
-        covered[4] = True        # Mining/A→Waste 2020: the stock leg is reported
+        covered[4] = True        # Mining/A→Waste 2020: the stock-change leg is reported
         covered[5] = True        # Mining/A→Ore 2021: a covered throughput keeps its row
         part = RatioConstraintBuilder.from_csv(
             path, toy_acc, sigma_rel_floor=0.02, scale_abs_floor=0.1,

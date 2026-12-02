@@ -31,7 +31,7 @@ from .fill       import FillImputer
 from .time       import TimeImputer, time_interp_scope
 from .screens    import (ScreenContext, damp_leg_sigma, screen_contradicted_nodes,
                          screen_outlier_trade_legs)
-from .share      import ShareImputer, StockLeg
+from .share      import ShareImputer, StockChangeLeg
 from .flat_prior import FlatPriorImputer
 
 __all__ = [
@@ -46,7 +46,7 @@ __all__ = [
     "NetworkImputer",
     "TimeImputer",
     "ShareImputer",
-    "StockLeg",
+    "StockChangeLeg",
     "FlatPriorImputer",
     "time_interp_scope",
     "ScreenContext",

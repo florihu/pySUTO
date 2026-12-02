@@ -313,7 +313,7 @@ def test_share_by_region_assignment_rule(edges, rows):
     assert r.loc["A", "zsq"] == pytest.approx(0.5) and r.loc["multi", "zsq"] == pytest.approx(400.0)
 
 
-def test_share_by_region_planted_residual_ranks_first(rows):
+def test_share_by_region_ranks_the_planted_row_first(rows):
     from pysuto.diag.stats.objective import share_by_region
     rows = rows.copy()
     hit = (rows["type"] == "sum") & (rows["region"] == "B") & (rows["year"] == "1996")

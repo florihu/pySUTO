@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))   # test_colle
 
 import pysuto.relation.param_relation as pr
 from pysuto.impute import (FlatPriorImputer, ImputationEngine, ShareImputer,
-                           StockLeg, TimeImputer, run_imputer)
+                           StockChangeLeg, TimeImputer, run_imputer)
 from pysuto.relation.param_relation import ParamRelationResolver
 from pysuto.relation.params import SELECTOR_KEYS, read_params
 
@@ -50,8 +50,8 @@ class _ShareAcc:
         self.bounds = SimpleNamespace(l=np.full(10, -np.inf), u=np.full(10, np.inf))
 
 
-_PSC = StockLeg("transfer", ("CP", "Process", "PSC", "SB"),
-                (("CSXEW", "Flow", "CP", "Process"),))
+_PSC = StockChangeLeg("transfer", ("CP", "Process", "PSC", "SB"),
+                      (("CSXEW", "Flow", "CP", "Process"),))
 
 
 def _share(base, net):

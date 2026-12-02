@@ -361,7 +361,7 @@ class TestRatioStockRows:
         assert blk.G_rows.shape[0] == 1
 
     def test_per_pair_stock_row_is_skipped_on_a_reported_stock_leg(self, tmp_path):
-        """#98 on the per-pair path: the row of the year whose stock leg (edge 4, the
+        """#98 on the per-pair path: the row of the year whose stock-change leg (edge 4, the
         numerator) a feed reports goes; the other year keeps its row."""
         acc = _make_toy_acc()
         path = _write_params(tmp_path, a_time="*")

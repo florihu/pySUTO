@@ -1388,7 +1388,7 @@ class TestCathodeFdSplitRetired:
     Round X (ADR 0040: a stock change is never a balance residual), FU after it
     (the Flow-node balance closes the domestic Cathode→FU leg first; see
     test_network_imputer.test_flow_balance_counts_a_missing_stock_leg_as_zero).
-    The copper case carries no domestic-use formula, so none can write a stock leg."""
+    The copper case carries no domestic-use formula, so none can write a stock-change leg."""
 
     def test_driver_carries_no_domestic_use_formula(self):
         """The copper case builds the cascade; it holds none of the retired relations."""

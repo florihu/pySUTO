@@ -41,7 +41,7 @@ Public surface (re-exported here so call sites can keep using
                                 PSUT (Plotly, imported lazily).
 * :class:`TruthDiag`         — a synthetic case's stage estimates scored against
                                 its ground truth: error by stage, calibration,
-                                residual rank (the toy case).
+                                defect rank (the toy case).
 
 Design conventions
 ------------------

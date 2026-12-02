@@ -7,8 +7,8 @@ instead of ``noisy_zero`` flat priors. The flat prior (f=0, σ=1e6) leaves the
 Part-A soft-bound σ_c under-scaled (its den_scale reads the *prior* throughput)
 and jags the cold time series; a throughput-scaled prior fixes both.
 
-Each stock-change leg is declared as a ``StockLeg`` (its stock sector, its mode, the net
-edge's selector and its base selectors), so the sector labels are the caller's;
+Each stock-change leg is declared as a ``StockChangeLeg`` (its stock sector, its mode, the
+net edge's selector and its base selectors), so the sector labels are the caller's;
 the toy's instances are in ``pysuto.tutorial.toy``, the copper ones in
 ``scripts/copper.py``. Two per-leg modes:
 
@@ -71,7 +71,7 @@ _MODES = ("transfer", "seed")
 
 
 @dataclass(frozen=True)
-class StockLeg:
+class StockChangeLeg:
     """One stock-change indicator of the account.
 
     sector  The stock sector the net edge points to (``net[2]``); the key of the p95
@@ -89,12 +89,14 @@ class StockLeg:
 
     def __post_init__(self) -> None:
         if self.mode not in _MODES:
-            raise ValueError(f"StockLeg {self.net!r}: mode {self.mode!r} not in {_MODES}")
+            raise ValueError(f"StockChangeLeg {self.net!r}: mode {self.mode!r} "
+                             f"not in {_MODES}")
         if len(self.net) != 4 or not self.base or any(len(b) != 4 for b in self.base):
-            raise ValueError(f"StockLeg {self.net!r}: selectors are 4-tuples "
+            raise ValueError(f"StockChangeLeg {self.net!r}: selectors are 4-tuples "
                              "(sector_from, entity_from, sector_to, entity_to)")
         if self.mode == "seed" and len(self.base) != 1:
-            raise ValueError(f"StockLeg {self.net!r}: a seed leg takes one base selector")
+            raise ValueError(f"StockChangeLeg {self.net!r}: a seed leg takes one "
+                             "base selector")
 
     @property
     def sector(self) -> str:
@@ -102,7 +104,7 @@ class StockLeg:
 
 
 class ShareImputer(BaseImputer):
-    """Impute Δstock edges, per declared ``StockLeg``, as share×base (transfer) or a
+    """Impute Δstock edges, per declared ``StockChangeLeg``, as share×base (transfer) or a
     zero-mean throughput-scaled seed (seed). Runs late in the cascade (after time
     interpolation, before the flat-prior fallback) so the base flows are already
     covered.
@@ -111,13 +113,13 @@ class ShareImputer(BaseImputer):
     ----------
     p95 : dict
         `(stock sector, region_to)` -> p95, read by the transfer legs.
-    legs : sequence of StockLeg
+    legs : sequence of StockChangeLeg
         The stock-change indicators, imputed in this order."""
 
     def __init__(
         self,
         p95: dict,
-        legs: Sequence[StockLeg],
+        legs: Sequence[StockChangeLeg],
         scale_abs_floor: float,
         p: float = P_DEFAULT,
         id: Optional[str] = None,
@@ -137,7 +139,7 @@ class ShareImputer(BaseImputer):
     # ------------------------------------------------------------------
     @classmethod
     def from_stock_bounds_csv(
-        cls, path: str, legs: Sequence[StockLeg], scale_abs_floor: float,
+        cls, path: str, legs: Sequence[StockChangeLeg], scale_abs_floor: float,
         p: float = P_DEFAULT, id: Optional[str] = None,
         *, seed_cv: float, seed_abs_floor: float,
     ) -> "ShareImputer":

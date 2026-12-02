@@ -11,7 +11,7 @@ all. Three figures, each a question the truth answers:
    → reconciled) sits from the truth, as a relative error per edge.
 2. **Calibration** — whether the posterior σ is honest: ``z = (a* − truth) / σ_a*``
    against N(0, 1), and the share of edges whose ``(1 − α)`` interval holds the truth.
-3. **Residual rank** — the solver's prior residuals (:func:`prior_z`), largest first,
+3. **Defect rank** — the solver's defects (:func:`prior_z`), largest first,
    with the planted edges marked.
 
 Data contract: every array is indexed by edge id (length ``n``, ``edge_meta`` row ``i``
@@ -32,7 +32,7 @@ from ._plot import _C, _savefig
 
 
 def prior_z(a_star, a_prior, sigma_a) -> np.ndarray:
-    """An edge's prior residual as the solver weighs it, ``z = (a* − a_prior) / σ_a``,
+    """An edge's defect as the solver weighs it, ``z = (a* − a_prior) / σ_a``,
     with ``a_prior`` and ``σ_a`` conditioned as the QP conditions them
     (``pysuto._conditioning.condition_prior``)."""
     return ((np.asarray(a_star, dtype=float) - np.asarray(a_prior, dtype=float))
@@ -47,7 +47,7 @@ class TruthDiag:
     estimates : dict[str, np.ndarray]
         Stage name → per-edge estimate (NaN = not estimated), in stage order, e.g.
         ``feed``, ``aggregate``, ``prior``, ``reconciled``. ``reconciled`` (``a*``) is
-        required for the calibration; ``prior`` and ``reconciled`` for the residual
+        required for the calibration; ``prior`` and ``reconciled`` for the defect
         rank.
     truth : np.ndarray
         The ground truth per edge.
@@ -57,7 +57,7 @@ class TruthDiag:
         ``acc.edge_meta``: ``edge_id``, ``from_/to_sector``, ``from_/to_region``,
         ``time``, ``valuation``, one row per edge in edge-id order.
     sigma_prior : np.ndarray, optional
-        The prior σ the QP used per edge; needed for the residual rank.
+        The prior σ the QP used per edge; needed for the defect rank.
     planted : sequence of int
         Edge ids of planted defects, marked in the figures and the summary.
     alpha : float
@@ -105,7 +105,7 @@ class TruthDiag:
 
     @property
     def _ranked(self) -> bool:
-        """Whether the residual rank can be drawn: a prior, an ``a*`` and the prior σ."""
+        """Whether the defect rank can be drawn: a prior, an ``a*`` and the prior σ."""
         return (self.sigma_prior is not None
                 and {"prior", "reconciled"} <= set(self.estimates))
 
@@ -177,11 +177,11 @@ class TruthDiag:
         """Share of all edges whose ``(1 − α)`` interval holds the truth."""
         return float(self.covered().mean())
 
-    def residual_rank(self) -> pd.DataFrame:
-        """Every edge's prior residual (:func:`prior_z`), largest ``|z|`` first, with the
+    def defect_rank(self) -> pd.DataFrame:
+        """Every edge's defect (:func:`prior_z`), largest ``|z|`` first, with the
         planted edges flagged."""
         if self.sigma_prior is None or not {"prior", "reconciled"} <= set(self.estimates):
-            raise ValueError("the residual rank needs 'prior', 'reconciled' and "
+            raise ValueError("the defect rank needs 'prior', 'reconciled' and "
                              "sigma_prior")
         z     = prior_z(self.estimates["reconciled"], self.estimates["prior"],
                         self.sigma_prior)
@@ -226,7 +226,7 @@ class TruthDiag:
     # ------------------------------------------------------------------
 
     def plot(self, odir: str, show: bool = False) -> list:
-        """Write the three figures (calibration only with ``sigma_post``, the residual
+        """Write the three figures (calibration only with ``sigma_post``, the defect
         rank only with ``sigma_prior``) into ``odir``; returns their paths."""
         import matplotlib.pyplot as plt
 
@@ -234,7 +234,7 @@ class TruthDiag:
         if self.sigma_post is not None and "reconciled" in self.estimates:
             paths.append(self._plot_calibration(odir, plt))
         if self._ranked:
-            paths.append(self._plot_residual_rank(odir, plt))
+            paths.append(self._plot_defect_rank(odir, plt))
         if show:
             plt.show()
         plt.close("all")
@@ -289,18 +289,18 @@ class TruthDiag:
             ax.grid(alpha=0.3)
         return _savefig(fig, os.path.join(odir, "truth_calibration.png"))
 
-    def _plot_residual_rank(self, odir: str, plt, top: int = 25) -> str:
-        rank = self.residual_rank().head(top)
+    def _plot_defect_rank(self, odir: str, plt, top: int = 25) -> str:
+        rank = self.defect_rank().head(top)
         fig, ax = plt.subplots(figsize=(10, 0.3 * len(rank) + 1.5))
         colors = [_C["red"] if p else _C["grey"] for p in rank["planted"]]
         ax.barh(np.arange(len(rank))[::-1], np.abs(rank["z"]), color=colors)
         ax.set_yticks(np.arange(len(rank))[::-1])
         ax.set_yticklabels(rank["edge"], fontsize=7)
         ax.set_xlabel("|z| = |a* − a_prior| / σ_a")
-        ax.set_title(self._title(f"largest prior residuals (top {len(rank)}; planted in "
+        ax.set_title(self._title(f"largest defects (top {len(rank)}; planted in "
                                  f"red)"), fontweight="bold")
         ax.grid(axis="x", alpha=0.3)
-        return _savefig(fig, os.path.join(odir, "truth_residual_rank.png"))
+        return _savefig(fig, os.path.join(odir, "truth_defect_rank.png"))
 
     # ------------------------------------------------------------------
     # Summary
@@ -320,8 +320,8 @@ class TruthDiag:
                       f"coverage {100 * self.coverage():.1f} % of {self.truth.size} edges; "
                       f"z mean {np.mean(z):+.3f}, sd {np.std(z):.3f} (n = {z.size})"]
         if self._ranked:
-            rank = self.residual_rank().head(10)
-            lines.append("\n  Largest prior residuals |z| (planted marked *):")
+            rank = self.defect_rank().head(10)
+            lines.append("\n  Largest defects |z| (planted marked *):")
             lines += [f"    {'*' if p else ' '} {z:+9.3f}  {edge}"
                       for z, edge, p in zip(rank["z"], rank["edge"], rank["planted"])]
         for valuation in self.units:

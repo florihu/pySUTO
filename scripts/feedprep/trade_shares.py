@@ -15,7 +15,7 @@ argument parsing and calls.
 Public API
 ----------
 compute_trade_share_weights        The weights of a decoded CC-edge frame
-stock_legs_take_the_cathode_trade  A stock leg's BACI mass is the carrier leg's
+stock_legs_take_the_cathode_trade  A stock-change leg's BACI mass is the carrier leg's
 decoded_edges, build_edges_frame   Edge frames of an accounting structure
 baci_observed_regions              Consumer regions BACI observes at all
 imports_exhausted_groups           Fan groups the netting left without imports
@@ -196,7 +196,7 @@ def baci_observed_regions(acc, baci_froot) -> set[str]:
 
 def stock_legs_take_the_cathode_trade(edges: pd.DataFrame,
                                       labels: TradeLabels) -> pd.DataFrame:
-    """A stock leg's BACI mass is the cathode trade on the same route's carrier leg.
+    """A stock-change leg's BACI mass is the cathode trade on the same route's carrier leg.
 
     BACI books cathode trade on the FU legs only (sector-pair fan 100/0/0, #36), so a
     stock fan reads its import pattern there; its own BACI legs are empty.

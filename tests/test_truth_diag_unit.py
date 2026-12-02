@@ -64,8 +64,8 @@ class TestTables:
         z = _diag().z_post()
         assert z[0] == pytest.approx(1.0, rel=1e-12) and np.isnan(z[1]) and np.isnan(z[4])
 
-    def test_the_residual_rank_orders_by_the_largest_prior_z_and_flags_the_planted(self):
-        rank = _diag().residual_rank()
+    def test_the_defect_rank_orders_by_the_largest_prior_z_and_flags_the_planted(self):
+        rank = _diag().defect_rank()
         assert rank["edge_id"].iloc[0] == 2                    # |18 - 10| / 2 is the largest
         assert bool(rank["planted"].iloc[0]) and rank["planted"].sum() == 1
 
@@ -92,5 +92,5 @@ class TestValidation:
     def test_calibration_without_a_reconciled_estimate_or_sigma_is_refused(self):
         with pytest.raises(ValueError, match="calibration needs"):
             _diag(sigma_post=None).z_post()
-        with pytest.raises(ValueError, match="residual rank needs"):
-            _diag(sigma_prior=None).residual_rank()
+        with pytest.raises(ValueError, match="defect rank needs"):
+            _diag(sigma_prior=None).defect_rank()
