@@ -13,3 +13,5 @@ The eleven chapters, in order: `00_world` (the ground truth), `01_datafeed` to `
 
 The toy case the notebooks run is Python source in the package: `python -c "import pysuto.tutorial.toy as t; print(t.__file__)"` prints where it lives.
 `runs/` is scratch: the chapters write their run trees there, next to the notebooks, and you may delete it at any time.
+
+The stored outputs were computed on one BLAS thread. On another thread count, Stage 5's σ of a determined edge, and the intervals built on it, move at about 1e-6 relative in chapters 05 and 06; nothing else moves.
