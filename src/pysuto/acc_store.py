@@ -137,10 +137,10 @@ def load(id: str, storage_dir: str = DEFAULT_STORAGE_DIR) -> AccountingStructure
     obj = AccountingStructure.__new__(AccountingStructure)
     obj._set_identity(id, storage_dir)
 
-    obj.edge_index = pd.read_csv(os.path.join(path, "edge_index.csv"))
-    # Ensure time column is string — pandas infers year integers from CSV
-    obj.edge_index["time"] = obj.edge_index["time"].astype(str)
-    # object, as the built index has it: pandas 3 reads a string column as its str dtype
+    # the labels are text, as the built index has them: time is read as str (the CSV
+    # holds year integers) and both columns are object (pandas 3 reads its str dtype)
+    obj.edge_index = pd.read_csv(os.path.join(path, "edge_index.csv"),
+                                 dtype={"time": str})
     for col in ("time", "valuation"):
         obj.edge_index[col] = obj.edge_index[col].astype(object)
     # a label such as Namibia's ``NA`` is not a missing value: only an empty cell is
@@ -150,10 +150,6 @@ def load(id: str, storage_dir: str = DEFAULT_STORAGE_DIR) -> AccountingStructure
                                  keep_default_na=False, na_values=[""])
     if "entity_sub" not in obj.node_index.columns:
         obj.node_index["entity_sub"] = None
-    else:
-        # a missing label is None whatever the pandas string dtype stores
-        sub = obj.node_index["entity_sub"].astype(object)
-        obj.node_index["entity_sub"] = sub.where(sub.notna(), None)
 
     meta = _read_header(path)
     missing = [k for k in ("boundary_roles", "valuation_roles", "rule_tables")

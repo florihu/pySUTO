@@ -122,10 +122,13 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
 - On Windows, the taker of a stale stage lock, and a holder releasing its lock, retry the
   removal for about a second while another process reads the lock file. Before, they
   failed with `PermissionError` (WinError 32) instead of taking or releasing it (#279).
-- pySUTO runs on pandas 3, and the `pandas<3` cap is lifted. A missing `entity_sub` label is
-  `None` in the acc node index on both pandas lines, and the ICSG 2014 parser splits a
-  missing cell as the text `nan` where the pandas 3 string dtype kept it missing. The output
-  on pandas 2.3.3 is unchanged (#199).
+- pySUTO runs on pandas 3, and the `pandas<3` cap is lifted (#199).
+  - The acc node index built from a spec keeps a missing `entity_sub` as `None`.
+  - The ICSG 2014 parser splits a missing cell as the text `nan`, as before, where the
+    pandas 3 string dtype kept it missing.
+  - The edge index keeps `object` labels, and `clean_prices` casts `Unit` to `object` before
+    it fills the unit labels.
+  - The output on pandas 2.3.3 is unchanged.
 
 ## [0.1.1] - 2026-11-30
 

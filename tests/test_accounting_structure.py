@@ -415,9 +415,14 @@ class TestSaveLoad:
         acc = self._build(str(tmp_path))
         acc_store.save(acc)
         loaded = acc_store.load("save_test", storage_dir=str(tmp_path))
+        # a missing label is None when built and NaN when read back, on both pandas lines
+        def missing_as_none(df):
+            df = df.reset_index(drop=True).astype(object)
+            return df.where(df.notna(), None)
+
         pd.testing.assert_frame_equal(
-            loaded.node_index.reset_index(drop=True),
-            acc.node_index.reset_index(drop=True),
+            missing_as_none(loaded.node_index),
+            missing_as_none(acc.node_index),
             check_dtype=False,
         )
 
