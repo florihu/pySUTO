@@ -47,7 +47,7 @@ class TruthDiag:
     estimates : dict[str, np.ndarray]
         Stage name → per-edge estimate (NaN = not estimated), in stage order, e.g.
         ``feed``, ``aggregate``, ``prior``, ``reconciled``. ``reconciled`` (``a*``) is
-        required for the calibration; ``prior`` and ``reconciled`` for the residual
+        required for the calibration; ``prior`` and ``reconciled`` for the defect
         rank.
     truth : np.ndarray
         The ground truth per edge.
@@ -57,7 +57,7 @@ class TruthDiag:
         ``acc.edge_meta``: ``edge_id``, ``from_/to_sector``, ``from_/to_region``,
         ``time``, ``valuation``, one row per edge in edge-id order.
     sigma_prior : np.ndarray, optional
-        The prior σ the QP used per edge; needed for the residual rank.
+        The prior σ the QP used per edge; needed for the defect rank.
     planted : sequence of int
         Edge ids of planted defects, marked in the figures and the summary.
     alpha : float
@@ -105,7 +105,7 @@ class TruthDiag:
 
     @property
     def _ranked(self) -> bool:
-        """Whether the residual rank can be drawn: a prior, an ``a*`` and the prior σ."""
+        """Whether the defect rank can be drawn: a prior, an ``a*`` and the prior σ."""
         return (self.sigma_prior is not None
                 and {"prior", "reconciled"} <= set(self.estimates))
 
@@ -226,7 +226,7 @@ class TruthDiag:
     # ------------------------------------------------------------------
 
     def plot(self, odir: str, show: bool = False) -> list:
-        """Write the three figures (calibration only with ``sigma_post``, the residual
+        """Write the three figures (calibration only with ``sigma_post``, the defect
         rank only with ``sigma_prior``) into ``odir``; returns their paths."""
         import matplotlib.pyplot as plt
 

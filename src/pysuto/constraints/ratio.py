@@ -155,8 +155,8 @@ class RatioConstraintBuilder(BaseConstraintBuilder):
 
         ``covered`` (optional): per-edge feed coverage (``agg_result.coverage``). A
         net-stock row (``param_type == "stock_bound"``) is centred at zero, so where
-        a feed reports its stock-change leg (the numerator, b side) it would pull that report
-        toward zero: no row is emitted there (#98, ADR 0040 am.).
+        a feed reports its stock-change leg (the numerator, b side) it would pull that
+        report toward zero: no row is emitted there (#98, ADR 0040 am.).
         """
         resolver = ParamRelationResolver(acc_struct)
         ei_idx = expand_edge_index(acc_struct.edge_index, acc_struct.node_index).set_index("edge_id")

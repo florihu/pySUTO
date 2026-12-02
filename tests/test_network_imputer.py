@@ -968,8 +968,9 @@ def test_flow_balance_never_derives_supply_from_uses_that_include_a_missing_stoc
         stock_acc, tmp_path):
     """FU 80 known, MESC missing (counts as 0), CP→Cathode unknown: the balance must
     not write production = 80 from the uses — production is the recipe's job and a
-    missing stock-change leg's 0 is an expectation, not a report. Without a stock-change leg on the
-    node (CSXEW: SXEW→CSXEW unknown, CSXEW→CP known) the supply closure still fires."""
+    missing stock-change leg's 0 is an expectation, not a report. Without a
+    stock-change leg on the node (CSXEW: SXEW→CSXEW unknown, CSXEW→CP known) the supply
+    closure still fires."""
     seeds = {("Cathode", "FU", "CC", "2020"): 80.0, ("CSXEW", "CP", "CC", "2020"): 30.0}
     imp = _stock_imputer(tmp_path, stock_acc, ("MESC",))
     f, method = _run2(imp, stock_acc, seeds)

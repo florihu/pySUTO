@@ -306,7 +306,7 @@ class ConstDiagnostic:
             col_keys=[vlab],
             group_label="anchor family",
             y_label=f"log₁₀|ε₀| [{_KT_POOLED}]",
-            suptitle=f"Sum-anchor prior residuals ({vlab}, {self.year}){suffix}",
+            suptitle=f"Sum-anchor residuals at the prior ({vlab}, {self.year}){suffix}",
             cell_title=lambda r, c: f"{c} · {r}",
         )
 

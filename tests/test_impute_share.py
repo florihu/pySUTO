@@ -150,7 +150,8 @@ _RELABEL = {"CP": "Mill", "PSC": "Hoard", "CSXEW": "Raw", "CER": "Scrap2",
             "Cathode": "Ingot", "MESC": "Vault", "FU": "Demand"}
 _TOY_LEGS = [
     StockChangeLeg("transfer", ("Mill", "Process", "Hoard", "SB"),
-                   (("Raw", "Flow", "Mill", "Process"), ("Scrap2", "Flow", "Mill", "Process"))),
+                   (("Raw", "Flow", "Mill", "Process"),
+                    ("Scrap2", "Flow", "Mill", "Process"))),
     StockChangeLeg("seed", ("Ingot", "Flow", "Vault", "SB"),
                    (("Ingot", "Flow", "Demand", "SB"),)),
 ]

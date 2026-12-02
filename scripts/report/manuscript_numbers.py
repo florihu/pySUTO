@@ -90,7 +90,8 @@ BASE_RUN       = "opt_20260916_124721_c4d1d944"
 BASE_RETOL_RUN = "opt_20260930_093914_523d57d7"
 NUMBERS_JSON   = "docs/manuscript/figs/numbers.json"
 NUMBERS_OUT    = "docs/manuscript/figs/manuscript_numbers.json"   # committed: the refresh's diff base
-Z_BIG          = 5.0                         # a stock-change leg beyond |z| 5 is a limitation (Discussion §5.5.2)
+Z_BIG          = 5.0                         # a stock-change leg beyond |z| 5 is a
+                                             # limitation (Discussion §5.5.2)
 PSC_FIRST_YEAR = 1996                        # ICSG reports no producer stock change for 1995
 EXCESS_MIN_KT  = 5.0                         # BACI exports above ICSG production (Discussion §5.5.2)
 REEXPORT_ANCHORS = ["Netherlands", "Malaysia", "Taiwan", "United Arab Emirates"]  # the re-export anchors

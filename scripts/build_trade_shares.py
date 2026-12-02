@@ -88,9 +88,9 @@ from feedprep.run_context import BuilderRun
 # ---------------------------------------------------------------------------
 # USER CONFIGURATION
 # ---------------------------------------------------------------------------
-# The labels (traded sectors, signed stock-change legs, the bound's sectors, ADR 0020's gate) are
-# the copper case's, ``copper_labels``; the algorithm is ``feedprep.trade_shares``. Sectors
-# actually emitted this run:
+# The labels (traded sectors, signed stock-change legs, the bound's sectors, ADR 0020's
+# gate) are the copper case's, ``copper_labels``; the algorithm is
+# ``feedprep.trade_shares``. Sectors actually emitted this run:
 SECTORS = list(LABELS.traded_sectors)
 
 
