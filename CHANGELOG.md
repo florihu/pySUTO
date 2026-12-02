@@ -14,6 +14,11 @@ Stage 5 now also stores each year's `lower_bound` and `keep` (#256). The check c
 the milestone are in `docs/rep/` (the architecture-fixes check REP).
 
 ### Added
+- The documentation site: a Sphinx project in `docs/site/` renders the README's general
+  sections, `docs/architecture.md`, `docs/workflow.md` and `GLOSSARY.md` where they are, with
+  GitHub math and anchors. A relative link goes to a page or to GitHub at the build's commit,
+  and a scope check fails a method page that names a term of the copper application. The
+  `docs` extra holds its dependencies (#321).
 - `pysuto.steps`: one `Step` table drives `python -m pysuto run`, `compare` and the CLI.
   The subcommands `feed`, `imp`, `const`, `opt`, `uncprop` and `psut` take `--case`,
   `--data-dir` and `--set KNOB=VALUE`, and print their run id (#244).

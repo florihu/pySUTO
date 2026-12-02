@@ -1,0 +1,97 @@
+"""test_docs_site.py
+===================
+``tools/docs_site.py``, the two plain functions the Sphinx site (``docs/site/``) calls: the link
+rewrite sends a relative link to a page or to GitHub at the build's ref, and the scope check
+fails a method page that names a term of the application. Neither needs Sphinx.
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
+import docs_site as D  # noqa: E402
+
+PAGES = {"README.md": "docs/site/index", "docs/architecture.md": "docs/architecture",
+         "GLOSSARY.md": "GLOSSARY"}
+REPO = "https://github.com/florihu/pySUTO"
+
+
+def _link(href, source="README.md"):
+    return D.resolve_link(href, source, PAGES, REPO, "v1.2.3")
+
+
+class TestResolveLink:
+    def test_page_link_resolves_to_the_page(self):
+        assert _link("docs/architecture.md") == D.Link("page", "docs/architecture", "")
+
+    def test_page_link_keeps_its_anchor(self):
+        assert _link("docs/architecture.md#references") == D.Link(
+            "page", "docs/architecture", "references")
+
+    def test_link_is_relative_to_the_file_it_stands_in(self):
+        assert _link("../GLOSSARY.md#node", "docs/architecture.md") == D.Link(
+            "page", "GLOSSARY", "node")
+
+    def test_other_file_goes_to_github_at_the_ref(self):
+        assert _link("src/pysuto/acc.py") == D.Link(
+            "external", f"{REPO}/blob/v1.2.3/src/pysuto/acc.py", "")
+
+    def test_folder_goes_to_github_tree(self):
+        assert _link("scripts/").target == f"{REPO}/tree/v1.2.3/scripts"
+
+    def test_github_link_keeps_its_anchor(self):
+        assert _link("docs/adr/0005-x.md#status").target == (
+            f"{REPO}/blob/v1.2.3/docs/adr/0005-x.md#status")
+
+    def test_same_page_anchor_is_left_alone(self):
+        assert _link("#install") == D.Link("anchor", "", "install")
+
+    def test_absolute_url_is_left_alone(self):
+        assert _link("https://pypi.org/project/pysuto/") == D.Link(
+            "external", "https://pypi.org/project/pysuto/", "")
+
+    def test_link_out_of_the_repository_raises(self):
+        with pytest.raises(ValueError):
+            _link("../../etc/passwd")
+
+
+COPPER_TEXT = "The BACI and ICSG feeds are built by copper_feed."
+
+
+class TestScope:
+    def test_page_naming_icsg_fails(self):
+        found = D.scope_violations({"docs/site/index": "The ICSG yearbook."}, excluded=())
+        assert [(p, t) for p, t, _ in found] == [("docs/site/index", "icsg")]
+
+    def test_every_term_is_found(self):
+        terms = {t for _, t, _ in D.scope_violations({"p": COPPER_TEXT}, excluded=())}
+        assert {"baci", "icsg", "copper"} <= terms
+
+    def test_excluded_page_passes(self):
+        assert D.scope_violations({"docs/workflow": COPPER_TEXT}, excluded=("docs/workflow",)) == []
+
+    def test_exclusion_names_one_page_only(self):
+        pages = {"docs/workflow": COPPER_TEXT, "docs/site/index": COPPER_TEXT}
+        found = D.scope_violations(pages, excluded=("docs/workflow",))
+        assert {p for p, _, _ in found} == {"docs/site/index"}
+
+    def test_allowed_phrase_passes(self):
+        text = "A real case: [the copper application](scripts/)."
+        assert D.scope_violations({"p": text}, excluded=(),
+                                  allowed=("the copper application",)) == []
+
+    def test_allowed_phrase_does_not_hide_another_mention(self):
+        text = "the copper application and copper again"
+        found = D.scope_violations({"p": text}, excluded=(), allowed=("the copper application",))
+        assert [t for _, t, _ in found] == ["copper"]
+
+    def test_clean_page_passes(self):
+        assert D.scope_violations({"p": "One QP per period, solved with Clarabel."},
+                                  excluded=()) == []
+
+    def test_violation_reports_its_line(self):
+        found = D.scope_violations({"p": "clean\nclean\nnames Copper here"}, excluded=())
+        assert found == [("p", "copper", 3)]

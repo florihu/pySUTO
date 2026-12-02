@@ -14,13 +14,16 @@
 >
 > 🏷️ Filing an [issue](https://github.com/florihu/pySUTO/issues/new)? Please give it a label — `bug`, `enhancement`, `documentation` or `question` — so it lands in the right queue; the maintainer then sets its triage state (`needs-triage`, `ready-for-agent`, …).
 
+<!-- docs-site: about -->
 A modular Python framework for constructing, reconciling, and propagating uncertainty through material flow accounts derived from heterogeneous data sources. pySUTO takes raw statistical data feeds, maps them onto a common accounting structure, aggregates across sources with inverse-variance weighting, imputes missing values, builds a constrained linear system, and solves a σ-weighted QP — tracking uncertainty end-to-end from raw pedigree scores to the final optimum.
+<!-- /docs-site: about -->
 
 > Contributors: see [CONTRIBUTING.md](CONTRIBUTING.md). LLM assistants: see [CLAUDE.md](CLAUDE.md) for behavioural rules.
 
 
 ---
 
+<!-- docs-site: start -->
 ## Install
 
 ```bash
@@ -31,7 +34,7 @@ plotly_get_chrome -y               # once: Kaleido needs Chrome to write the San
 
 Python 3.9 or newer is required. The core dependencies are `numpy`, `pandas`, `scipy`, `pyarrow`, `clarabel`, `pyyaml`, `openpyxl` and `matplotlib` (only [diag/](src/pysuto/diag/) plots with it).
 
-**From a checkout** (development, the copper application, the tests):
+**From a checkout** (development, the application, the tests):
 
 ```bash
 git clone https://github.com/florihu/pySUTO.git
@@ -63,6 +66,7 @@ python -m pysuto run --case toy --data-dir toy-data
 
 `--case` takes a bundled alias (`toy`, `toy_coproduct`), a dotted module on `sys.path` or a file path (`./my_case.py`); each names a module that declares a `CASE`. `--from` and `--to` select a slice of the chain (`feed`, `imp`, `const`, `opt`, `uncprop`, `psut`). The run trees appear under `toy-data/proc/<stage>/<run_id>/`; the logs are in `toy-data/logs/`. pySUTO ships no study case (ADR 0047).
 
+<!-- /docs-site: start -->
 **3. The copper chain.** This runs only from a checkout that holds the licensed source data under `data/input/raw`. It also needs the input tables that carry no licence yet (see *How to cite*). The repository holds neither.
 
 ```bash
@@ -75,6 +79,7 @@ The by-hand steps and their order are the table in [scripts/README.md](scripts/R
 
 ---
 
+<!-- docs-site: how -->
 ## How it works
 
 Supply–use tables and material flow accounts are assembled from multiple data sources that differ in classification, temporal resolution, regional scope, and data quality. pySUTO addresses three interrelated problems:
@@ -94,6 +99,7 @@ The package is organised into **six sequential stages**: datafeed assembly (per 
 | 5 Uncertainty | Propagates the posterior σ of every flow (closed form). | `uncprop_…` |
 | 6 PSUT | Writes the solved flows as a tidy supply-use table; Sankeys and a derived input-output view. | `psut_…` |
 
+<!-- /docs-site: how -->
 **Workflow** — data flow through the six stages, with the sweep beside the Stages 2–4 it re-runs:
 
 ```
@@ -197,10 +203,27 @@ The SI ([docs/manuscript/si.md](docs/manuscript/si.md)) states the equations of 
 
 ---
 
+## Documentation
+
+The documentation site renders the tracked files where they are; its folder [docs/site/](docs/site/) holds navigation and configuration, no prose. Build it on Python 3.13 or newer (Sphinx 9.2 needs it):
+
+```bash
+pip install -e ".[docs]"
+python -m sphinx -b html -c docs/site -W --keep-going -n . build/docs
+```
+
+- **Pages.** Home is the general sections of this README, the parts between its `<!-- docs-site: … -->` comments; Method is [docs/architecture.md](docs/architecture.md), Workflow is [docs/workflow.md](docs/workflow.md) and Glossary is [GLOSSARY.md](GLOSSARY.md). The site covers the library, not the copper application.
+- **Links.** A relative link to a page resolves to the page. A relative link to any other tracked file or folder goes to GitHub at the commit the site is built from (the environment variable PYSUTO_DOCS_REF names another tag or commit). `tools/docs_site.py` holds the rule.
+- **Scope.** The build fails when a method page names a term of the application. The exclusion list in [docs/site/conf.py](docs/site/conf.py) names the pages that are not case-neutral yet.
+
+---
+
+<!-- docs-site: cite -->
 ## How to cite
 
 To cite pySUTO, use [CITATION.cff](CITATION.cff). GitHub shows it under "Cite this repository".
 
+<!-- /docs-site: cite -->
 **Licence.** The code is licensed under the MIT License ([LICENSE](LICENSE)). The hand-authored tables `data/input/acc/`, `data/input/params/{conc,eff}/` and `data/input/mask/` are licensed under CC BY 4.0 ([LICENSE-DATA](LICENSE-DATA)). The other input tables (the feed concordances, metadata and weights, and the parameter tables `icsg_aggregates`, `ore_grade`, `scrap_share`, `stock_bounds` and `stripping_ratio`) carry no licence until their licence check is recorded (#297), so the repository does not hold them; the original source data are not in the repository and stay under their owners' terms.
 
 ---
