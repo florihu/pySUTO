@@ -192,7 +192,7 @@ def _footprint() -> dict:
     peak resident memory so far, MB (``None`` where ``resource`` is unavailable)."""
     start = _stage_start.get()
     peak  = None
-    if resource is not None:
+    if getattr(resource, "getrusage", None) is not None:   # Pyodide's has none
         rss  = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         peak = rss / 2**20 if sys.platform == "darwin" else rss / 2**10   # bytes / KB
     return {"wall_s":      None if start is None else time.perf_counter() - start,

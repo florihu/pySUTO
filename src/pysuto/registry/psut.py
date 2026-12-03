@@ -16,7 +16,7 @@ from pysuto.logging import get_logger
 
 from pysuto._provenance import now_iso
 from ._sidecar import build_sidecar
-from .base import BaseOutputRegistry
+from .base import BaseOutputRegistry, write_parquet
 
 if TYPE_CHECKING:                                  # break Stage-6 import cycle
     from pysuto.psut import PSUT
@@ -107,7 +107,7 @@ class PsutRunRegistry(BaseOutputRegistry):
         per_timestep = {}
         for t in periods:
             rows = psut.table[psut.table["period"] == t]
-            rows.to_parquet(os.path.join(ts_dir, f"t_{t}.parquet"), index=False)
+            write_parquet(rows, os.path.join(ts_dir, f"t_{t}.parquet"), index=False)
             per_timestep[t] = {
                 "n_rows":       int(len(rows)),
                 "val_by_block": {
@@ -115,7 +115,7 @@ class PsutRunRegistry(BaseOutputRegistry):
                     for v, g in rows.groupby("valuation")
                 },
             }
-        psut.nodes.to_parquet(os.path.join(run_dir, "nodes.parquet"), index=False)
+        write_parquet(psut.nodes, os.path.join(run_dir, "nodes.parquet"), index=False)
 
         # ── 2. config + summary ───────────────────────────────────────
         config  = (stage_config or {}) | {

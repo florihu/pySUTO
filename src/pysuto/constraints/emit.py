@@ -72,7 +72,8 @@ def emit(relations: list[Relation], n_edges: int, *, gated: bool = False,
         if untimed.any() and not keep_untimed:
             raise ValueError("emit(gated=True): a gated row needs a time; "
                              f"{int(untimed.sum())} relation(s) have none")
-    lens = np.fromiter((len(r.edges) for r in relations), dtype=np.int64, count=M)
+    # repeat counts are intp: np.repeat refuses int64 where intp is 32 bits (wasm32)
+    lens = np.fromiter((len(r.edges) for r in relations), dtype=np.intp, count=M)
     rows = np.repeat(np.arange(M, dtype=np.int64), lens)
     cols = np.concatenate([np.asarray(r.edges, dtype=np.int64) for r in relations])
     vals = np.concatenate([np.asarray(r.coefficients, dtype=np.float64)
