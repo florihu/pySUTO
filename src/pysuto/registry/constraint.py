@@ -156,9 +156,9 @@ class ConstraintRunRegistry(BaseOutputRegistry):
         Raises
         ------
         KeyError
-            The run is not in the registry, or its sidecar records no ``p``.
+            If the run is not in the registry, or its sidecar records no ``p``.
         ValueError
-            The run is stored in the format before the year-local blocks.
+            If the run is stored in the format before the year-local blocks.
         """
         from pysuto.constraints import ConstraintRun   # lazy: break cycle
         if run_id not in self._index:

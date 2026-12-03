@@ -59,6 +59,8 @@ class DataFeedRegistry(BaseOutputRegistry):
     # ── overridden lifecycle: rebuild reverse index ───────────────────
 
     def load_index(self) -> None:
+        """Load the index and rebuild the index by input feed id.
+        """
         super().load_index()
         self._rebuild_input_feed_index()
 
@@ -132,7 +134,7 @@ class DataFeedRegistry(BaseOutputRegistry):
         Raises
         ------
         ValueError
-            ``parents`` has no ``inputs`` block.
+            If ``parents`` has no ``inputs`` block.
         """
         if "inputs" not in parents:
             raise ValueError("parents must contain an 'inputs' block")
@@ -209,7 +211,7 @@ class DataFeedRegistry(BaseOutputRegistry):
         Raises
         ------
         KeyError
-            No registered run has this input feed id.
+            If no registered run has this input feed id.
         """
         run_ids = self._input_feed_idx.get(input_feed_id, [])
         if not run_ids:
@@ -248,7 +250,7 @@ class DataFeedRegistry(BaseOutputRegistry):
         Raises
         ------
         KeyError
-            The key is neither.
+            If the key is neither a run id nor an input feed id.
         """
         if key in self._index:
             return self._index[key]
@@ -257,6 +259,23 @@ class DataFeedRegistry(BaseOutputRegistry):
     # ── lazy loaders ──────────────────────────────────────────────────
 
     def load_metadata(self, key: str) -> DataFeedMetadata:
+        """Return the feed metadata of a run.
+
+        Parameters
+        ----------
+        key : str
+            A run id or an input feed id.
+
+        Returns
+        -------
+        DataFeedMetadata
+            The metadata block of the run's sidecar.
+
+        Raises
+        ------
+        KeyError
+            If the sidecar has no ``feed_metadata`` block.
+        """
         entry = self.resolve(key)
         sidecar = self._read_sidecar(entry.run_id)
         feed_meta_dict = sidecar.get("feed_metadata")
@@ -267,10 +286,39 @@ class DataFeedRegistry(BaseOutputRegistry):
         return DataFeedMetadata.from_dict(feed_meta_dict)
 
     def load_sidecar(self, key: str) -> dict:
+        """Return the sidecar of a run.
+
+        Parameters
+        ----------
+        key : str
+            A run id or an input feed id.
+
+        Returns
+        -------
+        dict
+            The run's ``metadata.json``.
+        """
         entry = self.resolve(key)
         return self._read_sidecar(entry.run_id)
 
     def load_result(self, key: str) -> Dict[str, np.ndarray]:
+        """Return the arrays of a run's ``result.npz``.
+
+        Parameters
+        ----------
+        key : str
+            A run id or an input feed id.
+
+        Returns
+        -------
+        dict
+            The array of each name in the file.
+
+        Raises
+        ------
+        FileNotFoundError
+            If the run has no ``result.npz``.
+        """
         entry = self.resolve(key)
         npz_path = os.path.join(entry.run_dir, "result.npz")
         if not os.path.exists(npz_path):
@@ -282,6 +330,22 @@ class DataFeedRegistry(BaseOutputRegistry):
         return {k: z[k] for k in z.files}
 
     def load_feed(self, key: str, feed_cls: Any, acc_struct: Any) -> Any:
+        """Load the feed object of a run.
+
+        Parameters
+        ----------
+        key : str
+            A run id or an input feed id.
+        feed_cls : type
+            The feed class; its ``load`` reads the pickle.
+        acc_struct : pysuto.acc.AccountingStructure
+            The accounting structure of the feed.
+
+        Returns
+        -------
+        object
+            The feed that ``feed_cls.load`` returns.
+        """
         entry = self.resolve(key)
         pkl = os.path.join(entry.run_dir, "feed.pkl")
         sidecar = self._read_sidecar(entry.run_id)

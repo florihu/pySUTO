@@ -95,7 +95,7 @@ def node_pair_table(ruleset: RuleSet, node_index: pd.DataFrame) -> NodePairTable
     Raises
     ------
     ValueError
-        ``node_index`` is not indexed ``0 … n-1``, or a node has a missing sector,
+        If ``node_index`` is not indexed ``0 … n-1``, or a node has a missing sector,
         entity or region.
     """
     _check_node_index(node_index)
@@ -157,8 +157,8 @@ def structural_masks(ruleset: RuleSet, edge_index: pd.DataFrame,
                      node_index: pd.DataFrame) -> dict[str, np.ndarray]:
     """The built-in masks, each ``(n_edges,)`` bool and aligned to ``edge_index``.
 
-    The masks are ``supply`` / ``use``: the sector pair is in the supply / use table; ``tradable``:
-    the from-sector is a tradable flow; ``sb``: the to-entity is ``"SB"``;
+    The masks are ``supply`` / ``use``: the sector pair is in the supply / use table;
+    ``tradable``: the from-sector is a tradable flow; ``sb``: the to-entity is ``"SB"``;
     ``cross_region``: the endpoints' regions differ (the edge scope of bilateral feeds,
     ADR 0014).
 
@@ -179,7 +179,7 @@ def structural_masks(ruleset: RuleSet, edge_index: pd.DataFrame,
     Raises
     ------
     ValueError
-        ``node_index`` is not indexed ``0 … n-1``.
+        If ``node_index`` is not indexed ``0 … n-1``.
     """
     if not node_index.index.equals(pd.RangeIndex(len(node_index))):
         raise ValueError("node_index must be indexed 0 … n-1: the node ids are "

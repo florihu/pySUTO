@@ -35,8 +35,8 @@ def _legacy_roles(nodes: pd.DataFrame) -> list:
     Raises
     ------
     ValueError
-        An SB node whose ``entity_sub`` is not one of the copper case's three: a role is
-        never guessed.
+        If the ``entity_sub`` of an SB node is not one of the legacy bindings: a role
+        is never guessed.
     """
     sb = nodes["entity"] == "SB"
     unknown = sorted(set(nodes.loc[sb, "entity_sub"].astype(str))
@@ -185,7 +185,7 @@ class PsutRunRegistry(BaseOutputRegistry):
         Raises
         ------
         KeyError
-            The run is not in the registry.
+            If the run is not in the registry.
         """
         from pysuto.psut import PSUT                 # lazy: break cycle
         from pysuto.tidyview import Provenance
@@ -228,6 +228,23 @@ class PsutRunRegistry(BaseOutputRegistry):
         )
 
     def load_sidecar(self, run_id: str) -> dict:
+        """Return the run's ``metadata.json``.
+
+        Parameters
+        ----------
+        run_id : str
+            The run id.
+
+        Returns
+        -------
+        dict
+            The sidecar payload.
+
+        Raises
+        ------
+        KeyError
+            If the id is not in the index.
+        """
         if run_id not in self._index:
             raise KeyError(f"PSUT run '{run_id}' not in registry")
         return self._read_sidecar(run_id)

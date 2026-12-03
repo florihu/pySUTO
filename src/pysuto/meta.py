@@ -32,7 +32,7 @@ class DataFeedMetadata:
                                temporal_correlation      Temporal_correlation
                                geographical_correlation  Geographical_correlation
                                other_correlation         Other_correlation
-                               <indicator>_sensitivity   <Indicator>_sensitivity (optional)
+                               <indicator>_sensitivity   <Indicator>_sensitivity (opt.)
         Submission / review    version                   Version
                                date_of_assessment        Date_of_assessment
                                person                    Person
@@ -251,6 +251,13 @@ class DataFeedMetadata:
         return cls(**{k: v for k, v in d.items() if k in valid})
 
     def to_dict(self) -> dict:
+        """Return the fields as a flat dict.
+
+        Returns
+        -------
+        dict
+            The field names and values, as ``dataclasses.asdict`` gives them.
+        """
         return dataclasses.asdict(self)
 
     def to_pedigree_scores(self):

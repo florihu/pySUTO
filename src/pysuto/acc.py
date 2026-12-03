@@ -9,16 +9,16 @@ Acc spec
 --------
 An accounting structure is declared by one dict, the **acc spec** (ADR 0046)::
 
-    {"sectors":    [{"name": "Mining", "entity": "Process"},
-                    {"name": "Scrap",  "entity": "SB", "sub": "SEM",       # sub optional
+    {"sectors":    [{"name": "Make",   "entity": "Process"},
+                    {"name": "Scrap",  "entity": "SB", "sub": "S1",        # sub optional
                      "role": "secondary"}, ...],                          # SB only
-     "regions":    ["Chile", ...],                  # nodes = sectors × regions
+     "regions":    ["R1", ...],                     # nodes = sectors × regions
      "valuations": [{"name": "Mass", "role": "gross"},
-                    {"name": "CC",   "role": "content"}],
+                    {"name": "Metal","role": "content"}],
      "times":      ["1995", ...],                   # every label a str
-     "supply":     {"Mining": ["Ore", "WR"], ...},  # adjacency lists
-     "use":        {"Ore": ["MF", "SXEW"], ...},
-     "tradable":   ["Concentrate", ...],
+     "supply":     {"Make": ["F1", "F2"], ...},    # adjacency lists
+     "use":        {"F1": ["P2", "P3"], ...},
+     "tradable":   ["F1", ...],
      "accounting": [{"from": "Flow", "to": "Process", "same_region": False}, ...],
      "bounds":     [...],    # optional: records with the bounds file's column names
      "masks":      [...]}    # optional: records with the masks.csv column names
@@ -242,10 +242,10 @@ def _bind_roles(sectors: list, valuations: list) -> tuple:
     Raises
     ------
     ValueError
-        A sector declared twice (sector → entity is 1:1), an ``SB`` sector without a
-        boundary role, a role on a ``Process`` or ``Flow`` sector, an unknown role name,
-        a valuation without a role, or not exactly one ``content`` and one ``gross``
-        valuation.
+        If a sector is declared twice (sector → entity is 1:1), an ``SB`` sector has no
+        boundary role, a ``Process`` or ``Flow`` sector has a role, a role name is
+        unknown, a valuation has no role, or the valuations are not exactly one
+        ``content`` and one ``gross``.
     """
     entities: dict = {}
     for s in sectors:
@@ -553,7 +553,7 @@ def read_acc_spec_dir(path) -> dict:
     Raises
     ------
     ValueError
-        *path* holds ``acc.json`` and any file of the ODS/CSV format: one of the two
+        If *path* holds ``acc.json`` and a file of the ODS/CSV format: one of the two
         would be ignored (ADR 0046).
     """
     path = Path(path)
@@ -721,8 +721,8 @@ def acc_spec_differences(a: dict, b: dict, keys) -> list:
     Raises
     ------
     ValueError
-        ``"role"`` is in *keys* and a spec declares no role for a label that is not one
-        of the legacy binding.
+        If ``"role"`` is in *keys* and a spec declares no role for a label that the
+        legacy binding does not know.
     """
     return [key for key in keys if _canonical(a, key) != _canonical(b, key)]
 
@@ -760,7 +760,7 @@ def require_compatible_acc(acc_registry, acc_id: str, version_a: int, version_b:
     Raises
     ------
     ValueError
-        The two specs differ in a key of *keys*; the message names those keys.
+        If the two specs differ in a key of *keys*; the message names those keys.
     """
     if version_a == version_b:
         return
@@ -805,9 +805,9 @@ def check_feed_accs(feed_sidecars: dict, acc_registry: InputRegistry,
     Raises
     ------
     KeyError
-        A feed sidecar records no ``parents.inputs.acc``.
+        If a feed sidecar records no ``parents.inputs.acc``.
     ValueError
-        A feed was built on another acc id, or on a version whose spec differs in an
+        If a feed was built on another acc id, or on a version whose spec differs in an
         edge-universe key; the message names the feed run, both versions and the keys.
     """
     own = (acc_entry["id"], acc_entry["version"])
@@ -949,6 +949,13 @@ class RuleSet:
         return True  # supply edges and non-tradable use edges stay same-region
 
     def summary(self) -> str:
+        """Return the sizes of the four tables as one line.
+
+        Returns
+        -------
+        str
+            The line, with the counts of pairs, tradable flows and accounting rules.
+        """
         return (
             f"RuleSet: {len(self.supply_pairs)} supply pairs, "
             f"{len(self.use_pairs)} use pairs, "
@@ -1202,15 +1209,15 @@ class AccountingStructure:
         Raises
         ------
         KeyError
-            A required key is missing, at the top level or in an entry (the message
+            If a required key is missing, at the top level or in an entry (the message
             names it).
         ValueError
-            An unknown key, a rule naming a sector or entity no sector entry declares,
-            an empty axis, a duplicated region, valuation or time, or a role binding
-            that breaks ADR 0034 (see ``_bind_roles``).
+            If a key is unknown, a rule names a sector or entity that no sector entry
+            declares, an axis is empty, a region, valuation or time is duplicated, or a
+            role binding breaks ADR 0034 (see ``_bind_roles``).
         TypeError
-            A label that is not a string, an entry that is not a dict, or a
-            ``same_region`` that is not a bool.
+            If a label is not a string, an entry is not a dict, or a ``same_region``
+            is not a bool.
         """
         obj = cls.__new__(cls)
         obj._set_identity(id, storage_dir)
@@ -1397,7 +1404,7 @@ class AccountingStructure:
         Raises
         ------
         FileNotFoundError
-            *csv_path* does not exist.
+            If *csv_path* does not exist.
         """
         if not os.path.exists(csv_path):
             raise FileNotFoundError(f"Mask overlay file not found: {csv_path!r}")
@@ -1438,10 +1445,24 @@ class AccountingStructure:
 
     @property
     def l(self) -> np.ndarray:
+        """Return the lower bound of every edge.
+
+        Returns
+        -------
+        numpy.ndarray
+            The lower bounds, one per edge, in ``edge_index`` order.
+        """
         return self.bounds.l
 
     @property
     def u(self) -> np.ndarray:
+        """Return the upper bound of every edge.
+
+        Returns
+        -------
+        numpy.ndarray
+            The upper bounds, one per edge, in ``edge_index`` order.
+        """
         return self.bounds.u
 
     # ------------------------------------------------------------------
@@ -1486,6 +1507,18 @@ class AccountingStructure:
     # ------------------------------------------------------------------
 
     def decode_node(self, node_id: int):
+        """Return the node of an id.
+
+        Parameters
+        ----------
+        node_id : int
+            The node id.
+
+        Returns
+        -------
+        object
+            The node, as the key of ``node_to_id``.
+        """
         return self.id_to_node[node_id]
 
     @cached_property
@@ -1545,7 +1578,7 @@ class AccountingStructure:
 
     def warm_start_gather(self, cols_prev: np.ndarray,
                           cols_cur: np.ndarray) -> np.ndarray:
-        """Gather index aligning a previous period's values onto the current period's edges.
+        """Return the gather index that carries the previous period's values forward.
 
         The alignment is by template: ``value_cur[i] := value_prev[g[i]]`` carries the
         same ``(from_id, to_id, valuation)`` template forward. ``g[i] == -1`` marks a

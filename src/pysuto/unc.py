@@ -283,7 +283,7 @@ class UncertaintyMixin:
         p : float, default ``P_DEFAULT``
             Power-mean exponent. p >= 1 is required for the diversification
             invariant to hold.
-        cv_root_scale : np.ndarray, shape (N_root,), optional
+        cv_root_scale : numpy.ndarray, shape (N_root,), optional
             Per-root-edge multiplier of the CV (for example the ROW penalty).
 
         Returns
@@ -374,7 +374,7 @@ class UncertaintyMixin:
 
         Parameters
         ----------
-        F_src : np.ndarray, shape (N_src,)
+        F_src : numpy.ndarray, shape (N_src,)
             Source flows; ``apply_with_uncertainty`` falls back to them.
         """
         self.F_src = np.asarray(F_src, dtype=float)

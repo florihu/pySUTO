@@ -115,13 +115,13 @@ def step_D_apply_and_propagate(
     ----------
     wm : WeightMatrix
         The weight matrix; the step sets its pedigree and ``F_src``.
-    F_src : np.ndarray, shape (N_src,)
+    F_src : numpy.ndarray, shape (N_src,)
         Source flow vector, aligned to the src edges of the concordance.
     metadata : DataFeedMetadata
         Supplies the pedigree scores.
     p : float, default ``P_DEFAULT``
         Power-mean exponent.
-    cv_root_scale : np.ndarray, shape (N_root,), optional
+    cv_root_scale : numpy.ndarray, shape (N_root,), optional
         Per-root-edge multiplier of the CV.
     unit : str, default "kt"
         Valuation label of the feed in the log (``ConcordanceTable.unit``).
@@ -198,7 +198,7 @@ def build_F_src(raw_df: pd.DataFrame, ct: ConcordanceTable, *,
 
     Parameters
     ----------
-    raw_df : DataFrame
+    raw_df : pandas.DataFrame
         The feed's raw rows; its index matches ``raw_id`` of ``ct.tab``.
     ct : ConcordanceTable
         The built concordance.
@@ -209,7 +209,7 @@ def build_F_src(raw_df: pd.DataFrame, ct: ConcordanceTable, *,
 
     Returns
     -------
-    np.ndarray, shape (N_src,)
+    numpy.ndarray, shape (N_src,)
         Source flow vector.
 
     Raises
@@ -274,7 +274,7 @@ def register_feed(
         Sidecar provenance:
         ``{"inputs": {"acc": {"id", "version"}, "feed": {"id", "version"}},
         "upstream": {}}``.
-    F_src : np.ndarray, optional
+    F_src : numpy.ndarray, optional
         The source flow vector to store.
     label : str, optional
         Free-text label of the run.
@@ -370,7 +370,7 @@ def _build_row_penalty_scale(acc_struct, metadata, row_region=None):
     worst geographical pedigree score (``geographical_correlation = 4``).
 
     A root edge is ROW-touching iff its from- or to-node region is ``row_region``,
-    the case's label for its ROW region (copper: ``ROW``; #119). It must
+    the case's label for its ROW region. It must
     be one of the structure's regions when the feed opts into the penalty.
     The region is decoded inline from ``acc_struct`` (a downward dependency) —
     the same node-index join used in ``acc.py`` / ``masks.py`` — so feedpipe
@@ -435,7 +435,7 @@ def propagate_with_row_penalty(wm, F_src, metadata, acc_struct,
     ----------
     wm : WeightMatrix
         The weight matrix of the feed.
-    F_src : np.ndarray, shape (N_src,)
+    F_src : numpy.ndarray, shape (N_src,)
         Source flow vector.
     metadata : DataFeedMetadata
         Supplies the pedigree scores and the ``row_penalty`` opt-in.
@@ -443,7 +443,7 @@ def propagate_with_row_penalty(wm, F_src, metadata, acc_struct,
         Supplies the region of each root edge.
     p : float, default ``FEED_P``
         Power-mean exponent.
-    cv_root_scale_extra : np.ndarray, shape (N_root,), optional
+    cv_root_scale_extra : numpy.ndarray, shape (N_root,), optional
         Second per-root-edge CV multiplier, combined with the ROW ratio.
     row_region : str, optional
         The case's label of its ROW region; required when the feed opts into the
@@ -490,9 +490,9 @@ def log_concordance_start(feed_id: str, raw_df: pd.DataFrame,
     ----------
     feed_id : str
         Id of the feed.
-    raw_df : DataFrame
+    raw_df : pandas.DataFrame
         The feed's raw rows.
-    user_weights_df : DataFrame, optional
+    user_weights_df : pandas.DataFrame, optional
         The user weights; logged when given and not empty.
     """
     _log.info("B  building concordance  feed='%s'  raw_rows=%d", feed_id, len(raw_df))
@@ -559,13 +559,13 @@ class PropagatedContext:
     ----------
     acc : AccountingStructure
         The accounting structure of the build.
-    raw_df : DataFrame
+    raw_df : pandas.DataFrame
         The feed's raw rows.
     tables : dict
         The concordance tables of ``FeedSpec.load_tables``.
     ct : ConcordanceTable
         The feed's concordance.
-    F_src : np.ndarray
+    F_src : numpy.ndarray
         The source flow vector.
     result : PropagationResult
         The propagated result.
@@ -732,7 +732,7 @@ def run_feed(spec: FeedSpec, *, acc_id: str, data_dir: str = "data",
 
 
 def _feed_stage_config(spec: FeedSpec) -> dict:
-    """What the feed run's sidecar records of its configuration (#210): the Lp exponent
+    """What the feed run's sidecar records of its configuration: the Lp exponent
     ``p`` it propagated with, the spec's policy fields, each hook's qualified name and
     the spec's ``knobs``."""
     hooks = {f.name: f"{getattr(spec, f.name).__module__}."

@@ -86,7 +86,7 @@ class ImputationRunRegistry(BaseOutputRegistry):
         Raises
         ------
         ValueError
-            The result has no imputation log, or ``parents`` has no ``inputs`` block.
+            If the result has no imputation log, or ``parents`` has no ``inputs`` block.
         """
         if agg_result.imputation_log is None:
             raise ValueError(
@@ -183,7 +183,7 @@ class ImputationRunRegistry(BaseOutputRegistry):
         Raises
         ------
         KeyError
-            The run is not in the registry.
+            If the run is not in the registry.
         """
         # lazy: the result classes sit above the registry (architecture.md, back-edge family)
         from pysuto.agg import AggregationResult

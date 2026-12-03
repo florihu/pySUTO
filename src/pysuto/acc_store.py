@@ -145,11 +145,11 @@ def load(id: str, storage_dir: str = DEFAULT_STORAGE_DIR) -> AccountingStructure
     Raises
     ------
     FileNotFoundError
-        The directory does not exist.
+        If the directory does not exist.
     ValueError
-        The header records no roles or rule tables (saved by an older version), a persisted
-        role fails the build's validation, or a user mask's shape does not match the
-        edge index.
+        If the header records no roles or rule tables (saved by an older version), a
+        persisted role fails the build's validation, or a user mask's shape does not
+        match the edge index.
     """
     path = os.path.join(storage_dir, id)
     if not os.path.isdir(path):
@@ -313,9 +313,9 @@ def check_built_acc(storage_dir: str, acc_ref: dict, acc_registry, keys,
     Raises
     ------
     ValueError
-        ``acc_ref`` lacks its id or version; the record names another acc id, or a
-        version whose spec differs in a key of ``keys``; or ``require_record`` and the
-        structure has no record.
+        If ``acc_ref`` lacks its id or version, the record names another acc id or a
+        version whose spec differs in a key of ``keys``, or ``require_record`` is true
+        and the structure has no record.
     """
     ref = (acc_ref.get("id"), acc_ref.get("version"))
     if not ref[0] or ref[1] is None:

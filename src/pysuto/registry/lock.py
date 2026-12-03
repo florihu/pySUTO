@@ -1,16 +1,16 @@
 """
 lock.py
 =======
-The advisory lock every stage driver takes on ``data/proc`` (#101).
+The advisory lock every stage step takes on ``data/proc``.
 
-The output registries have no locking of their own: two drivers writing one checkout
-lose index entries, and a lost const entry orphans its 0.85 GB run directory. A driver
+The output registries have no locking of their own: two steps writing one checkout
+lose index entries, and a lost run entry orphans its run directory. A step
 wraps its ``main()`` in :func:`stage_lock`; a stage function wears :func:`stage_locked`,
-so the lock is part of its interface. A second driver started meanwhile fails fast with
+so the lock is part of its interface. A second step started meanwhile fails fast with
 :class:`LockHeld`, naming the holder. The thread that holds the lock enters it again
 without refusal, so a chain in one process and a stage that calls another nest. A lock
 left behind by a process that no longer exists is stale and taken over with a warning. A
-lock file that names no holder is a driver between creating and writing it, so it counts
+lock file that names no holder is a step between creating and writing it, so it counts
 as held; one left empty by a crash in that instant has to be removed by hand.
 """
 
@@ -164,7 +164,7 @@ def _take_over(path: str, dead_pid: int, driver: str) -> None:
     Takers serialise on a guard file created with ``O_EXCL``; the one that holds it
     re-reads the lock and, only if it still names *dead_pid*, removes it and creates its
     own. A taker that lost the guard, or finds another holder in the lock, raises
-    :class:`LockHeld` and removes nothing, so a fresh lock is never deleted (#279). A
+    :class:`LockHeld` and removes nothing, so a fresh lock is never deleted. A
     guard left by a crash inside these few lines has to be removed by hand."""
     guard = path + ".takeover"
     fd = _open_new(guard)
@@ -224,9 +224,9 @@ def stage_lock(driver: str, root: str = os.path.join("data", "proc")) -> Iterato
     Parameters
     ----------
     driver : str
-        The driver's name, written into the lock for the refusal message.
+        The step's name, written into the lock for the refusal message.
     root : str, default "data/proc"
-        The ``data/proc`` directory the driver writes; created if missing.
+        The ``data/proc`` directory the step writes; created if missing.
 
     Yields
     ------
@@ -236,8 +236,8 @@ def stage_lock(driver: str, root: str = os.path.join("data", "proc")) -> Iterato
     Raises
     ------
     LockHeld
-        Another thread or process holds the lock, or a lock file names no holder yet;
-        the message names the driver, pid and start of the holder.
+        If another thread or process holds the lock, or a lock file names no holder yet;
+        the message names the step, pid and start of the holder.
     """
     os.makedirs(root, exist_ok=True)
     path = os.path.join(root, LOCK_NAME)

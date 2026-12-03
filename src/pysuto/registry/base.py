@@ -45,7 +45,7 @@ class BaseOutputRegistry:
     Raises
     ------
     NotImplementedError
-        The class sets no ``STAGE``.
+        If the class sets no ``STAGE``.
     """
 
     STAGE: str = ""
@@ -118,7 +118,7 @@ class BaseOutputRegistry:
         Raises
         ------
         KeyError
-            The id is not in the index.
+            If the id is not in the index.
         """
         if run_id not in self._index:
             raise KeyError(f"{self.STAGE} run '{run_id}' not in registry")
@@ -159,7 +159,7 @@ class BaseOutputRegistry:
         Raises
         ------
         ValueError
-            The run id is already in the index.
+            If the run id is already in the index.
         """
         run_id = run_id or self._new_run_id()
         if run_id in self._index:
@@ -229,7 +229,7 @@ class BaseOutputRegistry:
         Raises
         ------
         KeyError
-            No run has the label.
+            If no run has the label.
         """
         runs = [e for e in self._index.values() if e.label == label]
         if not runs:

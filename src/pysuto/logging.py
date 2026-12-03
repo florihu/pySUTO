@@ -179,7 +179,8 @@ def add_run_handler(log_path: str) -> logging.FileHandler:
 
     Examples
     --------
-    >>> add_run_handler(f"{data_dir}/logs/run_{datetime.now():%Y%m%d_%H%M%S}.log")  # doctest: +SKIP
+    >>> stamp = f"{datetime.now():%Y%m%d_%H%M%S}"
+    >>> add_run_handler(f"{data_dir}/logs/run_{stamp}.log")  # doctest: +SKIP
     """
     os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
     fh = logging.FileHandler(log_path, encoding="utf-8")

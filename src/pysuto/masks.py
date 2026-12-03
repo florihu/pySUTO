@@ -150,6 +150,13 @@ class MaskRuleSet:
 
     @property
     def names(self) -> list[str]:
+        """Return the mask names.
+
+        Returns
+        -------
+        list of str
+            The distinct names, in order of first appearance.
+        """
         seen: list[str] = []
         for r in self._rules:
             if r.name not in seen:
@@ -158,6 +165,18 @@ class MaskRuleSet:
 
     @classmethod
     def from_csv(cls, path: Union[str, Path]) -> "MaskRuleSet":
+        """Read the rules from a ``masks.csv`` file.
+
+        Parameters
+        ----------
+        path : str or pathlib.Path
+            The file.
+
+        Returns
+        -------
+        MaskRuleSet
+            The rules, in file order.
+        """
         return cls.from_records(read_masks_csv(path), source=str(path))
 
     @classmethod

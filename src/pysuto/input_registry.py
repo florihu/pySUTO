@@ -35,10 +35,10 @@ Snapshots may still share inodes among themselves — nothing writes there.
 Load-bearing files (changes trigger a version bump):
 
 * ``params/<id>/`` — ``params.csv``, plus ``parents.json`` where a builder
-                     records what it was built from (#53)
+                     records what it was built from
 * ``acc/<id>/``    — ``root.ods``, ``bounds.ods``, ``rules.ods``, ``masks.csv``
                      (``masks.csv`` optional; absent file hashes to empty), plus
-                     ``acc.json`` where an id declares its acc spec in one file (#57)
+                     ``acc.json`` where an id declares its acc spec in one file
 * ``mask/<id>/``   — ``rules.csv`` (separate-kind mask overlay)
 * ``feed/<id>/``   — per-feed declared list, or default = "every file in
   ``current/`` whose suffix is not ``.bib`` / ``.md``".
@@ -118,7 +118,7 @@ class InputRegistry:
     Raises
     ------
     ValueError
-        The kind is unknown.
+        If the kind is unknown.
     """
 
     def __init__(
@@ -144,7 +144,7 @@ class InputRegistry:
         label_overrides: dict[str, str] | None = None,
         pins: dict[str, int] | None = None,
     ) -> "InputRegistry":
-        """Scan every ``<id>/current/`` and bump the version where load-bearing files changed.
+        """Bump the version of each id whose load-bearing ``current/`` files changed.
 
         The pins are stored on the instance, so later :meth:`resolve` and :meth:`entry`
         calls honour them. A pin does not affect a bump decision.
@@ -164,9 +164,9 @@ class InputRegistry:
         Raises
         ------
         KeyError
-            A pin names an id or version that is not registered.
+            If a pin names an id or version that is not registered.
         FileNotFoundError
-            A pinned version's ``v{N}/`` snapshot no longer exists.
+            If a pinned version's ``v{N}/`` snapshot no longer exists.
         """
         self._pins = dict(pins or {})
         label_overrides = label_overrides or {}
@@ -207,7 +207,7 @@ class InputRegistry:
         Raises
         ------
         KeyError
-            The id or the version is not registered.
+            If the id or the version is not registered.
         """
         rec = self._require_entry(id)
         v = self._effective_version(id, version, rec)
@@ -232,7 +232,7 @@ class InputRegistry:
         Raises
         ------
         KeyError
-            The id or the version is not registered.
+            If the id or the version is not registered.
         """
         rec = self._require_entry(id)
         v = self._effective_version(id, version, rec)
@@ -246,6 +246,23 @@ class InputRegistry:
         }
 
     def latest_version(self, id: str) -> int:
+        """Return the latest version number of an id.
+
+        Parameters
+        ----------
+        id : str
+            The registered id.
+
+        Returns
+        -------
+        int
+            The number of the newest snapshot.
+
+        Raises
+        ------
+        KeyError
+            If the id is not registered.
+        """
         return self._require_entry(id)["versions"][-1]["version"]
 
     def pending(self) -> dict[str, int | None]:
@@ -272,6 +289,13 @@ class InputRegistry:
         return out
 
     def ids(self) -> list[str]:
+        """Return the registered ids.
+
+        Returns
+        -------
+        list of str
+            The ids, sorted.
+        """
         return sorted(self._index.keys())
 
     # ── internal: bump logic ──────────────────────────────────────────
@@ -484,7 +508,7 @@ def pins_from_inputs(inputs: dict) -> dict[str, dict[str, int]]:
     Raises
     ------
     ValueError
-        The inputs name an unknown kind.
+        If the inputs name an unknown kind.
     """
     pins: dict[str, dict[str, int]] = {}
     for kind, refs in inputs.items():
@@ -515,7 +539,7 @@ def input_pins(imp_sidecar: dict, acc_id: str) -> dict[str, dict[str, int]]:
     Raises
     ------
     ValueError
-        The pinned run was built on another accounting structure.
+        If the pinned run was built on another accounting structure.
     """
     pins   = pins_from_inputs(imp_sidecar["parents"]["inputs"])
     run_id = imp_sidecar["run_id"]

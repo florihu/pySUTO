@@ -1,9 +1,9 @@
 """
 case.py
 =======
-A **case** as a typed declaration (GLOSSARY.md "Case", #26 §3, #120): the
+A **case** as a typed declaration (GLOSSARY.md "Case"): the
 :class:`CaseSpec` a case module instantiates (``CASE``) and the Stage 2 and Stage 3
-drivers build from.
+steps build from.
 
 A case declares one section per stage. A section is a frozen dataclass whose
 UPPER_CASE fields are the stage's **knobs** (GLOSSARY.md "Knob") at the case's
@@ -15,12 +15,12 @@ fields; the library names none of them. ``--set KNOB=VALUE`` replaces a knob fie
 (:meth:`CaseSpec.describe`).
 
 The library never imports ``pysuto.tutorial`` by name: a case module sits at the top of
-the import direction, beside the drivers. :func:`resolve_case` finds a case from the
-string ``--case`` carries (#187) and imports a bundled alias's module only at call time,
-through :data:`ALIASES`, a name-to-module table, so the pipeline, the drivers and a
+the import direction, beside the steps. :func:`resolve_case` finds a case from the
+string ``--case`` carries and imports a bundled alias's module only at call time,
+through :data:`ALIASES`, a name-to-module table, so the pipeline, the steps and a
 step's child share one resolver without the library importing a case.
-The module also hosts the drivers' ``--case`` argparse helpers, :func:`add_case_arg` and
-:func:`case_from_args`; the latter ends a driver through ``parser.error`` on an unknown
+The module also hosts the steps' ``--case`` argparse helpers, :func:`add_case_arg` and
+:func:`case_from_args`; the latter ends a step through ``parser.error`` on an unknown
 reference.
 """
 
@@ -79,7 +79,9 @@ class Section(KnobSet):
         return out
 
     def describe(self) -> dict:
-        """Describe every field for a sidecar: values by value, functions by qualified name.
+        """Describe every field for a sidecar.
+
+        A value is recorded by value and a function by its qualified name.
 
         Returns
         -------
@@ -102,6 +104,8 @@ def _qualname(fn) -> Optional[str]:
 @dataclass(frozen=True)
 class FillEntry:
     """A cascade entry that is one ``pysuto.relation.sources.Fill`` of a params source.
+
+    The ``Fill`` is the relation source of ADR 0011 (GLOSSARY.md "Fill").
 
     The entry is data until :meth:`build` reads the params registry through the context.
 
@@ -225,19 +229,19 @@ class ImpSection(Section):
     diag_year : str, optional
         The year the Stage 2 diagnostics focus on; None means the first year of the
         accounting structure's time range.
-    CASCADE_ORDER : tuple, default ()
+    CASCADE_ORDER : tuple
         The order the cascade entries run in; it must be a permutation of their ids
         (:meth:`ordered`). Empty means declaration order.
-    CASCADE_MAX_ITER : int, default 10
+    CASCADE_MAX_ITER : int
         The cap on the passes of the fixpoint group.
-    MIN_FLOW_KT : float, default 0.01
+    MIN_FLOW_KT : float
         The coverage threshold of the feed collector, in kt: a feed leg below it is not
         aggregated.
-    P_PROP : float, default 1.3
+    P_PROP : float
         The Lp exponent of the aggregation, recorded as ``p``.
-    Q_REG : float, default 3.0
+    Q_REG : float
         The exponent of a parametric fill, recorded as ``q``.
-    ALPHA_MIN_REG : float, default 0.05
+    ALPHA_MIN_REG : float
         The lower bound of a parametric fill, recorded as ``alpha_min``.
     """
     cascade:      tuple
@@ -347,8 +351,8 @@ class ConstSection(Section):
     ``PIN_FLAT_PRIOR_ZEROS``, ``PIN_EXCLUDE_SECTORS`` and ``DIAG_PLOT``. A section that
     omits one raises ``ValueError`` when it is built, also after ``--set``;
     :meth:`engine_knobs` is the one place that maps them to the engine's
-    ``EngineKnobs``, and no layer below the case has a
-    default of its own. The const sidecar records the knobs (``Section.recorded``)
+    ``EngineKnobs``, and no layer below the case has a default of its own. The const
+    sidecar records the knobs (``Section.recorded``)
     beside the generic keys.
 
     Parameters
@@ -365,7 +369,7 @@ class ConstSection(Section):
         (``ctx.n_anchor_exempt`` is the exempt count); it wins on a shared key.
     diag_year : str, optional
         The year of the Stage 3 diagnostics; None means the first timestep.
-    P_PROP : float, default 1.3
+    P_PROP : float
         The Lp exponent, recorded as ``p``.
     """
     builders:             Callable
@@ -415,10 +419,10 @@ class CaseSpec:
     const : ConstSection
         The Stage 3 section.
     driver_knobs : mapping, optional
-        ``{stage: {KNOB: value}}`` for the drivers of Stages 4 to 6 (stage ``"opt"`` or
-        ``"psut"``): the case's values of the driver constants that differ from the
-        driver's own. The driver applies them before ``--set``. An empty mapping leaves
-        the drivers as they are.
+        ``{stage: {KNOB: value}}`` for the steps of Stages 4 to 6 (stage ``"opt"`` or
+        ``"psut"``): the case's values of the step constants that differ from the
+        step's own. The step applies them before ``--set``. An empty mapping leaves
+        the steps as they are.
     stage1 : callable, optional
         The case's Stage 1 hook, ``stage1(data_dir) -> {feed_id: feed_run_id}``, which
         writes the case's feeds into the feed registry of ``data_dir``. None is a case
@@ -446,7 +450,7 @@ class CaseSpec:
         Parameters
         ----------
         stage : str
-            The stage name: ``"imp"``, ``"const"`` or a driver stage with knobs.
+            The stage name: ``"imp"``, ``"const"`` or a stage with knobs.
 
         Returns
         -------
@@ -633,9 +637,9 @@ def resolve_case(reference: str) -> CaseSpec:
     Raises
     ------
     ValueError
-        Nothing of that name is found (the message names the forms tried), or the module
-        declares no ``CASE`` that is a :class:`CaseSpec`. An import error inside the
-        module propagates.
+        If nothing of that name is found (the message names the forms tried), or the
+        module declares no ``CASE`` that is a :class:`CaseSpec`. An import error
+        inside the module propagates.
     """
     if reference in ALIASES:
         module, source = importlib.import_module(ALIASES[reference]), f"alias:{reference}"
@@ -665,14 +669,14 @@ def resolve_case(reference: str) -> CaseSpec:
 
 
 def add_case_arg(parser, default: Optional[str] = None) -> None:
-    """Add ``--case <reference>`` to a driver's parser.
+    """Add ``--case <reference>`` to a step's parser.
 
     Parameters
     ----------
     parser : argparse.ArgumentParser
-        The driver's parser.
+        The step's parser.
     default : str, optional
-        The case the driver runs without the option. None makes the option required,
+        The case the step runs without the option. None makes the option required,
         which :func:`case_from_args` enforces (exit 2, listing the aliases).
     """
     parser.add_argument("--case", default=default, metavar="CASE",
@@ -685,13 +689,13 @@ def add_case_arg(parser, default: Optional[str] = None) -> None:
 def case_from_args(parser, args) -> CaseSpec:
     """Return the case that ``--case`` names.
 
-    An unknown reference ends the driver through ``parser.error`` (exit 2, naming what
+    An unknown reference ends the step through ``parser.error`` (exit 2, naming what
     was tried).
 
     Parameters
     ----------
     parser : argparse.ArgumentParser
-        The driver's parser, which reports the error.
+        The step's parser, which reports the error.
     args : argparse.Namespace
         The parsed arguments, with ``case``.
 
@@ -743,13 +747,13 @@ class CaseContext:
     agg_result : AggregationResult
         Stage 2: the aggregation, imputed in place; Stage 3: the imp run.
     logger : logging.Logger
-        The driver's logger.
+        The step's logger.
     param_refs : list, optional
         The params entries the run records in ``parents.inputs.params``; builders append
         what they read.
     reports : dict, optional
         Name to DataFrame; the case's screens put their reports here and the Stage 2
-        driver writes each to ``<run>/diag/<name>.csv``.
+        step writes each to ``<run>/diag/<name>.csv``.
     n_anchor_exempt : int, default 0
         Stage 3: the region-years ``nodata_anchor_exempt`` spares.
     """

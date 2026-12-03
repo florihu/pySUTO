@@ -158,10 +158,10 @@ class OptimRunRegistry(BaseOutputRegistry):
         Raises
         ------
         KeyError
-            The run is not in the registry, or the sidecar lacks the solve record of
+            If the run is not in the registry, or the sidecar lacks the solve record of
             a period.
         ValueError
-            The run is stored in the format before the year-local blocks.
+            If the run is stored in the format before the year-local blocks.
         """
         from pysuto.solver import OptimResult        # lazy: break cycle
         if run_id not in self._index:

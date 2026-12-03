@@ -34,7 +34,7 @@ class ConcordanceTable(DataFeed):
 
     Parameters
     ----------
-    tab : DataFrame
+    tab : pandas.DataFrame
         The mapping rows; ``weight_mode`` is ``"user"`` or ``"uniform"``. The object
         keeps a copy.
     acc_struct : AccountingStructure
@@ -145,7 +145,7 @@ class ConcordanceTable(DataFeed):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             int64 columns ``src_id`` (row of ``src_edges``) and ``edge_id`` (root
             edge), one row per such leg.
         """
@@ -215,10 +215,10 @@ class ConcordanceTable(DataFeed):
         Raises
         ------
         ValueError
-            On a structurally impossible relation, an unmapped primary side, an
-            unknown ``aux_col`` value, ``aux_col`` without ``aux_sides``, a fan left
-            without legs, unmatched rows when ``allow_unmatched_edges`` is False, or
-            user weights without a value.
+            If the relation is structurally impossible, a primary side is unmapped, an
+            ``aux_col`` value is unknown, ``aux_col`` is set without ``aux_sides``, a fan
+            is left without legs, rows are unmatched while ``allow_unmatched_edges`` is
+            False, or user weights have no value.
         """
         tab, unmatched = _match_edges(
             raw_df, acc_struct, sector_map_df, region_map_df, time_map_df,
@@ -818,6 +818,13 @@ class WeightMatrix(DataFeed):
     # ------------------------------------------------------------------ #
 
     def save(self, **kwargs):
+        """Pickle the weight matrix with its concordance.
+
+        Parameters
+        ----------
+        **kwargs
+            ``path``: the file to write; it defaults to ``<odir>/<id>.pkl``.
+        """
         path = kwargs.get("path", os.path.join(self.odir, f"{self.id}.pkl"))
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)   # not odir: a path wins
         with open(path, "wb") as f:
@@ -833,6 +840,23 @@ class WeightMatrix(DataFeed):
 
     @classmethod
     def load(cls, id: str, acc_struct, **kwargs) -> "WeightMatrix":
+        """Read a weight matrix saved by :meth:`save`.
+
+        Parameters
+        ----------
+        id : str
+            The id of the weight matrix.
+        acc_struct : pysuto.acc.AccountingStructure
+            The accounting structure that the matrix was built against.
+        **kwargs
+            ``odir``: the directory, ``data/proc/conc`` by default; ``path``: the file,
+            ``<odir>/<id>.pkl`` by default.
+
+        Returns
+        -------
+        pysuto.conc.WeightMatrix
+            The weight matrix, with its concordance restored.
+        """
         odir = kwargs.get("odir", "data/proc/conc")
         path = kwargs.get("path", os.path.join(odir, f"{id}.pkl"))
         with open(path, "rb") as f:

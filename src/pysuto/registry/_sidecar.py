@@ -8,7 +8,7 @@ The public helpers behind the output registries:
 * Run-id minting (``make_run_id``).
 * The trimmed top-level index row (:class:`RegistryEntry`).
 * The per-run sidecar payload builder (:func:`build_sidecar`), with the
-  ``environment`` and ``footprint`` blocks every sidecar carries (#210) and the
+  ``environment`` and ``footprint`` blocks every sidecar carries and the
   :func:`stage_timer` that measures a stage's wall time.
 
 Anything in here is reachable from ``pysuto.registry`` via the package
@@ -73,6 +73,23 @@ class NpEncoder(json.JSONEncoder):
     """
 
     def default(self, obj: Any) -> Any:
+        """Return a JSON-serialisable form of a numpy or date value.
+
+        Parameters
+        ----------
+        obj : object
+            The value; numpy scalars and arrays and dates are converted.
+
+        Returns
+        -------
+        object
+            The converted value.
+
+        Raises
+        ------
+        TypeError
+            If the value has no JSON form.
+        """
         if isinstance(obj, np.integer):
             return int(obj)
         if isinstance(obj, np.floating):
@@ -109,6 +126,18 @@ def json_dump(obj: Any, path: str) -> None:
 
 
 def json_load(path: str) -> Any:
+    """Read a JSON file.
+
+    Parameters
+    ----------
+    path : str
+        The file.
+
+    Returns
+    -------
+    object
+        The decoded content.
+    """
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 

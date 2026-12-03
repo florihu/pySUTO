@@ -147,7 +147,7 @@ class UncPropRunRegistry(BaseOutputRegistry):
         Raises
         ------
         KeyError
-            The run is not in the registry, or its sidecar records no ``alpha``.
+            If the run is not in the registry, or its sidecar records no ``alpha``.
         """
         from pysuto.uncprop import (   # lazy: break cycle
             YEAR_ARRAYS, PeriodDiagnostics, UncPropResult, UncPropTimestep,

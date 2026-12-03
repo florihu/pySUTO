@@ -99,9 +99,38 @@ class SweepRunRegistry(BaseOutputRegistry):
             self._write_sidecar(run_dir, sidecar)
 
     def load_manifest(self, run_id: str) -> dict:
+        """Return the manifest of a sweep run.
+
+        Parameters
+        ----------
+        run_id : str
+            The run id.
+
+        Returns
+        -------
+        dict
+            The content of the run's manifest file.
+
+        Raises
+        ------
+        KeyError
+            If the id is not in the index.
+        """
         if run_id not in self._index:
             raise KeyError(f"sweep run {run_id!r} not in registry {self.storage_dir}")
         return json_load(os.path.join(self.storage_dir, run_id, self.MANIFEST_FILENAME))
 
     def load_sidecar(self, run_id: str) -> dict:
+        """Return the run's ``metadata.json``.
+
+        Parameters
+        ----------
+        run_id : str
+            The run id.
+
+        Returns
+        -------
+        dict
+            The sidecar payload.
+        """
         return self._read_sidecar(run_id)
