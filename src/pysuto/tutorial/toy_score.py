@@ -233,6 +233,17 @@ def assert_close(given, expected, what: str, rtol: float = 1e-6,
         raise AssertionError(f"{what}: expected {expected!r}, got {given!r}")
 
 
+def _choice(key: str, options: dict, answer: str, right) -> str:
+    """The body of every multiple-choice check: ``answer`` must be a key of ``options``
+    (else :class:`ValueError`), must equal ``right()`` (else ``AssertionError`` with the
+    option's feedback), and the tick line carries that feedback."""
+    if answer not in options:
+        raise ValueError(f"{answer!r} is not an option: pick one of {sorted(options)}")
+    if answer != right():
+        raise AssertionError(f"option {answer!r} is not it. {options[answer]}")
+    return f"✓ {key}  option {answer!r}. {options[answer]}"
+
+
 def _ref_0_1(sector="Smelting", year="2003", valuation=CONTENT) -> tuple:
     """Σ inflow and Σ outflow of one node at world level, from :func:`world_totals`."""
     if ENTITY.get(sector) not in ("Process", "Flow") or sector == "Mining":
@@ -260,6 +271,34 @@ def check_0_1(inflow: float, outflow: float, sector: str = "Smelting",
            atol=1e-9)
     return (f"✓ 0.1  {sector}, world, {year}: in {expected[0]:.4f} = out "
             f"{expected[1]:.4f} {UNITS[valuation]}")
+
+
+# Exercise 0.2 is multiple choice (the style sheet's interpret form): two sources, one
+# flow, and the reader says which source the reconciled value follows.
+_SOURCES_0_2 = ((100.0, 5.0), (110.0, 22.0))        # (value, σ) of the two sources
+_OPTIONS_0_2 = {
+    "a": "The midpoint, 105. That is the plain average; it gives both sources the same "
+         "weight, and the σ say they deserve different weights.",
+    "b": "Close to 100. The weight of a source is 1/σ², and the first source's σ is "
+         "4.4 times smaller, so its weight is about 19 times larger.",
+    "c": "Close to 110. The larger value does not pull harder; the weight depends on "
+         "σ, and 110 comes with the larger σ.",
+}
+
+
+def _ref_0_2() -> str:
+    """The option for the inverse-variance value of two sources: it lies nearer the
+    source with the smaller σ (100.5, not the midpoint 105)."""
+    weights = [1.0 / s ** 2 for _, s in _SOURCES_0_2]
+    pooled  = sum(w * v for w, (v, _) in zip(weights, _SOURCES_0_2)) / sum(weights)
+    mid     = sum(v for v, _ in _SOURCES_0_2) / 2
+    return "b" if abs(pooled - _SOURCES_0_2[0][0]) < abs(pooled - mid) else "c"
+
+
+@_skeleton_aware
+def check_0_2(answer: str) -> str:
+    """Exercise 0.2 (multiple choice): which value the reconciled flow follows."""
+    return _choice("0.2", _OPTIONS_0_2, answer, _ref_0_2)
 
 
 def _ref_1_1(run_root, region="Portua", year="2003") -> float:
@@ -322,12 +361,8 @@ def _ref_1_2(run_root) -> str:
 @_skeleton_aware
 def check_1_2(run_root: PathLike, answer: str) -> str:
     """Exercise 1.2 (multiple choice): which feeds lower a CV by pooling."""
-    if answer not in _OPTIONS_1_2:
-        raise ValueError(f"{answer!r} is not an option: pick one of "
-                         f"{sorted(_OPTIONS_1_2)}")
-    if answer != _ref_1_2(run_root):
-        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_1_2[answer]}")
-    return f"✓ 1.2  option {answer!r}. {_OPTIONS_1_2[answer]}"
+    return _choice("1.2", _OPTIONS_1_2, answer,
+                   lambda: _ref_1_2(run_root))
 
 
 def _ref_2_1(run_root) -> set:
@@ -379,12 +414,8 @@ def _ref_2_2(run_root, region="Isla", year="2003") -> str:
 @_skeleton_aware
 def check_2_2(run_root: PathLike, answer: str) -> str:
     """Exercise 2.2 (multiple choice): which feed gets the larger weight Ω."""
-    if answer not in _OPTIONS_2_2:
-        raise ValueError(f"{answer!r} is not an option: pick one of "
-                         f"{sorted(_OPTIONS_2_2)}")
-    if answer != _ref_2_2(run_root):
-        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_2_2[answer]}")
-    return f"✓ 2.2  option {answer!r}. {_OPTIONS_2_2[answer]}"
+    return _choice("2.2", _OPTIONS_2_2, answer,
+                   lambda: _ref_2_2(run_root))
 
 
 def _ref_3_1(run_root, year="2003") -> tuple:
@@ -432,12 +463,8 @@ def _ref_3_2(run_root, year="2003", tol=1e-6) -> str:
 @_skeleton_aware
 def check_3_2(run_root: PathLike, answer: str) -> str:
     """Exercise 3.2 (multiple choice): how many hard rows the prior breaks."""
-    if answer not in _OPTIONS_3_2:
-        raise ValueError(f"{answer!r} is not an option: pick one of "
-                         f"{sorted(_OPTIONS_3_2)}")
-    if answer != _ref_3_2(run_root):
-        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_3_2[answer]}")
-    return f"✓ 3.2  option {answer!r}. {_OPTIONS_3_2[answer]}"
+    return _choice("3.2", _OPTIONS_3_2, answer,
+                   lambda: _ref_3_2(run_root))
 
 
 def _ref_4_1(run_root, constraint_id) -> float:
@@ -564,12 +591,8 @@ def _ref_5_2(run_root) -> str:
 @_skeleton_aware
 def check_5_2(run_root: PathLike, answer: str) -> str:
     """Exercise 5.2 (multiple choice): why a posterior σ is 0 on a no-data edge."""
-    if answer not in _OPTIONS_5_2:
-        raise ValueError(f"{answer!r} is not an option: pick one of "
-                         f"{sorted(_OPTIONS_5_2)}")
-    if answer != _ref_5_2(run_root):
-        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_5_2[answer]}")
-    return f"✓ 5.2  option {answer!r}. {_OPTIONS_5_2[answer]}"
+    return _choice("5.2", _OPTIONS_5_2, answer,
+                   lambda: _ref_5_2(run_root))
 
 
 def _ref_6_1(run_root, region="Portua", sector="Metal", year="2005",
@@ -596,39 +619,6 @@ def check_6_1(run_root: PathLike, supply: float, use: float, region: str = "Port
                  atol=1e-8)
     return (f"✓ 6.1  {sector}[{region}] {year}: supply {expected[0]:.4f} = use "
             f"{expected[1]:.4f} {UNITS[valuation]}")
-
-
-# Exercise 0.2 is multiple choice (the style sheet's interpret form): two sources, one
-# flow, and the reader says which source the reconciled value follows.
-_SOURCES_0_2 = ((100.0, 5.0), (110.0, 22.0))        # (value, σ) of the two sources
-_OPTIONS_0_2 = {
-    "a": "The midpoint, 105. That is the plain average; it gives both sources the same "
-         "weight, and the σ say they deserve different weights.",
-    "b": "Close to 100. The weight of a source is 1/σ², and the first source's σ is "
-         "4.4 times smaller, so its weight is about 19 times larger.",
-    "c": "Close to 110. The larger value does not pull harder; the weight depends on "
-         "σ, and 110 comes with the larger σ.",
-}
-
-
-def _ref_0_2() -> str:
-    """The option for the inverse-variance value of two sources: it lies nearer the
-    source with the smaller σ (100.5, not the midpoint 105)."""
-    weights = [1.0 / s ** 2 for _, s in _SOURCES_0_2]
-    pooled  = sum(w * v for w, (v, _) in zip(weights, _SOURCES_0_2)) / sum(weights)
-    mid     = sum(v for v, _ in _SOURCES_0_2) / 2
-    return "b" if abs(pooled - _SOURCES_0_2[0][0]) < abs(pooled - mid) else "c"
-
-
-@_skeleton_aware
-def check_0_2(answer: str) -> str:
-    """Exercise 0.2 (multiple choice): which value the reconciled flow follows."""
-    if answer not in _OPTIONS_0_2:
-        raise ValueError(f"{answer!r} is not an option: pick one of "
-                         f"{sorted(_OPTIONS_0_2)}")
-    if answer != _ref_0_2():
-        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_0_2[answer]}")
-    return f"✓ 0.2  option {answer!r}. {_OPTIONS_0_2[answer]}"
 
 
 # Exercise 6.2 is multiple choice: the output multiplier of Mining is exactly 1, and the
@@ -661,12 +651,8 @@ def _ref_6_2(run_root, year="2005") -> str:
 @_skeleton_aware
 def check_6_2(run_root: PathLike, answer: str) -> str:
     """Exercise 6.2 (multiple choice): why the output multiplier of Mining is 1."""
-    if answer not in _OPTIONS_6_2:
-        raise ValueError(f"{answer!r} is not an option: pick one of "
-                         f"{sorted(_OPTIONS_6_2)}")
-    if answer != _ref_6_2(run_root):
-        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_6_2[answer]}")
-    return f"✓ 6.2  option {answer!r}. {_OPTIONS_6_2[answer]}"
+    return _choice("6.2", _OPTIONS_6_2, answer,
+                   lambda: _ref_6_2(run_root))
 
 
 # Exercise 9.1 is multiple choice: a row that links two years, and the reader says which
@@ -693,12 +679,7 @@ def _ref_9_1() -> str:
 @_skeleton_aware
 def check_9_1(answer: str) -> str:
     """Exercise 9.1 (multiple choice): which seam takes a row that links two years."""
-    if answer not in _OPTIONS_9_1:
-        raise ValueError(f"{answer!r} is not an option: pick one of "
-                         f"{sorted(_OPTIONS_9_1)}")
-    if answer != _ref_9_1():
-        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_9_1[answer]}")
-    return f"✓ 9.1  option {answer!r}. {_OPTIONS_9_1[answer]}"
+    return _choice("9.1", _OPTIONS_9_1, answer, _ref_9_1)
 
 
 # Exercise 10.1 is multiple choice: two sources disagree about the Mill's output in 2002,
@@ -751,16 +732,16 @@ def check_10_1(run_root: PathLike, opt_run_id: str, answer: str, year: str = "20
     """Exercise 10.1 (multiple choice): which edge of a case of one's own gives way when
     two sources disagree. ``run_root`` is its data dir and ``opt_run_id`` its optimiser
     run."""
-    if answer not in _OPTIONS_10_1:
-        raise ValueError(f"{answer!r} is not an option: pick one of "
-                         f"{sorted(_OPTIONS_10_1)}")
-    shifts = _shifts_10_1(run_root, opt_run_id, year, acc_id)
-    right  = _EDGES_10_1[shifts.abs().idxmax()]
-    if answer != right:
-        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_10_1[answer]}")
-    top = shifts.abs().idxmax()
-    return (f"✓ 10.1  option {answer!r}. {_OPTIONS_10_1[answer]} In {year}, "
-            f"{top[0]} → {top[1]} moved {shifts[top]:+.1%} against its prior.")
+    shifts = {}
+
+    def right() -> str:
+        shifts["s"] = _shifts_10_1(run_root, opt_run_id, year, acc_id)
+        return _EDGES_10_1[shifts["s"].abs().idxmax()]
+
+    line = _choice("10.1", _OPTIONS_10_1, answer, right)
+    top  = shifts["s"].abs().idxmax()
+    return (f"{line} In {year}, {top[0]} → {top[1]} moved {shifts['s'][top]:+.1%} "
+            f"against its prior.")
 
 
 _REFERENCES = {"0.1": _ref_0_1, "0.2": _ref_0_2, "1.1": _ref_1_1, "1.2": _ref_1_2,
