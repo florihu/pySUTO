@@ -117,4 +117,16 @@ class BaseConstraintBuilder(ABC):
 
     @abstractmethod
     def build(self, acc_struct) -> ConstraintBlock:
+        """Build the rows of the builder, once per run.
+
+        Parameters
+        ----------
+        acc_struct : AccountingStructure
+            The structure the rows are built for.
+
+        Returns
+        -------
+        ConstraintBlock
+            The rows of the builder.
+        """
         ...

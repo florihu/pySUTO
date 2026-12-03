@@ -74,7 +74,7 @@ def _ratio_struct_cols(num: dict, denom: dict) -> dict:
 
 
 def _relative_sigma(sigma: float, r: float, param_id: str | None) -> float:
-    """σ in ratio units (``ParamRow.sigma``) → the relative σ_r = σ/|r| (#29).
+    """σ in ratio units (``ParamRow.sigma``) → the relative σ_r = σ/|r|.
 
     At a prior that sits on the ratio the symmetric scale
     ``max(Σ|a₀,num|, |r|·Σ|a₀,denom|)`` is |r|·Σ|a₀,denom|, so only σ/|r| gives the
@@ -157,20 +157,21 @@ class RatioConstraintBuilder(BaseConstraintBuilder):
             The params CSV.
         acc_struct : AccountingStructure
             The structure the selectors are resolved against.
-        mask : str, optional
+        mask : str or None, default None
             The name of a mask in ``acc_struct.masks``. Pairs where either edge falls
-            outside the mask are dropped.
+            outside the mask are dropped. ``None`` applies no mask.
         sigma_rel_floor : float
             Lower bound on σ_r.
         scale_abs_floor : float
             Lower bound on the flow-space scale.
-        hard : bool, optional
+        hard : bool, default False
             Emit hard equalities instead of soft rows.
-        covered : numpy.ndarray, optional
+        covered : numpy.ndarray or None, default None
             Per-edge feed coverage (``agg_result.coverage``). A net-stock row
             (``param_type == "stock_bound"``) is centred at zero, so where a feed
             reports its stock-change leg (the numerator, b side) it would pull that
-            report toward zero: no row is emitted there (ADR 0040 am.).
+            report toward zero: no row is emitted there (ADR 0040 am.). ``None``
+            suppresses no row.
 
         Returns
         -------
@@ -180,7 +181,7 @@ class RatioConstraintBuilder(BaseConstraintBuilder):
         Raises
         ------
         ValueError
-            On a zero ratio with σ > 0, and on a soft row with no σ rule
+            If a row has a zero ratio with σ > 0, or is a soft row with no σ rule
             (``unc_type`` empty).
         """
         resolver = ParamRelationResolver(acc_struct)
@@ -391,6 +392,29 @@ class RatioBoundBuilder(BaseConstraintBuilder):
         mask: str | None = None,
         kind: str = "unknown",
     ) -> "RatioBoundBuilder":
+        """Load the ratio bands from a params CSV.
+
+        Parameters
+        ----------
+        path : str
+            The params CSV.
+        acc_struct : AccountingStructure
+            The structure the selectors are resolved against.
+        mask : str or None, default None
+            The name of a mask in ``acc_struct.masks``; ``None`` applies no mask.
+        kind : str, default "unknown"
+            The ``ratio_kind`` recorded on each row.
+
+        Returns
+        -------
+        RatioBoundBuilder
+            The builder holding the band rows.
+
+        Raises
+        ------
+        ValueError
+            If ``mask`` is not in ``acc_struct.masks``.
+        """
         resolver = ParamRelationResolver(acc_struct)
 
         if mask is not None:

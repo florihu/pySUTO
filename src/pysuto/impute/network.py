@@ -4,32 +4,34 @@ network.py
 Process-recipe traversal imputer.
 
 Where the other imputers fill one *edge* at a time, :class:`NetworkImputer`
-reasons about *nodes*: it pushes the content valuation (copper: ``CC``) through a
+reasons about *nodes*: it pushes the content valuation through a
 supply-use network until nothing more is determinable, then derives gross-mass
-twins (copper: ``Mass``) via the concentration coefficient. The valuations and the
-boundary roles are read through ``acc.valuation_roles`` and ``acc.boundary_roles`` (ADR 0034).
+twins via the concentration coefficient. The valuations and the
+boundary roles are read through ``acc.valuation_roles`` and ``acc.boundary_roles``
+(ADR 0034).
 Two node kinds carry conservation in content:
 
 * **Process node** — a mass-closing *recipe*: ``product_CC = eff·Σ(inputs_CC)``
   and ``waste_CC = (1−eff)·Σ(inputs_CC)``, where the recovery efficiency ``eff``
-  acts on the pooled primary inputs (Scrap included). The ``(1−eff)`` complement
-  is routed to the residual-output node, an SB node of boundary role ``secondary``.
+  acts on the pooled primary inputs (a secondary input included). The ``(1−eff)``
+  complement is routed to the residual-output node, an SB node of boundary role
+  ``secondary``.
 * **Flow node** — plain CC balance ``Σ(supply in) = Σ(uses out)``; this joins the
-  product of one process to the input of the next, and resolves the Ore branch
-  split (MF pyro vs SXEW hydro) from whichever side the data pins.
+  product of one process to the input of the next, and resolves the split of a
+  flow between two process routes from whichever side the data pins.
 
 System-boundary (SB) nodes are open endpoints and are never balanced.
 
 The imputer is the sole writer of **process-incident, same-region** chain edges;
-cross-region traded imports are read as boundary terms but never written (BACI /
-ICSG own those — see ADR 0002). The flow balance may close a same-region final-demand
+cross-region traded imports are read as boundary terms but never written (the trade
+feeds own those — see ADR 0002). The flow balance may close a same-region final-demand
 leg no feed covers (ADR 0040); it never writes a stock-change leg, and a fan's
-observed zero (#76) is covered, so it is never written either. eff/conc are resolved with
+observed zero is covered, so it is never written either. eff/conc are resolved with
 the same :class:`~pysuto.relation.param_relation.ParamRelationResolver` the constraint
 builders use, so the emitted CC/Mass twins satisfy ``conc_*_supply``/``_use`` by
 construction (generalising ADR 0002 option D to the whole chain).
 
-The relations are the objects Stage 3 emits (#134): a Flow balance is a
+The relations are the objects Stage 3 emits: a Flow balance is a
 :func:`~pysuto.relation.balance.node_balance_relations` row and a CC→Mass twin a
 :func:`~pysuto.relation.ratio_relation.conc_twin_relation`, each solved for its lone
 unknown by :func:`~pysuto.relation.prior.solve_lone_unknown`; a recipe's structure and
@@ -126,8 +128,8 @@ class NetworkImputer(BaseImputer):
         The params CSV of the concentrations.
     ore_grade_csv : str or None, default None
         A params CSV of grades overlaid onto ``conc_csv``.
-    p : float, optional
-        The Lp exponent of the σ combination. The default is ``P_DEFAULT``.
+    p : float, default ``P_DEFAULT``
+        The Lp exponent of the σ combination.
     q : float
         The knee sharpness of the bounded sensitivity of an inverted coefficient.
     alpha_min : float
@@ -211,6 +213,14 @@ class NetworkImputer(BaseImputer):
 
     @property
     def source_paths(self) -> list[str]:
+        """List the params files the imputer reads.
+
+        Returns
+        -------
+        list of str
+            The efficiency and concentration files, then the grade and stripping files
+            if given.
+        """
         out = [self._eff_csv, self._conc_csv]
         if self._ore_grade_csv:
             out.append(self._ore_grade_csv)
@@ -221,6 +231,15 @@ class NetworkImputer(BaseImputer):
     # -- setup --------------------------------------------------------------
 
     def prepare(self, acc) -> None:
+        """Resolve the recipes, balances, twins and stripping relations of the structure.
+
+        Resets the relaxed-close guards, which live for the whole run.
+
+        Parameters
+        ----------
+        acc : AccountingStructure
+            The structure the imputer will run on.
+        """
         resolver = ParamRelationResolver(acc)
         # The ADR 0010 guard sets live for the whole Stage 2 run: the engine re-runs
         # impute() in every cascade pass, and a pass that forgot the earlier relaxed
@@ -369,6 +388,21 @@ class NetworkImputer(BaseImputer):
     # -- imputation ---------------------------------------------------------
 
     def impute(self, ledger, step, acc_struct) -> None:
+        """Close the recipes and Flow balances to a fixpoint, then the stripping ones.
+
+        A strict phase sweeps until nothing new is filled; a relaxed phase may then
+        treat a missing pooled primary as absent (ADR 0010), and the two repeat until
+        no fill is left.
+
+        Parameters
+        ----------
+        ledger : PriorLedger
+            The one write path of the prior.
+        step : int
+            The step number, logged on each entry.
+        acc_struct : AccountingStructure
+            The structure the imputer runs on.
+        """
         f, sigma = ledger.f, ledger.sigma
         self._n_clipped = 0
         self._n_written = 0
@@ -536,10 +570,11 @@ class NetworkImputer(BaseImputer):
         """Write a fill through the ledger, behind the imputer's own scope gate.
 
         :meth:`PriorLedger.bound` clips the value to the edge's ``[lower, upper]`` bounds
-        *before* it is written, so a negative residual (e.g.
-        ``Ore→SXEW = Mining→Ore − Ore→MF`` in a no-SXEW region) cannot propagate through the internal fixpoint and drag
-        downstream sums below their true values. A clipped fill widens σ to the clip
-        gap (a saturated estimate, not a precise bound) and is tagged ``_clipped``.
+        *before* it is written, so a negative residual (a
+        difference of two flows that comes out below zero) cannot propagate through the
+        internal fixpoint and drag downstream sums below their true values. A clipped
+        fill widens σ to the clip gap (a saturated estimate, not a precise bound) and is
+        tagged ``_clipped``.
         """
         if not self._writable(e) or not np.isnan(ledger.f[e]):
             return False

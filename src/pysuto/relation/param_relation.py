@@ -4,8 +4,8 @@ param_relation.py
 CSV-driven A→B parametric edge-relation resolver.
 
 Owns the A/B enumeration over the edge catalog (:mod:`pysuto.relation.edge_catalog`).
-The params-template column schema (A/B selector fields, wildcards, "same" directive) and the typed rows
-live in :mod:`pysuto.relation.params`.
+The params-template column schema (A/B selector fields, wildcards, "same" directive)
+and the typed rows live in :mod:`pysuto.relation.params`.
 
 Consumed as a shared seam by Stage 2 (`ParamSource.from_params`)
 and Stage 3 (`RatioConstraintBuilder.from_csv`,
@@ -17,14 +17,14 @@ their own row-projection and policy.
 
 Public API
 ----------
-A_PRODUCT_THRESHOLD                                   Enumeration-strategy switch
-expand_edge_index(edge_index, node_index)             Decode sector/entity/region (defined in
-                                                      :mod:`pysuto.relation.edge_catalog`)
-conc_nominal_lookup(*paths, gross)                    (sector, region) → conc nominal
-conc_sectors(lookup)                                  Sectors a lookup covers
-conc_for(lookup, sectors, regions)                    Vectorised lookup, region-wildcard fallback
-ResolvedRelation                                      Resolver output dataclass
-ParamRelationResolver(acc_struct)                     Resolver entry point
+A_PRODUCT_THRESHOLD                         Enumeration-strategy switch
+expand_edge_index(edge_index, node_index)   Decode sector/entity/region (defined in
+                                            :mod:`pysuto.relation.edge_catalog`)
+conc_nominal_lookup(*paths, gross)          (sector, region) → conc nominal
+conc_sectors(lookup)                        Sectors a lookup covers
+conc_for(lookup, sectors, regions)          Vectorised lookup, region-wildcard fallback
+ResolvedRelation                            Resolver output dataclass
+ParamRelationResolver(acc_struct)           Resolver entry point
 """
 
 from __future__ import annotations
@@ -335,6 +335,18 @@ class ParamRelationResolver:
         return [aid for aid, _ in self._match_a(row)]
 
     def resolve_row(self, row: ParamRow) -> Iterator[ResolvedRelation]:
+        """Resolve a params row into its matched edge pairs.
+
+        Parameters
+        ----------
+        row : ParamRow
+            The params row to resolve.
+
+        Yields
+        ------
+        ResolvedRelation
+            One per matched ``(a_edge_id, b_edge_id)`` pair.
+        """
         spec = row.specificity
         for a_id, a_key in self._match_a(row):
             for b_id in _resolve_b_ids(row, a_key, self._cat):

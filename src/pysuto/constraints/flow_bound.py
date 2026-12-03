@@ -3,8 +3,9 @@ flow_bound.py
 =============
 ``FlowBoundsBuilder`` — enforced lower bounds (ADR 0039): one hard
 ``le`` row ``−a_i ≤ −l_i`` per edge whose *structural* lower bound (the accounting
-structure's ``bounds.l``) is 0. Upper bounds and the Stage-3 flat-prior zero pin
-are not rows; they stay on ``ConstraintRun.u / .l`` for the feasibility probe.
+structure's ``bounds.l``) is 0. Upper bounds and the Stage-3 flat-prior pin
+(``l = u = 0`` on a no-data edge, ADR 0013) are not rows; they stay on
+``ConstraintRun.u / .l`` for the feasibility probe.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ class FlowBoundsBuilder(BaseConstraintBuilder):
     A structural ``l > 0`` would get no row, so it raises.
     Rows are hard (``σ_c = 0``), year-local (the edge's own year) and always
     active. Reading the structural bounds, not the pinned ``ConstraintRun.l``,
-    keeps the zero pin out of the QP and leaves no-data stock changes signed.
+    keeps that pin out of the QP and leaves no-data stock changes signed.
 
     ``enforce_lower=False`` restores the pre-ADR-0039 no-op (bounds stored only).
 
@@ -45,6 +46,18 @@ class FlowBoundsBuilder(BaseConstraintBuilder):
         self._enforce_lower = bool(enforce_lower)
 
     def build(self, acc_struct) -> ConstraintBlock:
+        """Build the rows of the builder.
+
+        Parameters
+        ----------
+        acc_struct : AccountingStructure
+            The structure the rows are built for.
+
+        Returns
+        -------
+        ConstraintBlock
+            The rows of the builder.
+        """
         n = acc_struct.n_edges
         if not self._enforce_lower:
             _log.info("FlowBoundsBuilder: lower bounds not enforced (stored in l/u only)")

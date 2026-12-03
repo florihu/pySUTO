@@ -13,9 +13,9 @@ a measured, separate change):
   flow units (kt): forward ``Lp(|r|·σ_a, |f_a|·σ_param, ε·f_b)``, backward
   ``Lp(s(1/r)·σ_b, |f_a|·σ_param/|r|, ε·f_a)`` with the bounded sensitivity ``s``
   (:func:`~pysuto.impute.base._reg_sensitivity`); methods ``parametric`` /
-  ``parametric_capped`` (#148).
-* ``"trade"`` — the cross-region trade-seed of the CC leg from its BACI Mass twin, forward
-  only: ``Lp(r·σ_m, |f_cc|·σ_param/r)``, no ε term; methods ``trade_seed`` /
+  ``parametric_capped``.
+* ``"trade"`` — the cross-region trade seed of a content leg from its gross-mass twin,
+  forward only: ``Lp(r·σ_m, |f_cc|·σ_param/r)``, no ε term; methods ``trade_seed`` /
   ``trade_seed_capped`` (ADR 0010).
 """
 
@@ -47,15 +47,15 @@ class FillImputer(BaseImputer):
         The ``Fill`` (source, direction and scope) to run.
     sigma_rule : str, default "parametric"
         ``"parametric"`` or ``"trade"``; ``"trade"`` needs a forward fill.
-    p : float, optional
-        The Lp exponent of the σ combination. The default is ``P_DEFAULT``.
+    p : float, default ``P_DEFAULT``
+        The Lp exponent of the σ combination.
     q : float, default 3.0
         The knee sharpness of the bounded sensitivity of an inverted coefficient.
     alpha_min : float, default 0.05
         The knee position of that sensitivity.
-    cv_cap : float, optional
-        The cap on σ as a multiple of ``|f|``; a non-positive or infinite value
-        disables it. The default is infinite.
+    cv_cap : float, default ``inf``
+        The cap on σ as a multiple of ``|f|``; a non-positive or infinite value disables
+        it.
 
     Raises
     ------
@@ -80,9 +80,23 @@ class FillImputer(BaseImputer):
 
     @property
     def source_paths(self) -> list[str]:
+        """List the params files the imputer reads.
+
+        Returns
+        -------
+        list of str
+            The path of the fill's source; empty if it has none.
+        """
         return [self.fill.source.path] if self.fill.source.path else []
 
     def config(self) -> dict:
+        """Return a JSON-serialisable snapshot of the fill's configuration.
+
+        Returns
+        -------
+        dict
+            The rule, σ rule, exponents, cv cap and source of the fill.
+        """
         return {
             "rule":        self.fill.rule,
             "sigma_rule":  self.sigma_rule,
@@ -95,9 +109,32 @@ class FillImputer(BaseImputer):
         }
 
     def writer_scope(self, acc) -> np.ndarray:
+        """Declare the edges the fill may write.
+
+        Parameters
+        ----------
+        acc : AccountingStructure
+            The structure the imputer runs on.
+
+        Returns
+        -------
+        numpy.ndarray
+            Bool, shape ``(n_edges,)``; the scope of the fill.
+        """
         return self.fill.writer_scope(acc.n_edges)
 
     def impute(self, ledger, step: int, acc_struct) -> None:
+        """Fill the edges of each relation of the source, in the rule's direction.
+
+        Parameters
+        ----------
+        ledger : PriorLedger
+            The one write path of the prior.
+        step : int
+            The step number, logged on each entry.
+        acc_struct : AccountingStructure
+            The structure the imputer runs on.
+        """
         f, sigma = ledger.f, ledger.sigma
         fill, p, cv_cap = self.fill, self.p, self.cv_cap
         fwd = fill.rule in ("forward", "both")

@@ -84,10 +84,9 @@ class FlatPriorImputer(BaseImputer):
         ``magnitude_aware`` only — required there. CV applied to edges
         that match no listed mask. Used as a single value, no density
         modulation. Must be ``<= 1.0``. Ignored in ``noisy_zero`` mode.
-    p : float, optional
-        Lp exponent for downstream uncertainty propagation (recorded
-        in ``config()``; not used inside this imputer directly). The default is
-        ``P_DEFAULT``.
+    p : float, default ``P_DEFAULT``
+        Lp exponent for downstream uncertainty propagation (recorded in ``config()``;
+        not used inside this imputer directly).
     masks : dict of str to numpy.ndarray, or None, default None
         ``magnitude_aware`` only. Optional overlay of caller-supplied
         boolean masks (shape ``(n_edges,)``). Looked up before
@@ -251,9 +250,23 @@ class FlatPriorImputer(BaseImputer):
 
     @property
     def source_paths(self) -> list[str]:
+        """List the params files the imputer reads.
+
+        Returns
+        -------
+        list of str
+            Empty unless a source path is set.
+        """
         return [self._source_path] if self._source_path else []
 
     def config(self) -> dict:
+        """Return a JSON-serialisable snapshot of the imputer's configuration.
+
+        Returns
+        -------
+        dict
+            The mode and its parameters.
+        """
         if self.mode == "noisy_zero":
             return {
                 "mode":        "noisy_zero",
@@ -374,6 +387,17 @@ class FlatPriorImputer(BaseImputer):
         return np.ones(acc.n_edges, dtype=bool)
 
     def impute(self, ledger, step: int, acc_struct) -> None:
+        """Fill every still-missing edge with the flat prior of the mode.
+
+        Parameters
+        ----------
+        ledger : PriorLedger
+            The one write path of the prior.
+        step : int
+            The step number, logged on each entry.
+        acc_struct : AccountingStructure
+            The structure the imputer runs on.
+        """
         f = ledger.f
         idx = np.where(np.isnan(f))[0]
         if idx.size == 0:

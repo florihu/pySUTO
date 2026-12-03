@@ -128,11 +128,11 @@ class SumConstraintBuilder(BaseConstraintBuilder):
     relations : list
         The soft-sum ``Relation`` rows, in row order (``hard=False``,
         ``sense="eq"``).
-    priors : dict, optional
+    priors : dict or None, default None
         ``{row index: prior}`` of the rows whose σ rule reads the prior
-        (``fraction_of_flow``, ``p_mean``); none when omitted.
-    p : float, optional
-        The Lp exponent of ``p_mean``; ``P_DEFAULT`` when omitted.
+        (``fraction_of_flow``, ``p_mean``). ``None`` means no row reads the prior.
+    p : float, default ``P_DEFAULT``
+        The Lp exponent of ``p_mean``.
 
     Raises
     ------
@@ -186,11 +186,12 @@ class SumConstraintBuilder(BaseConstraintBuilder):
             The structure to read.
         sigma_fraction : float
             ``σ_c = sigma_fraction × (sum of the supply flow magnitudes)``.
-        entity_filter : set of str, optional
-            The entities to include; ``{Flow, Process}`` when omitted.
-        mask : str, optional
-            If set, only edges in ``acc_struct.masks[mask]`` are considered. Nodes
-            with no remaining supply or no remaining use after filtering are skipped.
+        entity_filter : set of str or None, default None
+            The entities to include. ``None`` means ``{Flow, Process}``.
+        mask : str or None, default None
+            If set, only edges in ``acc_struct.masks[mask]`` are considered. Nodes with
+            no remaining supply or no remaining use after filtering are skipped.
+            ``None`` applies no mask.
 
         Returns
         -------
@@ -294,26 +295,27 @@ class SumConstraintBuilder(BaseConstraintBuilder):
             The structure to read.
         entity_filter : set of str
             The entities of the nodes that get a row.
-        rhs_in_entity : set of str, optional
+        rhs_in_entity : set of str, default ``frozenset()``
             Incoming edges whose other node has one of these entities go to the RHS.
-        rhs_out_entity : set of str, optional
+        rhs_out_entity : set of str, default ``frozenset()``
             Outgoing edges whose other node has one of these entities go to the RHS.
-        rhs_out_entity_sub : set of str, optional
-            Outgoing edges whose other node has one of these entity_sub values go to
-            the RHS.
-        lhs_neg_out_entity_sub : set of str, optional
-            Outgoing edges whose other node has one of these entity_sub values go to
-            the LHS with coefficient −1.
-        sigma_mode : str, optional
+        rhs_out_entity_sub : set of str, default ``frozenset()``
+            Outgoing edges whose other node has one of these entity_sub values go to the
+            RHS.
+        lhs_neg_out_entity_sub : set of str, default ``frozenset()``
+            Outgoing edges whose other node has one of these entity_sub values go to the
+            LHS with coefficient −1.
+        sigma_mode : str, default "p_mean"
             ``"p_mean"`` (Lp / power-mean propagation of ``sigma_agg`` over the RHS
-            edges, ``_rhs_ids``, with exponent ``p``; the default) or
+            edges, ``_rhs_ids``, with exponent ``p``) or
             ``"fraction_of_flow"``.
         sigma_fraction : float
             Used only when ``sigma_mode="fraction_of_flow"``.
-        p : float, optional
-            The Lp exponent of ``p_mean``; ``P_DEFAULT`` when omitted.
-        mask : str, optional
-            If set, only edges in ``acc_struct.masks[mask]`` are considered.
+        p : float, default ``P_DEFAULT``
+            The Lp exponent of ``p_mean``.
+        mask : str or None, default None
+            If set, only edges in ``acc_struct.masks[mask]`` are considered. ``None``
+            applies no mask.
 
         Returns
         -------
@@ -436,8 +438,8 @@ class SumConstraintBuilder(BaseConstraintBuilder):
             The CSV file.
         acc_struct : AccountingStructure
             The structure the selectors are resolved against.
-        mask : str, optional
-            The name of a mask in ``acc_struct.masks``.
+        mask : str or None, default None
+            The name of a mask in ``acc_struct.masks``. ``None`` applies no mask.
 
         Returns
         -------
@@ -597,26 +599,26 @@ class SumConstraintBuilder(BaseConstraintBuilder):
             Shape ``(n_edges,)``, the reference values; the per-group target is their
             nan-safe sum over the group's masked edges (a NaN entry reads as 0; the
             engine rejects a NaN ``f_agg`` only after the builders exist).
-        group_keys : tuple of str, optional
+        group_keys : tuple of str, default ``("region_to", "time", "valuation")``
             The columns of the expanded edge index to group by. Keep ``time`` and
-            ``valuation`` in here to leave rows year-locked (per-year deactivation)
-            and unit-coherent. Defaults to ``("region_to", "time", "valuation")``.
+            ``valuation`` in here to leave rows year-locked (per-year deactivation) and
+            unit-coherent.
         sigma_cv : float
             ``σ_c = sigma_cv · |c|``.
-        coeff : float, optional
-            The LHS coefficient applied to every edge in a group; 1.0 when omitted.
-        id_prefix : str, optional
-            The variant slot of the constraint ids; ``"anchor"`` when omitted.
-        min_abs_c : float, optional
+        coeff : float, default 1.0
+            The LHS coefficient applied to every edge in a group.
+        id_prefix : str, default "anchor"
+            The variant slot of the constraint ids.
+        min_abs_c : float, default 1e-9
             Groups with ``|c| ≤ min_abs_c`` are skipped (no anchor data, such as the
-            valuations the reference does not cover); 1e-9 when omitted.
-        sigma_cv_resolver : callable, optional
-            ``(key_map, edge_ids) -> float`` returning the cv for one group
-            (``key_map`` maps each group key to its value, ``edge_ids`` are the
-            group's edges). Overrides ``sigma_cv`` per group; return ``None`` to keep
-            the ``sigma_cv`` fallback.
-        p : float, optional
-            The builder's Lp exponent; ``P_DEFAULT`` when omitted.
+            valuations the reference does not cover).
+        sigma_cv_resolver : callable or None, default None
+            ``(key_map, edge_ids) -> float`` returning the cv for one group (``key_map``
+            maps each group key to its value, ``edge_ids`` are the group's edges).
+            Overrides ``sigma_cv`` per group; it returns ``None`` to keep the ``sigma_cv``
+            fallback. ``None`` for the argument uses ``sigma_cv`` for every group.
+        p : float, default ``P_DEFAULT``
+            The builder's Lp exponent.
 
         Returns
         -------
@@ -696,6 +698,18 @@ class SumConstraintBuilder(BaseConstraintBuilder):
     # ------------------------------------------------------------------
 
     def build(self, acc_struct) -> ConstraintBlock:
+        """Build the rows of the builder.
+
+        Parameters
+        ----------
+        acc_struct : AccountingStructure
+            The structure the rows are built for.
+
+        Returns
+        -------
+        ConstraintBlock
+            The rows of the builder.
+        """
         rules = ()
         if self._priors:
             rows = sorted(self._priors)

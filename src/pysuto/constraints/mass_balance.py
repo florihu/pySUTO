@@ -44,6 +44,18 @@ class MassBalanceBuilder(BaseConstraintBuilder):
         self._mask_name = mask
 
     def build(self, acc_struct) -> ConstraintBlock:
+        """Build the rows of the builder.
+
+        Parameters
+        ----------
+        acc_struct : AccountingStructure
+            The structure the rows are built for.
+
+        Returns
+        -------
+        ConstraintBlock
+            The rows of the builder.
+        """
         n_edges = acc_struct.n_edges
 
         if self._mask_name is not None:

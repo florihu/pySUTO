@@ -1,6 +1,6 @@
 """screens.py
 ==========
-Stage 2 σ screens of the case's pre/post-imputation hooks (#121, #144): size-damped
+Stage 2 σ screens of the case's pre/post-imputation hooks: size-damped
 bilateral-leg σ (ADR 0017), the outlier-leg plausibility screen and the
 contradicted-node screen (ADR 0019).
 
@@ -64,6 +64,20 @@ class ScreenContext:
 
     @classmethod
     def build(cls, acc, agg_result) -> "ScreenContext":
+        """Read the expanded edge index and the prior of an aggregation result.
+
+        Parameters
+        ----------
+        acc : AccountingStructure
+            The accounting structure.
+        agg_result : AggregationResult
+            The aggregation result; its ``f_agg`` and ``coverage`` are read now.
+
+        Returns
+        -------
+        ScreenContext
+            The context.
+        """
         ei = expand_edge_index(acc.edge_index, acc.node_index)
         return cls(acc=acc, agg_result=agg_result, ei=ei,
                    eid=ei["edge_id"].to_numpy(),

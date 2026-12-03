@@ -152,6 +152,13 @@ class BaseImputer(ABC):
 
     @property
     def source_paths(self) -> list[str]:
+        """List the params files the imputer reads.
+
+        Returns
+        -------
+        list of str
+            The paths, for the run metadata; empty by default.
+        """
         return []
 
     def config(self) -> dict:

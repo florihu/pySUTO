@@ -10,9 +10,9 @@ Usage
 -----
     collector = FeedCollector(registry=registry, acc_struct=acc)
     collector.select(["feed_a", "feed_b"])            # by feed_id (latest run)
-    collector.select([("feed_a", "feed_feed_a_..._abcd"),  # pin a specific run
+    collector.select([("feed_a", "<run id>"),         # pin a specific run
                       "feed_b"])
-    collector.select(["feed_feed_a_20260430_..._abcd"])    # bare run-id also OK
+    collector.select(["<run id>"])                    # bare run id also OK
 
     agg_result = collector.aggregate()
     # agg_result.f_agg    [N_r]       inverse-variance weighted mean
@@ -30,9 +30,10 @@ entry is also set to NaN regardless of its stored value.
 Near-zero suppression
 ---------------------
 With ``min_flow_kt > 0`` an edge with 0 < |F_root| < ``min_flow_kt`` is treated as
-not covered, except an observed zero (``observed_zero`` in the feed's result, #76),
+not covered, except an observed zero (``observed_zero`` in the feed's result),
 which is a report of 0 and stays covered.  One threshold serves both valuations:
-it is read in the edge's own unit (kt for Mass, kt CC for Cu content).
+it is read in the edge's own unit (kt for the gross valuation, kt CC for the
+content valuation).
 """
 
 from __future__ import annotations
@@ -55,14 +56,15 @@ logger = get_logger("collector")
 class FeedRegistry(Protocol):
     """What ``FeedCollector`` needs of a feed registry; ``DataFeedRegistry`` satisfies it.
 
-    ``key`` is a feed run id or an input feed id (the latest run wins).
+    ``key`` is a feed run id or an input feed id (the latest run wins). The members
+    below are the contract; a protocol has no constructor of its own.
 
     Parameters
     ----------
     *args
-        Not used; a protocol is not instantiated.
+        Ignored.
     **kwargs
-        Not used; a protocol is not instantiated.
+        Ignored.
     """
 
     def resolve(self, key: str) -> Any:
@@ -293,8 +295,8 @@ class FeedCollector:
 
         Parameters
         ----------
-        p : float, optional
-            Power-mean exponent for ``σ_agg``. The default is ``P_DEFAULT``.
+        p : float, default ``P_DEFAULT``
+            Power-mean exponent for ``σ_agg``.
 
         Returns
         -------

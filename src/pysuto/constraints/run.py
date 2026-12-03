@@ -51,8 +51,8 @@ class ConstraintRun:
         ISO timestamp.
     label : str, default ""
         A free label of the run.
-    _p : float, optional
-        The Lp exponent the run was built with. The default is ``P_DEFAULT``.
+    _p : float, default ``P_DEFAULT``
+        The Lp exponent the run was built with.
     G_blocks : dict, default {}
         Maps ``t`` to the sparse ``(M_t × E_t)`` per-t partition of ``G``, with columns
         restricted to the edges whose ``acc.edge_index.time == t``. No builder couples

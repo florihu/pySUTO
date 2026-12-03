@@ -333,8 +333,8 @@ class EdgeCatalog:
         ----------
         edge_ids : array_like
             The edge ids to group; each must be in the catalog.
-        by : tuple of str, optional
-            The columns that name a series. The default is ``SERIES_KEY``.
+        by : tuple of str, default ``SERIES_KEY``
+            The columns that name a series.
         sort_keys : bool, default False
             Order the series by sorted key instead of by first appearance.
 

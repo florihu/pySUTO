@@ -55,12 +55,33 @@ class ImputationLog:
         self._entries: list[dict] = []
 
     def append(self, entry: dict) -> None:
+        """Append one entry.
+
+        Parameters
+        ----------
+        entry : dict
+            The entry, with the keys named in the class docstring.
+        """
         self._entries.append(entry)
 
     def extend(self, entries: list[dict]) -> None:
+        """Append several entries.
+
+        Parameters
+        ----------
+        entries : list of dict
+            The entries, with the keys named in the class docstring.
+        """
         self._entries.extend(entries)
 
     def as_dataframe(self) -> pd.DataFrame:
+        """Return the log as a table.
+
+        Returns
+        -------
+        pandas.DataFrame
+            One row per entry.
+        """
         return pd.DataFrame(self._entries, columns=self._COLS)
 
     def __len__(self) -> int:
@@ -87,9 +108,23 @@ class ImputationMetadata:
         self._records: list[dict] = []
 
     def append(self, record: dict) -> None:
+        """Append the record of one step.
+
+        Parameters
+        ----------
+        record : dict
+            The record of the step.
+        """
         self._records.append(record)
 
     def as_dataframe(self) -> pd.DataFrame:
+        """Return the records as a table.
+
+        Returns
+        -------
+        pandas.DataFrame
+            One row per step.
+        """
         return pd.DataFrame(self._records, columns=self._COLS)
 
     def __len__(self) -> int:

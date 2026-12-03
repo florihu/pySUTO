@@ -6,9 +6,9 @@ Pure-math Lp / power-mean σ combiner.
 Single source of truth for ( Σ |x_i|^p )^(1/p) used across Stage 1 / 2 / 3.
 Imported by the Lp-combining imputers (fill, time, network), the Stage-2
 aggregation and the Stage-3 σ builders. ``P_DEFAULT`` is the one definition of the
-library's default exponent; a case's ``P_PROP`` knob overrides it (copper's:
-``scripts/copper.py``). Stage 1's propagation (``UncertaintyMixin``, ``feedpipe``)
-keeps its sparse-matrix form of the sum, which is not an axis sum of one array.
+library's default exponent; a case's ``P_PROP`` knob overrides it. Stage 1's
+propagation (``UncertaintyMixin``, ``feedpipe``) keeps its sparse-matrix form of the
+sum, which is not an axis sum of one array.
 """
 
 from __future__ import annotations

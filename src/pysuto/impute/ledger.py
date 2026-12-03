@@ -17,14 +17,14 @@ at write time, the rules a prior obeys:
   logs the clipped value. A writer that needs the clipped value before it derives σ
   (the network imputer's cv cap) calls :meth:`PriorLedger.bound` first, which can widen σ
   to the clip gap instead (GLOSSARY.md "Bounds-clip"; the σ policy of the plain clip is
-  open, #238);
+  open);
 * **writer scope** — an imputer writes only inside the scope it declares
   (:meth:`BaseImputer.writer_scope`); scopes may overlap, the cascade order decides
   precedence (GLOSSARY.md "Writer scope");
 * **assumed absent stays unwritten** — a primary a relaxed recipe close counted as 0
   (ADR 0010) is refused to every later imputer except the last-resort one
   (``open(..., last_resort=True)``): the prior would hold both the close's 0 and the
-  later value (#312). The refusal is silent, as for no-overwrite.
+  later value. The refusal is silent, as for no-overwrite.
 
 A write outside scope raises :class:`ScopeError` under ``strict_scope=True`` (tests)
 and is logged at WARNING and dropped otherwise (production). The check is at write
@@ -78,8 +78,9 @@ class PriorLedger:
         write time.
     strict_scope : bool, default False
         Raise :class:`ScopeError` on an out-of-scope write instead of dropping it.
-    edge_label : callable, optional
-        ``edge_label(e) -> str`` names an edge in the clip warning.
+    edge_label : callable or None, default None
+        ``edge_label(e) -> str`` names an edge in the clip warning. ``None`` leaves the
+        edge unnamed.
     """
 
     def __init__(self, f: np.ndarray, sigma: np.ndarray, bounds,

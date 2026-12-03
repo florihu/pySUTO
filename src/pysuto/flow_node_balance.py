@@ -16,9 +16,10 @@ smaller prior — even when that prior is the less trustworthy of the two. A
 **contradicted flow node** is where this happens: the node's own priors, not
 the reconciliation, are inconsistent.
 
-Worked example: an inflow prior of 545.0 kt CC against an outflow prior of 50.8
-(an under-reported outflow feed). σ_c is 9.3 vs 0.86, so honouring the inflow
-costs z ≈ 574 while collapsing to the outflow costs z ≈ 53 — the chain collapses.
+Worked example: an inflow prior of 100 and an outflow prior of 10, both anchored at
+``σ_c = 0.02·|c|``, so σ_c is 2.0 against 0.2. Honouring the inflow costs a residual
+of 90 over 0.2 (z = 450); collapsing to the outflow costs 90 over 2.0 (z = 45). The
+solver takes the cheaper way and the node collapses to 10.
 
 This module only *detects* the contradiction. Callers decide the policy; see
 ADR 0019 (the outflow side loses anchor authority via σ).
@@ -116,9 +117,8 @@ def contradicted_flow_nodes(
         The flow sectors to judge.
     k : float, default K_CLOSE
         A node is contradicted when its outflow is below ``k`` times its inflow.
-    min_inflow : float, optional
-        Nodes with an inflow at or below this value are not judged. The default is
-        ``MIN_INFLOW_KT``.
+    min_inflow : float, default ``MIN_INFLOW_KT``
+        Nodes with an inflow at or below this value are not judged.
     valuation : str or None, default None
         The valuation to sum; ``None`` means the content valuation.
     ei : pandas.DataFrame or None, default None

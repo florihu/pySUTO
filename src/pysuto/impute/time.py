@@ -53,8 +53,8 @@ class TimeImputer(BaseImputer):
         Override of the forward window; ``window`` when ``None``.
     interpolate_only : bool, default False
         Forbid the one-sided carry of "linear".
-    p : float, optional
-        The Lp exponent of the σ combination. The default is ``P_DEFAULT``.
+    p : float, default ``P_DEFAULT``
+        The Lp exponent of the σ combination.
     scope_edges : numpy.ndarray or None, default None
         The edges the imputer may fill: a bool mask of length ``n_edges`` or a list of
         edge ids. At most one of ``scope_edges`` and ``scope_feed_id``.
@@ -200,6 +200,17 @@ class TimeImputer(BaseImputer):
         return self._scope_mask
 
     def impute(self, ledger, step: int, acc_struct) -> None:
+        """Fill the gaps of each edge series from the observations around them.
+
+        Parameters
+        ----------
+        ledger : PriorLedger
+            The one write path of the prior.
+        step : int
+            The step number, logged on each entry.
+        acc_struct : AccountingStructure
+            The structure the imputer runs on.
+        """
         f = ledger.f
         cat = edge_catalog(acc_struct)
         ei = cat.frame

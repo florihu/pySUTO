@@ -98,12 +98,12 @@ class ParamRow:
     selectors : dict
         All 16 ``a_*`` / ``b_*`` cells, stripped; a blank or ``nan`` cell is the
         wildcard ``"*"``. ``"same"`` is kept as written.
-    value_nominal : float, optional
+    value_nominal : float, default ``nan``
         The ratio / concentration / efficiency; NaN where the cell is blank.
     unc_type : str, default ""
         ``"sd"``, ``"min_max"``, ``"pedigree"`` or ``""`` (no σ rule).
-    value_sd, value_min, value_max : float, optional
-        NaN where blank. The default is NaN.
+    value_sd, value_min, value_max : float, default ``nan``
+        NaN where blank.
     pedigree : tuple or None, default None
         The five pedigree scores when ``unc_type == "pedigree"``, else ``None``.
     epsilon : float, default 0.0
@@ -251,7 +251,7 @@ def _parse_row(rec: dict) -> ParamRow:
 
 
 def read_params(path, accepts) -> list:
-    """Read a params CSV into typed rows, keeping the ``param_type`` values in ``accepts``.
+    """Read a params CSV into typed rows of the accepted ``param_type`` values.
 
     The one parsing policy: delimiter sniffed (``;`` and ``,`` files alike), every cell
     read as text, ``#`` starts a comment, rows with a blank ``param_id`` are skipped.

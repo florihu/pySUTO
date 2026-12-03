@@ -68,8 +68,7 @@ class AggregationResult:
         Shape ``[N_r]``, bool. True where the last-resort ``FlatPriorImputer`` filled
         the edge; ``None`` on a run from before it was recorded.
     _imp_run_id : str or None, default None
-        The upstream imputation run, set when the run is registered, so that later
-        stages can record it.
+        Set by the registry, not by the caller; the upstream imputation run.
     """
 
     f_agg:    np.ndarray
@@ -88,10 +87,12 @@ class AggregationResult:
 
     @property
     def n_edges(self) -> int:
+        """Number of root edges, ``N_r``."""
         return self.f_agg.shape[0]
 
     @property
     def n_covered(self) -> int:
+        """Number of root edges that at least one feed covers."""
         return int(self.coverage.sum())
 
 
@@ -124,9 +125,9 @@ class AggregationMath:
             cover the edge.
         feed_ids : list of str
             Length ``N_f``, the feed IDs.
-        p : float, optional
-            Power-mean exponent for ``σ_agg``. p=2 recovers Gaussian quadrature
-            ``σ_agg = 1/sqrt(Σ 1/σ_k²)``. The default is ``P_DEFAULT``.
+        p : float, default ``P_DEFAULT``
+            Power-mean exponent for ``σ_agg``. p=2 recovers Gaussian quadrature ``σ_agg
+            = 1/sqrt(Σ 1/σ_k²)``.
 
         Returns
         -------

@@ -59,7 +59,7 @@ class ProcessRecipe:
     time : str
         The time label.
     inputs : tuple of int
-        Use-side content edge ids into the process (any region; incl. Scrap).
+        Use-side content edge ids into the process (any region; incl. secondary inputs).
     products : tuple of int
         Supply content edge ids to Flow nodes (usually one; empty if none).
     wastes : tuple of int

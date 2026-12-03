@@ -7,7 +7,7 @@ once, and reads each year's (c, σ_c) from it. Each job it orchestrates has its
 own module and its own tests:
 
 * :mod:`pysuto._sigma_lift`        — the Lp lift of σ_a and σ_c.
-* :mod:`pysuto.constraints.activation` — the rows of one year: which are active, their c, σ_c.
+* :mod:`pysuto.constraints.activation` — the rows of one year: which are active, c, σ_c.
 * :mod:`pysuto.constraints.anchors` — the no-data σ_a anchor and the pin's edges.
 * :mod:`pysuto.constraints.bounds`  — the prior box and the pin of the flow bounds.
 * :mod:`pysuto.constraints.partition` — the per-year blocks of G.

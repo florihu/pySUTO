@@ -4,43 +4,39 @@ share.py
 ``ShareImputer`` — impute net-stock-change (Δstock) edges as a share of a
 well-covered *base* flow, so cold runs get smooth, throughput-scaled priors
 instead of ``noisy_zero`` flat priors. The flat prior (f=0, σ=1e6) leaves the
-Part-A soft-bound σ_c under-scaled (its den_scale reads the *prior* throughput)
+soft-bound σ_c under-scaled (its den_scale reads the *prior* throughput)
 and jags the cold time series; a throughput-scaled prior fixes both.
 
 Each stock-change leg is declared as a ``StockChangeLeg`` (its stock sector, its mode, the
 net edge's selector and its base selectors), so the sector labels are the caller's;
-the toy's instances are in ``pysuto.tutorial.toy``, the copper ones in
-``scripts/copper.py``. Two per-leg modes:
+the toy's instances are in ``pysuto.tutorial.toy``. Two per-leg modes:
 
-* ``"transfer"`` (copper: PSC): ``share(t) = f[net(t)] / f[base(t)]`` computed where the
-  net edge is already covered, interpolated across the region's time series and
-  extrapolated to the boundaries (so 1995 — an ICSG baseline year with no NAS —
-  is seeded), then ``f[net(t)] = share(t)·f[base(t)]`` for the still-missing
-  years. Data-backed (real per-region PSC observations). base = CSXEW+CER inputs
-  to the CP pool (= total cathode production; NOT CP→Cathode, which is
-  production−PSC and circular).
+* ``"transfer"``: ``share(t) = f[net(t)] / f[base(t)]`` computed where the net edge is
+  already covered, interpolated across the region's time series and extrapolated to
+  the boundaries (so a baseline year with no net observation is seeded), then
+  ``f[net(t)] = share(t)·f[base(t)]`` for the still-missing years. The leg is
+  data-backed (real per-region observations). The base is the total throughput of the
+  stock's pool, not an edge that is itself the production minus the stock change,
+  which would be circular.
 
-* ``"seed"`` (copper: MESC / USC): the net change is centred at 0 and held there —
+* ``"seed"``: the net change is centred at 0 and held there —
   ``f[net]=0``, ``σ = max(seed_cv·|f[base_colocated]|, seed_abs_floor)`` — replacing
-  ``noisy_zero``. MESC/USC are 47×47 source→dest matrices whose signed central
-  share ≈ 0, so a zero-mean seed is the honest informative prior, and a stock
+  ``noisy_zero``. A leg whose signed central share is ≈ 0, such as a source→dest
+  stock matrix, gets a zero-mean seed as the honest informative prior, and a stock
   leg is the one signed edge of the account: any looseness makes it a sink for
-  every contradiction of the cathode balance (Round X; ADR 0040). The seed is
-  therefore priced like a feed-backed level (ADR 0025's scale-total rule, 1 % of
-  the co-located Cathode(i)→FU(j) flow, floored at the feeds' 0.3 kt resolution),
-  not by the empirical p95 band — the band (p95 × a 100 kt floor) gave the transit-region
-  legs σ ≈ 553 kt and the solver +9.7 Mt of phantom exchange stock over 30 years.
-  base = the co-located Cathode(i)→FU(j) consumption edge; a no-trade pair is
-  pinned at the floor.
+  every contradiction of the balance next to it (ADR 0040). The seed is
+  therefore priced like a feed-backed level (ADR 0025's scale-total rule: a small
+  fraction of the co-located flow, floored at the feeds' resolution), not by the
+  empirical p95 band, which gave legs with no trade a σ far above their scale. The
+  base is the co-located consumption edge; a no-trade pair is pinned at the floor.
 
 A transfer leg keeps ``σ = (p95/Z95)·base`` (the empirical band, consistent with the
-Part-A soft bound); ``p95`` (value_max) is read per (stock sector, region) from the
+soft bound); ``p95`` (value_max) is read per (stock sector, region) from the
 stock_bounds params CSV, the stock sector being the row's ``b_sector_to`` selector —
-declared in the row, not parsed from its ``param_id``. Seed legs read no p95 since
-Round X.
+declared in the row, not parsed from its ``param_id``. Seed legs read no p95.
 
 The seed floor ``seed_abs_floor`` (kt) is applied in each leg's own valuation unit, kt for
-Mass and kt CC for content, to Mass and content net-stock legs alike.
+the gross valuation and kt CC for the content valuation, to net-stock legs of both alike.
 """
 
 from __future__ import annotations
@@ -113,6 +109,7 @@ class StockChangeLeg:
 
     @property
     def sector(self) -> str:
+        """The stock sector the net edge points to."""
         return self.net[2]
 
 
@@ -133,8 +130,8 @@ class ShareImputer(BaseImputer):
     scale_abs_floor : float
         The floor of the base in the σ of a transfer leg, in the unit of the leg's
         valuation (kt for gross mass, kt CC for content).
-    p : float, optional
-        The Lp exponent of the σ combination. The default is ``P_DEFAULT``.
+    p : float, default ``P_DEFAULT``
+        The Lp exponent of the σ combination.
     id : str or None, default None
         The provenance id; ``"share"`` when ``None``.
     seed_cv : float
@@ -186,8 +183,8 @@ class ShareImputer(BaseImputer):
             The stock-change indicators.
         scale_abs_floor : float
             See the class.
-        p : float, optional
-            See the class. The default is ``P_DEFAULT``.
+        p : float, default ``P_DEFAULT``
+            See the class.
         id : str or None, default None
             See the class.
         seed_cv : float
@@ -215,6 +212,13 @@ class ShareImputer(BaseImputer):
                    seed_cv=seed_cv, seed_abs_floor=seed_abs_floor)
 
     def config(self) -> dict:
+        """Return a JSON-serialisable snapshot of the imputer's configuration.
+
+        Returns
+        -------
+        dict
+            The floors, exponent and seed parameters.
+        """
         return {"scale_abs_floor": self.scale_abs_floor, "p": self.p,
                 "n_p95": len(self._p95),
                 "seed_cv": self.seed_cv, "seed_abs_floor": self.seed_abs_floor}
@@ -240,6 +244,17 @@ class ShareImputer(BaseImputer):
         return scope
 
     def impute(self, ledger, step, acc_struct) -> None:
+        """Impute every declared leg, in order, by its mode.
+
+        Parameters
+        ----------
+        ledger : PriorLedger
+            The one write path of the prior.
+        step : int
+            The step number, logged on each entry.
+        acc_struct : AccountingStructure
+            The structure the imputer runs on.
+        """
         cat = edge_catalog(acc_struct)
         ei = cat.frame
         for leg in self.legs:
