@@ -49,3 +49,10 @@ dist/
 
 # the API reference pages, written at build time (docs/site/conf.py)
 docs/site/api/
+
+# the JupyterLite folder of the documentation site (tools/docs_lite.py fills it at build)
+docs/site/lite/static/
+docs/site/lite/pypi/
+docs/site/lite/contents/
+docs/site/lite/.cache/
+.jupyterlite.doit.db

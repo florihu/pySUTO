@@ -8,6 +8,7 @@ the link rewrite and the scope check are the plain functions of ``tools/docs_sit
 from __future__ import annotations
 
 import inspect
+import json
 import os
 import posixpath
 import re
@@ -26,6 +27,7 @@ from sphinx.util import logging
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
 import api_surface  # noqa: E402
+import docs_lite  # noqa: E402
 import docs_notebook  # noqa: E402
 import docs_site  # noqa: E402
 
@@ -157,6 +159,57 @@ def _add_download_link(app, doctree):
         refexplicit=True)
     section = doctree.next_node(nodes.section)
     section.insert(1, nodes.paragraph("", "", link))
+    chapter = target
+    if chapter in LITE_UNAVAILABLE:
+        section.insert(2, nodes.note("", nodes.paragraph(
+            "", f"This chapter does not run in the browser. {LITE_UNAVAILABLE[chapter]}")))
+    else:
+        href = "../" * docname.count("/") + f"{JUPYTERLITE_SUBDIR}/" + docs_lite.lite_target(
+            chapter)
+        section.insert(2, nodes.paragraph("", "", nodes.raw(
+            "", f'<a class="reference external" href="{href}" target="_blank" '
+                f'rel="noopener">Run in the browser</a>', format="html")))
+
+
+# ── Browser launch: a chapter opens in JupyterLite on the site's own Pyodide ──
+# ``jupyterlite-sphinx`` builds the JupyterLite app into ``lite/`` at the end of the build;
+# ``tools/docs_lite.py`` fills the folder it reads (``docs/site/lite/``): Pyodide and its
+# packages, the wheel of this commit and a copy of each chapter that starts with its install
+# cell. Nothing loads from another host (the build check below, ``lite_config_problems``).
+# A chapter that cannot run says why and has no button.
+extensions += ["jupyterlite_sphinx"]
+jupyterlite_dir               = os.path.join(REPO_ROOT, "docs", "site", "lite")
+jupyterlite_content_dir       = "docs/site/lite/contents"
+jupyterlite_bind_ipynb_suffix = False   # myst-nb reads the chapters
+JUPYTERLITE_SUBDIR            = "lite"  # where jupyterlite-sphinx puts the app
+# Chapter -> why it cannot run in the browser. The notebooks are not changed.
+LITE_UNAVAILABLE = {
+    "06_psut_piot.ipynb": "It writes the Sankey as a PNG with kaleido, and kaleido needs a "
+                          "Chrome that a browser cannot start. The page shows the stored "
+                          "outputs.",
+    "10_your_case.ipynb": "It starts a child process with python -m pysuto run, and a "
+                          "browser cannot start a process.",
+}
+
+
+def _prepare_lite(app):
+    """Fetch what the JupyterLite build needs, once the builder exists."""
+    if app.builder.format == "html":
+        docs_lite.prepare(
+            jupyterlite_dir, REPO_ROOT, os.path.join(REPO_ROOT, jupyterlite_content_dir),
+            [n for n in TUTORIAL_CHAPTERS if n not in LITE_UNAVAILABLE],
+            os.path.join(REPO_ROOT, TUTORIAL))
+
+
+def _check_lite_config(app, exception):
+    """Fail the build when the built app would load Pyodide or a package from elsewhere."""
+    if exception is not None or app.builder.format != "html":
+        return
+    path = os.path.join(app.outdir, JUPYTERLITE_SUBDIR, "jupyter-lite.json")
+    with open(path, encoding="utf-8") as fh:
+        problems = docs_lite.lite_config_problems(json.load(fh))
+    if problems:
+        raise ExtensionError("JupyterLite loads from another host: " + "; ".join(problems))
 
 
 def _plotly_script(app, pagename, templatename, context, doctree):
@@ -329,6 +382,10 @@ def _check_scope(app, doctree, docname):
 
 
 def setup(app):
+    # jupyterlite-sphinx loads a Google Fonts style sheet on every page; the site loads
+    # nothing from another host.
+    app.registry.css_files[:] = [css for css in app.registry.css_files
+                                 if "fonts.googleapis.com" not in css[0]]
     app.connect("builder-inited", _warn_ref_fallback)
     app.connect("builder-inited", _write_api_pages)
     app.connect("autodoc-process-docstring", _show_excluded_docstring_as_text,
@@ -339,6 +396,8 @@ def setup(app):
     app.connect("doctree-read", _add_download_link, priority=400)
     app.connect("html-page-context", _plotly_script)
     app.connect("build-finished", _copy_plotly_js)
+    app.connect("builder-inited", _prepare_lite)
+    app.connect("build-finished", _check_lite_config)
     app.connect("build-finished", _check_no_external_load)
     app.connect("doctree-resolved", _check_scope)
     return {"parallel_read_safe": True}
