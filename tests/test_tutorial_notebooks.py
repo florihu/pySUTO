@@ -28,6 +28,16 @@ LOG_LINE = re.compile(r"\| (?:INFO|DEBUG) \|")            # a library log line i
 LABEL_CONCAT = re.compile(r'\+ "\|"|"\|" \+|\}\|\{')       # a hand-built edge label
 PLOT_ID = re.compile(r"[\"']([A-Z]{2}-[A-Z]-\d+[a-z]?)[\"']")
 PLOTLY_MIME = "application/vnd.plotly.v1+json"
+# The chapters written to the conventions of ``docs/agents/tutorial-style.md`` (#205);
+# each chapter joins this set as it is converted, and the set ends as all eleven.
+CONVERTED = {0}
+GOALS = re.compile(r"After this chapter you can")
+TIME_ESTIMATE = re.compile(r"\bAbout \d+ minutes?\b")
+OPENS_ON_STAGE = re.compile(r"^(Stage \d+|Chapter \d+) takes")
+LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]*)\)")
+BARE_REFERENCE = re.compile(r"\bADRs? \d{4}|\b(?:opt|const|imp|feed)_\d{8}_\d{6}_[0-9a-f]{8}"
+                            r"|(?<![\w&])#\d+\b")
+REPO_URL = "https://github.com/florihu/pySUTO/"
 
 
 def _source(cell: dict) -> str:
@@ -48,6 +58,86 @@ def _calls(tree):
         if isinstance(node, ast.Call):
             f = node.func
             yield f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+
+
+def _out(cell: dict) -> str:
+    parts = []
+    for o in cell.get("outputs", []):
+        text = o.get("text") or o.get("data", {}).get("text/plain", "")
+        parts.append(text if isinstance(text, str) else "".join(text))
+    return "\n".join(parts)
+
+
+def _breadcrumb(text: str) -> bool:
+    """A line of six items joined by arrows, exactly one of them in bold."""
+    return any(ln.count("→") >= 5 and len(re.findall(r"\*\*[^*]+\*\*", ln)) == 1
+               for ln in text.splitlines())
+
+
+def _first_prose(text: str) -> str:
+    """The first line after the title that is neither a list, a quote nor a header part."""
+    for ln in text.splitlines()[1:]:
+        if (ln.strip() and not ln.startswith(("*", "-", ">", "#")) and "→" not in ln
+                and not TIME_ESTIMATE.search(ln)):
+            return ln
+    return ""
+
+
+def _outside_boxes(text: str) -> str:
+    """``text`` without a "Going deeper" box and without links: a link is the one
+    reference that the main text may carry."""
+    if "<summary>Going deeper" in text:
+        return ""
+    return LINK.sub("", text)
+
+
+def _is_skeleton(tree) -> bool:
+    """Whether a cell assigns ``...`` (or a tuple of them) to the names the reader fills."""
+    for node in ast.walk(tree) if tree is not None else []:
+        if isinstance(node, ast.Assign):
+            items = node.value.elts if isinstance(node.value, ast.Tuple) else [node.value]
+            if all(isinstance(x, ast.Constant) and x.value is ... for x in items):
+                return True
+    return False
+
+
+def convention_violations(cells: list) -> list:
+    """The rules of ``docs/agents/tutorial-style.md`` that a converted chapter breaks."""
+    found = []
+    head = _source(cells[0])
+    if not GOALS.search(head):
+        found.append("header: no learning goals ('After this chapter you can')")
+    if not TIME_ESTIMATE.search(head):
+        found.append("header: no time estimate ('About N minutes')")
+    if not _breadcrumb(head):
+        found.append("header: no breadcrumb (six items, arrows, one in bold)")
+    if OPENS_ON_STAGE.match(_first_prose(head)):
+        found.append("header: the first sentence is not plain language")
+    for i, cell in enumerate(cells):
+        text = _source(cell)
+        if cell["cell_type"] == "code":
+            if re.search(r"\bsolution\(", text):
+                found.append(f"cell {i}: a code cell prints the solution")
+            continue
+        for hit in BARE_REFERENCE.findall(_outside_boxes(text)):
+            found.append(f"cell {i}: {hit!r} outside a 'Going deeper' box")
+        for _, url in LINK.findall(text):
+            if url.startswith(REPO_URL) and not re.match(
+                    re.escape(REPO_URL) + r"(blob|tree)/main/", url):
+                found.append(f"cell {i}: link {url} does not point to main")
+        if "Cover the next cell" in text:
+            found.append(f"cell {i}: the old exercise form ('Cover the next cell')")
+        if EXERCISE.search(text):
+            run = []
+            for nxt in cells[i + 1:]:
+                if nxt["cell_type"] != "code":
+                    break
+                run.append(nxt)
+            if not any(_is_skeleton(_code(c)) for c in run):
+                found.append(f"cell {i}: the exercise has no skeleton (answer = ...)")
+            if run and "not attempted" not in _out(run[-1]):
+                found.append(f"cell {i}: the shipped check output is not 'not attempted'")
+    return found
 
 
 def violations(path: Path, chapter: int | None = None) -> list:
@@ -115,6 +205,8 @@ def violations(path: Path, chapter: int | None = None) -> list:
             names = list(_calls(last)) if last is not None else []
             if not any(n.startswith("check_") for n in names):
                 found.append(f"cell {i}: the exercise ends in no check_* call")
+    if chapter in CONVERTED:
+        found += convention_violations(cells)
     return found
 
 
@@ -240,14 +332,6 @@ PROSE_NUMBERS = [
 ]
 
 
-def _out(cell: dict) -> str:
-    parts = []
-    for o in cell.get("outputs", []):
-        text = o.get("text") or o.get("data", {}).get("text/plain", "")
-        parts.append(text if isinstance(text, str) else "".join(text))
-    return "\n".join(parts)
-
-
 @pytest.mark.parametrize("name, phrase, pattern", PROSE_NUMBERS,
                          ids=[f"{n[:2]} {p}" for n, p, _ in PROSE_NUMBERS])
 def test_a_prose_number_is_found_in_the_outputs_of_its_notebook(name, phrase, pattern):
@@ -256,3 +340,70 @@ def test_a_prose_number_is_found_in_the_outputs_of_its_notebook(name, phrase, pa
     outputs = "\n".join(_out(c) for c in nb["cells"] if c["cell_type"] == "code")
     assert phrase in prose
     assert re.search(pattern, outputs), (name, pattern)
+
+
+def _convention_edit(tmp_path, edit):
+    return violations(_edited(tmp_path, "00_world.ipynb", edit), chapter=0)
+
+
+def test_a_converted_chapter_missing_a_header_part_fails(tmp_path):
+    def cut(pattern):
+        def edit(nb):
+            nb["cells"][0]["source"] = re.sub(pattern, "", _source(nb["cells"][0]))
+        return edit
+
+    for pattern, word in ((r"After this chapter you can", "learning goals"),
+                          (r"About \d+ minutes", "time estimate"),
+                          (r"→", "breadcrumb")):
+        found = _convention_edit(tmp_path, cut(pattern))
+        assert any(word in v for v in found), (word, found)
+
+    def stage_takes(nb):
+        nb["cells"][0]["source"] += "\n\nStage 3 takes the prior and returns rows."
+
+    def opener(nb):
+        text = _source(nb["cells"][0]).splitlines()
+        keep = [ln for ln in text if ln.startswith("#") or "→" in ln
+                or "After this" in ln or ln.startswith("*") or "About" in ln or not ln]
+        nb["cells"][0]["source"] = "\n".join(keep) + "\n\nStage 3 takes the prior."
+
+    assert any("plain language" in v for v in _convention_edit(tmp_path, opener))
+
+
+def test_a_bare_reference_outside_a_going_deeper_box_fails_and_inside_one_passes(tmp_path):
+    def bare(text):
+        def edit(nb):
+            nb["cells"].insert(1, {"cell_type": "markdown", "metadata": {}, "source": text})
+        return edit
+
+    for text in ("The rule is ADR 0019.", "Run opt_20261201_123946_7fe497fc.", "See #123."):
+        assert any("outside a 'Going deeper'" in v
+                   for v in _convention_edit(tmp_path, bare(text))), text
+    boxed = "<details><summary>Going deeper: x</summary>\n\nADR 0019, #123.\n</details>"
+    linked = "See [ADR 0019](https://github.com/florihu/pySUTO/blob/main/docs/adr/0019.md)."
+    assert _convention_edit(tmp_path, bare(boxed)) == []
+    assert _convention_edit(tmp_path, bare(linked)) == []
+    elsewhere = "See [ADR 0019](https://github.com/florihu/pySUTO/blob/dev/docs/adr/0019.md)."
+    assert any("main" in v for v in _convention_edit(tmp_path, bare(elsewhere)))
+
+
+def test_an_exercise_in_the_old_form_fails(tmp_path):
+    def old(nb):
+        i = next(i for i, c in enumerate(nb["cells"])
+                 if c["cell_type"] == "markdown" and EXERCISE.search(_source(c)))
+        nb["cells"][i]["source"] += " Cover the next cell and try it first."
+        j = next(j for j in range(i + 1, len(nb["cells"]))
+                 if nb["cells"][j]["cell_type"] == "code")
+        nb["cells"][j]["source"] = "print(toy_score.check_0_1(1.0, 1.0))"
+        nb["cells"][j]["outputs"] = []
+
+    found = _convention_edit(tmp_path, old)
+    assert any("old exercise form" in v for v in found), found
+    assert any("no skeleton" in v for v in found), found
+    assert any("not 'not attempted'" in v for v in found), found
+
+
+def test_an_unconverted_chapter_is_not_held_to_the_conventions():
+    assert 3 not in CONVERTED
+    assert convention_violations(json.loads(
+        (TUTORIAL / "03_constraints.ipynb").read_text(encoding="utf-8"))["cells"])

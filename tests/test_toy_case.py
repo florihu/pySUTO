@@ -142,6 +142,31 @@ def test_check_0_1_accepts_the_world_balance_and_rejects_a_wrong_one():
         toy_score.check_0_1(1.0, 1.0, sector="Use")
 
 
+def test_a_check_given_an_untouched_skeleton_prints_not_attempted_and_raises_nothing():
+    assert toy_score.check_0_1(..., ...) == (
+        "· 0.1  not attempted: replace the `...` with your answer and run the cell again")
+    assert "not attempted" in toy_score.check_0_1(1.0, ..., sector="Mining")
+    assert "not attempted" in toy_score.check_0_2(...)
+    assert "not attempted" in toy_score.check_1_1("no/such/tree", ...)
+    inflow, outflow = toy_score._ref_0_1()
+    with pytest.raises(AssertionError):                  # a wrong answer still fails
+        toy_score.check_0_1(inflow + 1.0, outflow)
+
+
+def test_check_0_2_explains_every_option_and_rejects_a_wrong_one():
+    right = toy_score._ref_0_2()
+    assert right == "b"
+    assert toy_score.check_0_2(right).startswith("✓ 0.2")
+    feedback = set()
+    for option in "ac":
+        with pytest.raises(AssertionError) as err:
+            toy_score.check_0_2(option)
+        feedback.add(str(err.value))
+    assert len(feedback) == 2
+    with pytest.raises(ValueError, match="'z'"):
+        toy_score.check_0_2("z")
+
+
 def test_the_truth_and_the_feeds_are_reproducible_from_the_seed():
     pd.testing.assert_frame_equal(toy_world.truth(), toy_world.truth())
     a, b = (toy_world.make_feeds(toy_world.truth()),
@@ -539,7 +564,7 @@ def test_imports_flow_one_way_tutorial_on_top_and_truth_diag_a_leaf():
 
 
 def test_solution_returns_each_reference_source_and_refuses_an_unknown_key():
-    for key in ("0.1", "1.1", "2.1", "3.1", "4.1", "5.1", "6.1"):
+    for key in ("0.1", "0.2", "1.1", "2.1", "3.1", "4.1", "5.1", "6.1"):
         assert toy_score.solution(key).startswith(f"def _ref_{key.replace('.', '_')}(")
     with pytest.raises(KeyError, match="'9.9'"):
         toy_score.solution("9.9")

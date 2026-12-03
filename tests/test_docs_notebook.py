@@ -92,9 +92,10 @@ class TestPlotly:
         assert path.read_bytes() == before
 
     def test_no_other_chapter_holds_a_plotly_only_output(self):
+        figures = {"00_": 1, "06_": 1}     # the structure of chapter 00, the Sankey of 06
         for name in N.tutorial_chapters(TUTORIAL):
             nb = json.loads((TUTORIAL / name).read_text(encoding="utf-8"))
-            assert N.plotly_to_html(nb) == (1 if name.startswith("06_") else 0), name
+            assert N.plotly_to_html(nb) == figures.get(name[:3], 0), name
 
 
 class TestNoExecution:

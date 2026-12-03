@@ -1,5 +1,5 @@
 """test_tutorial_copy.py — ``python -m pysuto tutorial [DEST]`` (#188) copies the eleven
-notebooks, the README and the params template (#197) out of the package, writable, and
+notebooks, the README, the params template (#197) and the pipeline figure (#205) out of the package, writable, and
 refuses a DEST in use."""
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from pysuto.tutorial import PACKAGE_DIR, copy_tutorial
 NAMES = ["00_world", "01_datafeed", "02_aggregate_impute", "03_constraints", "04_solver",
          "05_posterior", "06_psut_piot", "07_scoreboard", "08_break_it", "09_bridge",
          "10_your_case"]
-SHIPPED = ["README.md", "params_template.csv"]
+SHIPPED = ["README.md", "params_template.csv", "pipeline.svg"]
 
 
 def test_the_package_holds_the_eleven_notebooks_the_readme_the_template_and_no_run_output():
@@ -34,7 +34,8 @@ def test_the_copy_writes_the_notebooks_the_readme_and_the_template_into_a_new_fo
     assert sorted(p.name for p in dest.iterdir()) == sorted(
         [n + ".ipynb" for n in NAMES] + SHIPPED)
     assert sorted(written) == sorted(dest.iterdir())
-    for src in list(PACKAGE_DIR.glob("*.ipynb")) + [PACKAGE_DIR / "params_template.csv"]:
+    for src in list(PACKAGE_DIR.glob("*.ipynb")) + [PACKAGE_DIR / "params_template.csv",
+                                                    PACKAGE_DIR / "pipeline.svg"]:
         assert (dest / src.name).read_bytes() == src.read_bytes()
     assert all(os.access(p, os.W_OK) for p in written)
 
