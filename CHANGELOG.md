@@ -33,6 +33,11 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   form (`docs/agents/tutorial-style.md`), and the notebook test enforces them on the
   converted chapters (`CONVERTED`). An exercise cell is a skeleton, and a check given `...`
   prints "not attempted" and raises nothing (#205).
+- Chapters 01 to 03 of the tutorial follow the conventions: a plain opening sentence, learning
+  goals, a time estimate and a breadcrumb; assumptions cited as "assumption N". Each chapter
+  runs its stage through the library call (`run_feed`, `run_imp`, `run_const`) and adds a
+  multiple-choice prediction (exercises 1.2, 2.2 and 3.2, with `toy_score.check_1_2`,
+  `check_2_2` and `check_3_2`). The chapters join `CONVERTED` (#206).
 - CI builds the documentation site strictly on every push (the `docs` job), and
   `.readthedocs.yaml` builds it on Read the Docs with the same command. `[project.urls]`,
   README.md and README_PYPI.md link the site (#322).
