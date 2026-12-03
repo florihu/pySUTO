@@ -106,7 +106,7 @@ class TestAssemble:
 
 class TestLiteNotebook:
     NB = {"nbformat": 4, "nbformat_minor": 5,
-          "metadata": {"kernelspec": {"name": "python3"}},
+          "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3"}},
           "cells": [
               {"cell_type": "markdown", "metadata": {}, "source": ["# Title"]},
               {"cell_type": "code", "metadata": {}, "execution_count": 3,
