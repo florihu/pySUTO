@@ -23,6 +23,14 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   `pipeline`, `layout`, `steps`, `commands`, `period`, `optrun`, `solver`, `qp`,
   `clarabel_backend`, `uncprop`, `posterior`) carry numpy docstrings that pass the API
   check, so the unit's exclusion file holds only its two constants (#328).
+- Chapter 00 of the tutorial says why before what: the problem, why a σ-weighted quadratic
+  program, the pipeline figure (`pipeline.svg`, drawn by `tools/draw_pipeline.py`, copied
+  out by `python -m pysuto tutorial`), the toy's structure drawn from its accounting
+  structure, A1 to A12 in plain words and the place of pySUTO among ODYM, STAN and the
+  pedigree work. The tutorial gets one chapter header, one reference rule and one exercise
+  form (`docs/agents/tutorial-style.md`), and the notebook test enforces them on the
+  converted chapters (`CONVERTED`). An exercise cell is a skeleton, and a check given `...`
+  prints "not attempted" and raises nothing (#205).
 - CI builds the documentation site strictly on every push (the `docs` job), and
   `.readthedocs.yaml` builds it on Read the Docs with the same command. `[project.urls]`,
   README.md and README_PYPI.md link the site (#322).

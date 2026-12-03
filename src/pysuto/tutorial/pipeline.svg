@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1078 208" width="1078" height="208" role="img" aria-labelledby="t d">
+  <title id="t">The six stages of the pySUTO pipeline</title>
+  <desc id="d">Feeds, prior, rows, QP, posterior and PSUT: sources that disagree go in on the left, one consistent supply-use table with its uncertainty comes out on the right.</desc>
+  <defs><marker id="head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#1a1a1a"/></marker></defs>
+  <rect x="0" y="0" width="1078" height="208" fill="#ffffff"/>
+  <text x="24" y="34" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#1a1a1a">Sources that disagree go in</text>
+  <text x="1054" y="34" text-anchor="end" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#1a1a1a">One consistent table, with its uncertainty, comes out</text>
+  <rect x="24" y="64" width="150" height="120" rx="10" fill="#ffffff" stroke="#0072B2" stroke-width="3"/>
+  <rect x="24" y="64" width="150" height="30" rx="10" fill="#0072B2"/>
+  <rect x="24" y="82" width="150" height="12" fill="#0072B2"/>
+  <text x="99.0" y="85" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#ffffff">Stage 1 · chapter 01</text>
+  <text x="99.0" y="130" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="24" font-weight="bold" fill="#1a1a1a">feeds</text>
+  <text x="99.0" y="152" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#333333">each source as</text>
+  <text x="99.0" y="167" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#333333">values with a σ</text>
+  <path d="M 177 124.0 L 195 124.0" stroke="#1a1a1a" stroke-width="2.5" fill="none" marker-end="url(#head)"/>
+  <rect x="200" y="64" width="150" height="120" rx="10" fill="#ffffff" stroke="#56B4E9" stroke-width="3"/>
+  <rect x="200" y="64" width="150" height="30" rx="10" fill="#56B4E9"/>
+  <rect x="200" y="82" width="150" height="12" fill="#56B4E9"/>
+  <text x="275.0" y="85" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#ffffff">Stage 2 · chapter 02</text>
+  <text x="275.0" y="130" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="24" font-weight="bold" fill="#1a1a1a">prior</text>
+  <text x="275.0" y="152" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#333333">pool the feeds,</text>
+  <text x="275.0" y="167" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#333333">fill the gaps</text>
+  <path d="M 353 124.0 L 371 124.0" stroke="#1a1a1a" stroke-width="2.5" fill="none" marker-end="url(#head)"/>
+  <rect x="376" y="64" width="150" height="120" rx="10" fill="#ffffff" stroke="#009E73" stroke-width="3"/>
+  <rect x="376" y="64" width="150" height="30" rx="10" fill="#009E73"/>
+  <rect x="376" y="82" width="150" height="12" fill="#009E73"/>
+  <text x="451.0" y="85" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#ffffff">Stage 3 · chapter 03</text>
+  <text x="451.0" y="130" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="24" font-weight="bold" fill="#1a1a1a">rows</text>
+  <text x="451.0" y="152" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#333333">balances as hard</text>
+  <text x="451.0" y="167" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#333333">and soft rows</text>
+  <path d="M 529 124.0 L 547 124.0" stroke="#1a1a1a" stroke-width="2.5" fill="none" marker-end="url(#head)"/>
+  <rect x="552" y="64" width="150" height="120" rx="10" fill="#ffffff" stroke="#E69F00" stroke-width="3"/>
+  <rect x="552" y="64" width="150" height="30" rx="10" fill="#E69F00"/>
+  <rect x="552" y="82" width="150" height="12" fill="#E69F00"/>
+  <text x="627.0" y="85" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#ffffff">Stage 4 · chapter 04</text>
+  <text x="627.0" y="130" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="24" font-weight="bold" fill="#1a1a1a">QP</text>
+  <text x="627.0" y="152" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#333333">one σ-weighted QP</text>
+  <text x="627.0" y="167" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#333333">for each year</text>
+  <path d="M 705 124.0 L 723 124.0" stroke="#1a1a1a" stroke-width="2.5" fill="none" marker-end="url(#head)"/>
+  <rect x="728" y="64" width="150" height="120" rx="10" fill="#ffffff" stroke="#D55E00" stroke-width="3"/>
+  <rect x="728" y="64" width="150" height="30" rx="10" fill="#D55E00"/>
+  <rect x="728" y="82" width="150" height="12" fill="#D55E00"/>
+  <text x="803.0" y="85" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#ffffff">Stage 5 · chapter 05</text>
+  <text x="803.0" y="130" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="24" font-weight="bold" fill="#1a1a1a">posterior</text>
+  <text x="803.0" y="152" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#333333">a σ and an interval</text>
+  <text x="803.0" y="167" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#333333">per flow</text>
+  <path d="M 881 124.0 L 899 124.0" stroke="#1a1a1a" stroke-width="2.5" fill="none" marker-end="url(#head)"/>
+  <rect x="904" y="64" width="150" height="120" rx="10" fill="#ffffff" stroke="#CC79A7" stroke-width="3"/>
+  <rect x="904" y="64" width="150" height="30" rx="10" fill="#CC79A7"/>
+  <rect x="904" y="82" width="150" height="12" fill="#CC79A7"/>
+  <text x="979.0" y="85" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" fill="#ffffff">Stage 6 · chapter 06</text>
+  <text x="979.0" y="130" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="24" font-weight="bold" fill="#1a1a1a">PSUT</text>
+  <text x="979.0" y="152" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#333333">one supply-use table,</text>
+  <text x="979.0" y="167" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#333333">any view</text>
+</svg>

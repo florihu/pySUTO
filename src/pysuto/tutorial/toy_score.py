@@ -19,6 +19,7 @@ as z-scores; :func:`global_vector` — a year-local attribute scattered onto the
 
 from __future__ import annotations
 
+import functools
 import inspect
 import os
 from pathlib import Path
@@ -205,6 +206,22 @@ def scoreboard(run: ToyRun, run_ids: dict, seed: Optional[int] = None) -> TruthD
 # and returns a tick line for the notebook to show. ``solution`` returns the source of
 # the reference function, for the notebook to print.
 
+def _skeleton_aware(check):
+    """Make ``check_<chapter>_<n>`` accept the exercise skeleton: when any argument,
+    positional or keyword, is ``...``, the reader has not filled it in, and the check
+    returns a "not attempted" line, raising nothing, so *Run All* and the shipped
+    outputs stay clean. One ``...`` among several arguments counts as not attempted."""
+    key = ".".join(check.__name__.split("_")[1:])
+
+    @functools.wraps(check)
+    def wrapper(*args, **kwargs):
+        if any(a is ... for a in (*args, *kwargs.values())):
+            return (f"· {key}  not attempted: replace the `...` with your answer and "
+                    f"run the cell again")
+        return check(*args, **kwargs)
+    return wrapper
+
+
 def assert_close(given, expected, what: str, rtol: float = 1e-6,
                  atol: float = 1e-9) -> None:
     """Raise ``AssertionError`` unless ``given`` is within ``rtol`` and ``atol`` of
@@ -226,6 +243,7 @@ def _ref_0_1(sector="Smelting", year="2003", valuation=CONTENT) -> tuple:
             float(rows.loc[rows["from_sector"] == sector, "value"].sum()))
 
 
+@_skeleton_aware
 def check_0_1(inflow: float, outflow: float, sector: str = "Smelting",
               year: str = "2003", valuation: str = CONTENT) -> str:
     """Exercise 0.1: Σ inflow and Σ outflow of one node, summed over the three regions,
@@ -256,6 +274,7 @@ def _ref_1_1(run_root, region="Portua", year="2003") -> float:
     return float(cv * (omega ** 1.3).sum() ** (1 / 1.3))   # Eq. (1), p = 1.3
 
 
+@_skeleton_aware
 def check_1_1(run_root: PathLike, cv: float, region: str = "Portua",
               year: str = "2003") -> str:
     """Exercise 1.1: the CV of the refined-output edge of ``region`` in ``year``."""
@@ -278,6 +297,7 @@ def _ref_2_1(run_root) -> set:
     return set(zip(em["from_region"], em["time"]))
 
 
+@_skeleton_aware
 def check_2_1(run_root: PathLike, region_years) -> str:
     """Exercise 2.1: the ``(region, year)`` pairs the time imputer filled."""
     expected = _ref_2_1(run_root)
@@ -296,6 +316,7 @@ def _ref_3_1(run_root, year="2003") -> tuple:
     return int(hard.sum()), int((~hard).sum())
 
 
+@_skeleton_aware
 def check_3_1(run_root: PathLike, n_hard: int, n_soft: int, year: str = "2003") -> str:
     """Exercise 3.1: how many hard and how many soft rows ``year`` has."""
     expected = _ref_3_1(run_root, year)
@@ -320,6 +341,7 @@ def _ref_4_1(run_root, constraint_id) -> float:
     return float((const.G[row] @ a_star - c)[0] / sigma_c)
 
 
+@_skeleton_aware
 def check_4_1(run_root: PathLike, constraint_id: str, z: float) -> str:
     """Exercise 4.1: the z-score of the soft row ``constraint_id``."""
     rows = soft_residuals(ToyRun(run_root))
@@ -342,6 +364,7 @@ def _ref_5_1(run_root) -> float:
     return float(np.max(np.concatenate(ratios)))
 
 
+@_skeleton_aware
 def check_5_1(run_root: PathLike, max_ratio: float) -> str:
     """Exercise 5.1: the largest ``σ_a* / σ_a`` over every edge and year."""
     expected = _ref_5_1(run_root)
@@ -362,6 +385,7 @@ def _ref_6_1(run_root, region="Portua", sector="Metal", year="2005",
     return float(rows.loc[into, "val"].sum()), float(rows.loc[outof, "val"].sum())
 
 
+@_skeleton_aware
 def check_6_1(run_root: PathLike, supply: float, use: float, region: str = "Portua",
               sector: str = "Metal", year: str = "2005",
               valuation: str = CONTENT) -> str:
@@ -376,8 +400,41 @@ def check_6_1(run_root: PathLike, supply: float, use: float, region: str = "Port
             f"{expected[1]:.4f} {UNITS[valuation]}")
 
 
-_REFERENCES = {"0.1": _ref_0_1, "1.1": _ref_1_1, "2.1": _ref_2_1, "3.1": _ref_3_1,
-               "4.1": _ref_4_1, "5.1": _ref_5_1, "6.1": _ref_6_1}
+# Exercise 0.2 is multiple choice (the style sheet's interpret form): two sources, one
+# flow, and the reader says which source the reconciled value follows.
+_SOURCES_0_2 = ((100.0, 5.0), (110.0, 22.0))        # (value, σ) of the two sources
+_OPTIONS_0_2 = {
+    "a": "The midpoint, 105. That is the plain average; it gives both sources the same "
+         "weight, and the σ say they deserve different weights.",
+    "b": "Close to 100. The weight of a source is 1/σ², and the first source's σ is "
+         "4.4 times smaller, so its weight is about 19 times larger.",
+    "c": "Close to 110. The larger value does not pull harder; the weight depends on "
+         "σ, and 110 comes with the larger σ.",
+}
+
+
+def _ref_0_2() -> str:
+    """The option for the inverse-variance value of two sources: it lies nearer the
+    source with the smaller σ (100.5, not the midpoint 105)."""
+    weights = [1.0 / s ** 2 for _, s in _SOURCES_0_2]
+    pooled  = sum(w * v for w, (v, _) in zip(weights, _SOURCES_0_2)) / sum(weights)
+    mid     = sum(v for v, _ in _SOURCES_0_2) / 2
+    return "b" if abs(pooled - _SOURCES_0_2[0][0]) < abs(pooled - mid) else "c"
+
+
+@_skeleton_aware
+def check_0_2(answer: str) -> str:
+    """Exercise 0.2 (multiple choice): which value the reconciled flow follows."""
+    if answer not in _OPTIONS_0_2:
+        raise ValueError(f"{answer!r} is not an option: pick one of "
+                         f"{sorted(_OPTIONS_0_2)}")
+    if answer != _ref_0_2():
+        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_0_2[answer]}")
+    return f"✓ 0.2  option {answer!r}. {_OPTIONS_0_2[answer]}"
+
+
+_REFERENCES = {"0.1": _ref_0_1, "0.2": _ref_0_2, "1.1": _ref_1_1, "2.1": _ref_2_1,
+               "3.1": _ref_3_1, "4.1": _ref_4_1, "5.1": _ref_5_1, "6.1": _ref_6_1}
 
 
 def solution(key: str) -> str:

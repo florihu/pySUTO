@@ -131,7 +131,8 @@ jobs:
               "00_world", "01_datafeed", "02_aggregate_impute", "03_constraints",
               "04_solver", "05_posterior", "06_psut_piot", "07_scoreboard",
               "08_break_it", "09_bridge", "10_your_case")} | {
-              "pysuto/tutorial/README.md", "pysuto/tutorial/params_template.csv"}
+              "pysuto/tutorial/README.md", "pysuto/tutorial/params_template.csv",
+              "pysuto/tutorial/pipeline.svg"}
           if want - tut:
               raise SystemExit(f"wheel lacks tutorial files: {sorted(want - tut)}")
           stray = [n for n in wheel if "/runs/" in n or ".ipynb_checkpoints" in n]
