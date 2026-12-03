@@ -746,6 +746,17 @@ class TestParallelSolve:
         assert all(r.solver_status == "solved" for r in res.values())
         assert all(r.convergence["reused"] is False for r in res.values())
 
+    def test_without_threads_a_request_for_workers_is_logged_once(
+        self, tmp_path, monkeypatch, caplog,
+    ):
+        import logging
+        import pysuto.solver as solver_mod
+        monkeypatch.setattr(solver_mod, "THREADS_AVAILABLE", False)
+        with caplog.at_level(logging.INFO, logger="pysuto.solver"):
+            self._cold_solver(tmp_path, monkeypatch, n_workers=8)
+        hits = [r for r in caplog.records if "n_workers=8 becomes 1" in r.getMessage()]
+        assert len(hits) == 1
+
     def test_threads_available_keeps_the_serial_reuse(self, tmp_path, monkeypatch):
         """The normal path is unchanged: a serial solve continues the factorisation."""
         import pysuto.solver as solver_mod

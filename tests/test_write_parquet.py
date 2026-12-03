@@ -42,8 +42,12 @@ def test_the_browser_branch_writes_the_same_bytes_from_a_buffer(tmp_path, monkey
 def test_the_other_platforms_pass_the_path_on(tmp_path, monkeypatch):
     seen = []
     original = pd.DataFrame.to_parquet
-    monkeypatch.setattr(pd.DataFrame, "to_parquet",
-                        lambda self, target, **kw: (seen.append(target), original(self, target, **kw)))
+
+    def spy(self, target, **kwargs):
+        seen.append(target)
+        return original(self, target, **kwargs)
+
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", spy)
     base.write_parquet(FRAME, tmp_path / "a.parquet")
     assert seen == [tmp_path / "a.parquet"]
 

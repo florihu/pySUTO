@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import io
 import os
-import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from pysuto._platform import IN_BROWSER
 from pysuto._provenance import now_iso
 from ._sidecar import (
     RegistryEntry,
@@ -22,12 +22,9 @@ from ._sidecar import (
 )
 
 
-# JupyterLite's drive (Pyodide, platform emscripten) is the one file system where
-# ``to_parquet(path)`` leaves a file of 0 bytes: pandas opens the path, lets pyarrow write
-# to it by name, and then closes its own empty handle last, which the drive writes back.
-IN_BROWSER = sys.platform == "emscripten"
-
-
+# JupyterLite's drive is the one file system where ``to_parquet(path)`` leaves a file of 0
+# bytes: pandas opens the path, lets pyarrow write to it by name, and then closes its own
+# empty handle last, which the drive writes back.
 def write_parquet(frame, path, **kwargs) -> None:
     """Write ``frame`` to ``path`` as ``frame.to_parquet(path, **kwargs)`` does.
 
