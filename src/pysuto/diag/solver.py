@@ -130,9 +130,10 @@ def _short(text, n: int = 45) -> str:
 
 class SolverDiag:
     """
-    Stage-4 solver diagnostics — runs after ``Solver.solve_all()``.
+    Stage-4 solver diagnostics, run after ``Solver.solve_all()``.
 
-    Two construction modes:
+    Construct with the run, call ``.plot(odir, show=False)`` for the figure paths and
+    ``.summary()`` for a text block. Two construction modes:
 
     * **Live**: pass ``OptRun.from_results(results, constraint_run, conditioning)``
       (typical inside a solver script, before/after ``persist()``).
@@ -152,13 +153,13 @@ class SolverDiag:
         The opt run: its year-local ``OptimResult`` per period, the assembled
         solution, the ``ConstraintRun`` the solver consumed (G, row_meta, a0,
         sigma_a, u, l, per-timestep c / sigma_c) and the σ conditioning it used.
-    label : str
-        Optional label for figure titles and output filenames.
-    acc : AccountingStructure | None
+    label : str, default ``""``
+        Label for figure titles and output filenames.
+    acc : AccountingStructure | None, optional
         The accounting structure (edge labels, edge templates). Pass it when
-        the caller already holds it — loading ``copper`` costs several GB —
-        otherwise it is loaded lazily from ``run.const_run.acc_id``; when that
-        fails the edge-based figures render placeholders.
+        the caller already holds it, because loading a large structure costs
+        several GB; otherwise it is loaded lazily from ``run.const_run.acc_id``, and
+        when that fails the edge-based figures render placeholders.
     """
 
     # ---- Plot registry — single source of truth (insertion order = render order) ----
@@ -233,8 +234,10 @@ class SolverDiag:
 
     @property
     def acc(self):
-        """The ``AccountingStructure`` (injected or lazily loaded); ``None`` when
-        it cannot be loaded (toy fixtures)."""
+        """The ``AccountingStructure``, injected or lazily loaded.
+
+        ``None`` when it cannot be loaded (toy fixtures).
+        """
         if not self._acc_resolved:
             self._acc_resolved = True
             try:
@@ -269,10 +272,37 @@ class SolverDiag:
         acc=None,
         acc_dir:    Optional[str] = None,
     ) -> "SolverDiag":
-        """Reconstruct results + ConstraintRun from disk; the frames' ``z`` divides by
-        the σ conditioned with the floors the opt sidecar recorded. ``acc_dir``, when
-        given and ``acc`` is not, is where the const run's structure is loaded from (it
-        must exist); otherwise the structure loads lazily from ``acc_store``'s default."""
+        """Build a SolverDiag from a persisted opt run.
+
+        The results and the ConstraintRun are reconstructed from disk; the frames' ``z``
+        divides by the σ conditioned with the floors the opt sidecar recorded.
+
+        Parameters
+        ----------
+        opt_run_id : str
+            The opt run.
+        output_dir : str, default ``"data/proc/opt"``
+            The opt registry's folder.
+        const_dir : str, default ``"data/proc/const"``
+            The const registry's folder.
+        imp_dir : str, default ``"data/proc/imp"``
+            The imputation registry's folder.
+        feed_dir : str, default ``"data/proc/feed/registry"``
+            The feed registry's folder.
+        label : str, default ``""``
+            Label for figure titles; ``opt_run_id`` when empty.
+        acc : AccountingStructure, optional
+            The structure; loaded lazily when ``None``.
+        acc_dir : str, optional
+            Where the const run's structure is loaded from when ``acc`` is not given
+            (it must exist); otherwise the structure loads lazily from ``acc_store``'s
+            default.
+
+        Returns
+        -------
+        SolverDiag
+            The diagnostic, whose default output directory is the run's ``diag/``.
+        """
         run = load_opt_run(opt_run_id, opt_dir=output_dir, const_dir=const_dir)
         const_run = run.const_run
         if acc is None and acc_dir is not None:
@@ -438,7 +468,13 @@ class SolverDiag:
     # ------------------------------------------------------------------
 
     def summary(self) -> str:
-        """Print and return a one-block text digest of the run."""
+        """Print a one-block text digest of the run.
+
+        Returns
+        -------
+        str
+            The text that was printed.
+        """
         n = len(self._timesteps)
         statuses = [self._run.solution.periods[t].solver_status for t in self._timesteps]
         n_solved = sum(s == "solved" for s in statuses)
@@ -507,6 +543,10 @@ class SolverDiag:
         timesteps : tuple[str, str, str] | None
             Columns of the timestep-scope figures (the rocket). ``None`` →
             ``(first, worst-Σz², last)``.
+        show : bool, default ``False``
+            Show the figures interactively.
+        dpi : int, default ``150``
+            The resolution of the saved PNGs.
         plot_ids : list[str] | None
             Subset of registry ids to render. ``None`` (default) renders every
             registered figure. Figures always render in canonical registry order
@@ -515,6 +555,11 @@ class SolverDiag:
             Restrict the sector totals, objective-share and rocket figures to
             edges / rows touching these regions; filenames get a ``__<region>``
             suffix. Solver-mechanics figures (SD-R-01, SD-R-12) ignore it.
+
+        Returns
+        -------
+        list of str
+            The paths of the written files.
         """
         import matplotlib.pyplot as plt  # noqa: F401 — pre-import for backend setup
         if odir is None:
@@ -686,8 +731,17 @@ class SolverDiag:
         plot_ids : list[str] | None
             Subset of hueable ids to render. Default is every hueable id in
             :attr:`PLOTS`.
+        label : str, default ``"compare"``
+            The filename prefix.
+        dpi : int, default ``150``
+            The resolution of the saved PNGs.
         regions : list[str] | None
             Same region filter as :meth:`plot`.
+
+        Returns
+        -------
+        list of str
+            The paths of the saved PNGs.
         """
         if not diags:
             raise ValueError("compare() requires at least one diag")
@@ -844,8 +898,10 @@ class SolverDiag:
         return vals, tot, groups, colors
 
     def _unit(self, valuation) -> str:
-        """``kt CC`` for the acc's content valuation, ``kt`` otherwise (gross mass; the
-        unit when no acc is loaded, CLAUDE.md "Documentation & units")."""
+        """``kt <label>`` for the acc's content valuation, ``kt`` otherwise.
+
+        ``kt`` is the gross-mass unit, and the unit when no acc is loaded
+        (CLAUDE.md "Documentation & units")."""
         roles = getattr(self.acc, "valuation_roles", None)
         return "kt CC" if roles is not None and valuation == roles.content else "kt"
 

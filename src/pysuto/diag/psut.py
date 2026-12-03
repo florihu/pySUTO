@@ -51,25 +51,28 @@ if TYPE_CHECKING:                                  # no data-layer import at run
 
 @dataclass(frozen=True)
 class SankeySpec:
-    """What one Sankey shows — the supply-use Sankey of a PSUT or the
-    process-network Sankey of a PIOT.
+    """What one Sankey shows: a PSUT's supply-use Sankey or a PIOT's process network.
 
-    period, valuation
-        ``None`` means the PSUT's latest period / primary valuation.
-    title
-        Figure title; ``None`` builds one from the PSUT's provenance and adds
-        the colour key of the link classes.
-    min_val
-        Links below this value (after summing) are dropped, together with any
-        node they leave unconnected — declutters a fine-grained table.
-    split_traded
-        Draw a border-crossing use / final-use flow as its own link.
-    unit
+    Parameters
+    ----------
+    period : str, optional
+        A period label; ``None`` means the view's latest period.
+    valuation : str, optional
+        A valuation; ``None`` means the view's primary valuation.
+    title : str, optional
+        Figure title; ``None`` builds one from the view's provenance and adds the
+        colour key of the link classes.
+    min_val : float, default ``0.0``
+        Links below this value (after summing) are dropped, together with any node
+        they leave unconnected; this declutters a fine-grained table.
+    split_traded : bool, default ``True``
+        Draw a border-crossing use or final-use flow as its own link.
+    unit : str, optional
         Label for the values in the hover text; ``None`` takes the view's
         ``unit_of(valuation)`` (``kt`` for gross, ``kt <label>`` for content).
-    layout
-        ``"depth"`` places nodes by longest-path depth (residual and input
-        nodes beside their process); ``"auto"`` leaves the layout to Plotly.
+    layout : str, default ``"depth"``
+        ``"depth"`` places nodes by longest-path depth (residual and input nodes
+        beside their process); ``"auto"`` leaves the layout to Plotly.
     """
     period:       Optional[str] = None
     valuation:    Optional[str] = None
@@ -131,17 +134,30 @@ def _node_kind(entity: str, block: str) -> str:
 
 def sankey_tables(view: "TidyView", spec: Optional[SankeySpec] = None, *,
                   with_dropped: bool = False) -> tuple:
-    """The nodes and links behind :func:`sankey_figure`, as two DataFrames,
-    for a PSUT or a PIOT.
+    """Return the nodes and links behind :func:`sankey_figure`, as two DataFrames.
 
-    ``nodes``: ``node, region, sector, entity, kind, label, color`` — ``node``
-    is the 0-based index the links refer to. ``links``: ``source, target,
-    value, block, traded, cls, color, hover`` (plus ``commodity`` for a PIOT,
-    one link per commodity). Links ≤ 0 or below ``spec.min_val`` are dropped,
-    and so is every node left without a link; links ≤ 0 (a signed stock change,
-    a negative posterior) are logged as a warning with the value they carry.
-    ``with_dropped=True`` returns a third item, the value of the dropped links
-    per block, so that the shown links plus it give the table's total.
+    Links at or below 0, or below ``spec.min_val``, are dropped, and so is every node
+    left without a link; links at or below 0 (a signed stock change, a negative
+    posterior) are logged as a warning with the value they carry.
+
+    Parameters
+    ----------
+    view : TidyView
+        A PSUT or a PIOT.
+    spec : SankeySpec, optional
+        What the Sankey shows; the defaults when ``None``.
+    with_dropped : bool, default ``False``
+        Also return the value of the dropped links per block, so that the shown links
+        plus it give the table's total.
+
+    Returns
+    -------
+    tuple
+        ``(nodes, links)``, or ``(nodes, links, dropped)`` with ``with_dropped``.
+        ``nodes`` has ``node, region, sector, entity, kind, label, color``, where
+        ``node`` is the 0-based index the links refer to. ``links`` has ``source,
+        target, value, block, traded, cls, color, hover`` (plus ``commodity`` for a
+        PIOT, one link per commodity).
     """
     spec = spec or SankeySpec()
     period, valuation = view.resolve(spec.period, spec.valuation)
@@ -270,12 +286,29 @@ def _default_title(view: "TidyView", period: str, valuation: str, unit: str,
 
 
 def sankey_figure(view: "TidyView", spec: Optional[SankeySpec] = None):
-    """Plotly figure of the Sankey described by ``spec`` — the supply-use
-    Sankey of a PSUT or the process-network Sankey of a PIOT.
+    """Return the Plotly figure of the Sankey described by ``spec``.
 
-    Boundary blocks are links to their SB nodes; border-crossing use /
-    final-use flows are separate traded links. Hover text carries the value,
-    the link class and, for a PIOT, the commodity.
+    The figure is the supply-use Sankey of a PSUT or the process-network Sankey of a
+    PIOT. Boundary blocks are links to their SB nodes; border-crossing use and
+    final-use flows are separate traded links. Hover text carries the value, the link
+    class and, for a PIOT, the commodity.
+
+    Parameters
+    ----------
+    view : TidyView
+        A PSUT or a PIOT.
+    spec : SankeySpec, optional
+        What the Sankey shows; the defaults when ``None``.
+
+    Returns
+    -------
+    object
+        The Plotly ``Figure``.
+
+    Raises
+    ------
+    ValueError
+        If ``spec.layout`` is neither ``'depth'`` nor ``'auto'``.
     """
     import plotly.graph_objects as go            # lazy: no plotting import at module level
 
@@ -322,12 +355,30 @@ def sankey_figure(view: "TidyView", spec: Optional[SankeySpec] = None):
 
 def write_sankey(view: "TidyView", period: str, stem: str, *, html: bool = True,
                  png: bool = True, strict_png: bool = False) -> list[str]:
-    """Write the Sankey of ``view`` at ``period`` (its primary valuation) to ``stem`` +
-    ``.html`` (``html``) and ``stem`` + ``.png`` (``png``; 1400 × 800 at scale 1.5);
-    return the paths written.
+    """Write the Sankey of ``view`` at ``period`` (its primary valuation) to files.
 
     A PNG that kaleido cannot render (no kaleido, no browser) is logged and skipped,
     the HTML stands; with ``strict_png`` it raises ``RuntimeError`` naming the cause.
+
+    Parameters
+    ----------
+    view : TidyView
+        A PSUT or a PIOT.
+    period : str
+        A period label of the view.
+    stem : str
+        The path of the files without extension.
+    html : bool, default ``True``
+        Write ``stem`` + ``.html``.
+    png : bool, default ``True``
+        Write ``stem`` + ``.png`` (1400 × 800 at scale 1.5).
+    strict_png : bool, default ``False``
+        Raise when the PNG cannot be written instead of skipping it.
+
+    Returns
+    -------
+    list of str
+        The paths written.
     """
     fig, paths = view.sankey(period), []
     if html:
@@ -353,10 +404,28 @@ def write_sankey(view: "TidyView", period: str, stem: str, *, html: bool = True,
 
 def export_world_sankeys(psut: "PSUT", periods: Sequence, figs_dir: str, *,
                          png: bool = True) -> list[str]:
-    """Write, for each of ``periods``, the World supply-use and process-network Sankeys
-    of ``psut`` to ``figs_dir`` as ``sankey_<view>_World_<period>_<primary>`` (HTML, and
-    PNG with ``png``); return the paths. The process network is the market-share PIOT
-    at level ``Z`` of the World aggregate, crossings kept."""
+    """Write the World supply-use and process-network Sankeys of a PSUT.
+
+    The files are ``sankey_<view>_World_<period>_<primary>`` (HTML, and PNG with
+    ``png``). The process network is the market-share PIOT at level ``Z`` of the World
+    aggregate, crossings kept.
+
+    Parameters
+    ----------
+    psut : PSUT
+        The table to aggregate to the World.
+    periods : sequence of str
+        The periods to draw.
+    figs_dir : str
+        The output directory; created when missing.
+    png : bool, default ``True``
+        Also write a PNG per Sankey.
+
+    Returns
+    -------
+    list of str
+        The paths written.
+    """
     world = psut.aggregate(region="World", keep_crossings=True)
     piot  = world.to_piot("market_share", level="Z")
     os.makedirs(figs_dir, exist_ok=True)

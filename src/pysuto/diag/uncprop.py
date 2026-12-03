@@ -9,7 +9,7 @@ Every number is read from the all-years edge frame of
 are), the standardised **defect** ``z = (a*−a_prior)/σ_a`` (whether they agree
 with the prior), **prior class** and the four κ–z quadrants (prior-carried /
 confirmed / overruled / unexplained move). The weight of an edge-year is
-``max(|a_prior|, |a*|)`` in kt of the edge's valuation (``kt CC``), so deleted and
+``max(|a_prior|, |a*|)`` in kt of the edge's valuation (``kt <label>``), so deleted and
 inflated edges both count.
 
 Plot catalogue — :attr:`UncPropDiag.PLOTS` is the registry (ids are stable)
@@ -25,7 +25,7 @@ Plot catalogue — :attr:`UncPropDiag.PLOTS` is the registry (ids are stable)
 * **UD-R-03** ``ud_r_03_shift_calibration`` — QQ plot of the standardised shift
   ``z/√κ`` against N(0, 1), one panel per prior class × valuation, over the
   calibrated edge-years (not bound-active, κ ≥ 0.01, not flat); reference lines
-  N(0, 1) and N(0, R) with the run's Birge ratio R (#87).
+  N(0, 1) and N(0, R) with the run's Birge ratio R.
 
 ``plot()`` also writes ``contraction_summary.csv`` (edge count and Σ weight per
 year × valuation × prior class × quadrant), ``calibration.csv`` (tail share and
@@ -82,7 +82,7 @@ def _symlog(z) -> np.ndarray:
 
 
 def _unit(valuation: str) -> str:
-    """The unit of a valuation's weights, named after it (``kt CC``); the
+    """The unit of a valuation's weights, named after it (``kt <label>``); the
     valuation-less ``"all"`` is plain ``kt``."""
     return "kt" if valuation == "all" else f"kt {valuation}"
 
@@ -105,9 +105,10 @@ def _qq_index(n: int) -> np.ndarray:
 
 class UncPropDiag:
     """
-    Stage-5 posterior diagnostics — renders after ``KalmanUncProp.compute()``.
+    Stage-5 posterior diagnostics, rendered after ``KalmanUncProp.compute()``.
 
-    Two construction modes:
+    Construct with the result, call ``.plot(odir, show=False)`` for the figure paths
+    and ``.summary()`` for a text block. Two construction modes:
 
     * **Live**: pass the ``UncPropResult``, the opt run's results dict and the
       ``ConstraintRun`` directly (a notebook, a test).
@@ -119,22 +120,24 @@ class UncPropDiag:
     Parameters
     ----------
     uncprop_result : UncPropResult
+        The Stage-5 result.
     opt_results : dict[str, OptimResult]
         The opt run Stage 5 propagated (year-local on the block path).
     constraint_run : ConstraintRun
-    label : str
+        The constraint run the opt run consumed.
+    label : str, default ``""``
         Figure-title label.
     acc : AccountingStructure | None
         Edge labels and identities. Loaded lazily from ``constraint_run.acc_id``
-        under ``acc_dir`` when omitted (several GB for ``copper``); without it every
-        edge is valuation ``"all"`` and its own identity.
-    acc_dir : str
+        under ``acc_dir`` when omitted (several GB for a large structure); without it
+        every edge is valuation ``"all"`` and its own identity.
+    acc_dir : str, default ``"data/proc/acc"``
         Where the lazy load looks (default ``data/proc/acc``).
-    imp_result : AggregationResult | None
+    imp_result : AggregationResult | None, optional
         The imputation run behind the const run (``coverage`` +
-        ``imputation_log``) — the source of the prior class. ``None`` → one
+        ``imputation_log``), the source of the prior class. ``None`` gives one
         class ``"all"``.
-    config : UncPropConfig | None
+    config : UncPropConfig | None, optional
         What Stage 5 applied (its sidecar ``stage_config`` as a record).
     """
 
@@ -173,8 +176,10 @@ class UncPropDiag:
 
     @property
     def acc(self):
-        """The ``AccountingStructure`` (injected or lazily loaded); ``None`` when
-        it cannot be loaded (toy fixtures)."""
+        """The ``AccountingStructure``, injected or lazily loaded.
+
+        ``None`` when it cannot be loaded (toy fixtures).
+        """
         if not self._acc_resolved:
             self._acc_resolved = True
             if os.path.isdir(os.path.join(self._acc_dir, self._cr.acc_id)):
@@ -213,9 +218,40 @@ class UncPropDiag:
         acc=None,
         acc_dir:     str = "data/proc/acc",
     ) -> "UncPropDiag":
-        """Reconstruct the uncprop result, its opt + const runs and the
-        imputation run from disk; ``acc_dir`` is where ``acc`` is loaded from when
-        not given."""
+        """Build an UncPropDiag from a persisted uncprop run.
+
+        The uncprop result, its opt and const runs and the imputation run are
+        reconstructed from disk.
+
+        Parameters
+        ----------
+        uncprop_run_id : str
+            The uncprop run.
+        uncprop_dir : str, default ``"data/proc/uncprop"``
+            The uncprop registry's folder.
+        opt_dir : str, default ``"data/proc/opt"``
+            The opt registry's folder.
+        const_dir : str, default ``"data/proc/const"``
+            The const registry's folder.
+        imp_dir : str, default ``"data/proc/imp"``
+            The imputation registry's folder.
+        label : str, default ``""``
+            Label for figure titles.
+        acc : AccountingStructure, optional
+            The structure; loaded from ``acc_dir`` when ``None``.
+        acc_dir : str, default ``"data/proc/acc"``
+            Where ``acc`` is loaded from when not given.
+
+        Returns
+        -------
+        UncPropDiag
+            The diagnostic, whose default output directory is the run's ``diag/``.
+
+        Raises
+        ------
+        KeyError
+            If the run is unknown or its sidecar names no opt or const run.
+        """
         unc_reg = UncPropRunRegistry(uncprop_dir)
         if uncprop_run_id not in unc_reg:
             raise KeyError(
@@ -306,12 +342,20 @@ class UncPropDiag:
     # ------------------------------------------------------------------
 
     def summary(self) -> str:
-        """Print and return a text digest: trace contraction per year; the share of
-        Σ weight per prior class × quadrant, per valuation; the shift calibration
-        ``z/√κ`` per valuation × prior class (one line instead on an ablation run);
-        the Birge ratio over the run and per year, with the bound-active edges whose
-        prior sits on the bound that ``dof`` leaves out; and the raw beside the
-        Birge-scaled interval (not on an ablation run)."""
+        """Print a text digest of the posterior.
+
+        The digest holds the trace contraction per year; the share of Σ weight per
+        prior class × quadrant, per valuation; the shift calibration ``z/√κ`` per
+        valuation × prior class (one line instead on an ablation run); the Birge ratio
+        over the run and per year, with the bound-active edges whose prior sits on the
+        bound that ``dof`` leaves out; and the raw beside the Birge-scaled interval
+        (not on an ablation run).
+
+        Returns
+        -------
+        str
+            The text that was printed.
+        """
         f  = self.stats.edge_frame()
         tc = self.stats.trace_contraction(f)
         years = self.stats.years
@@ -356,7 +400,7 @@ class UncPropDiag:
 
     def _calibration_lines(self) -> list[str]:
         """Summary lines of the shift calibration (per valuation × prior class) and
-        the Birge ratio (run and per year) with the scaled interval (#87)."""
+        the Birge ratio (run and per year) with the scaled interval."""
         st = self.stats
         lines: list[str] = []
         if st.ablation:
@@ -419,15 +463,21 @@ class UncPropDiag:
         regions:  Optional[list] = None,
         timesteps: Optional[list] = None,
     ) -> list[str]:
-        """Render figures from the :attr:`PLOTS` registry plus
-        ``contraction_summary.csv``, ``calibration.csv`` and ``birge.csv``. A
-        scale-total ablation run gets neither UD-R-03 nor ``calibration.csv``.
+        """Render the :attr:`PLOTS` figures and the summary CSVs.
+
+        The CSVs are ``contraction_summary.csv``, ``calibration.csv`` and
+        ``birge.csv``. A scale-total ablation run gets neither UD-R-03 nor
+        ``calibration.csv``.
 
         Parameters
         ----------
         odir : str | None
             Output directory. ``None`` → ``{uncprop_dir}/{uncprop_run_id}/diag``
             when built by :meth:`from_uncprop_id`; otherwise required.
+        show : bool, default ``False``
+            Show the figures interactively.
+        dpi : int, default ``150``
+            The resolution of the saved PNGs.
         plot_ids : list[str] | None
             Subset of registry ids (rendered in registry order). An unknown id
             raises ``ValueError``.
@@ -437,6 +487,11 @@ class UncPropDiag:
         timesteps : list[str] | None
             Years pooled by UD-R-01 / UD-R-03 and counted in the per-edge CSVs
             (default: all). UD-R-02 always spans every year.
+
+        Returns
+        -------
+        list of str
+            The paths of the written files.
         """
         import matplotlib.pyplot as plt
         if odir is None:

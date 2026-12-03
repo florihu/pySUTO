@@ -38,6 +38,11 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   the strict build on a missing summary, `Parameters` entry or `Returns` section; the names
   that still lack them are listed per docstring unit in `docs/site/api_exclusions/`
   (`tools/api_surface.py`, #325).
+- The public names of Stage 6, the diagnostics and the toy carry numpy docstrings: the
+  tidy view, the blocks, the PSUT and PIOT, every diagnostic class and the Sankey
+  functions, and the toy's runner, world and scoring. Their exclusion list
+  (`docs/site/api_exclusions/stage-6-diag-toy.txt`) is empty, so the check covers them
+  (#329).
 - The eleven tutorial chapters are pages of the documentation site, in chapter order under the
   tutorial's README, with their stored outputs, a download link for each `.ipynb` and the
   chapter 06 Sankey as an interactive Plotly figure that loads the site's own `plotly.min.js`.

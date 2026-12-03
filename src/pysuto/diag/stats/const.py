@@ -40,7 +40,7 @@ class ConstStatsDiagnostic:
     ----------
     constraint_run : ConstraintRun
         Supplies ``G``, ``a0``, ``row_meta`` and ``timestep_data``.
-    years : sequence of str | "all"
+    years : sequence of str | "all", optional
         The years the table is emitted for (default: the run's first timestep).
     """
 
@@ -65,7 +65,18 @@ class ConstStatsDiagnostic:
         return self._lhs_prior
 
     def constraint_table(self, year: str) -> pd.DataFrame:
-        """One row per constraint row (hard + soft) active in ``year``."""
+        """Return one row per constraint row (hard + soft) active in ``year``.
+
+        Parameters
+        ----------
+        year : str
+            A year of the run's timesteps.
+
+        Returns
+        -------
+        pandas.DataFrame
+            The prior constraint table, with ``lhs_prior = G·a0`` and the residual.
+        """
         td = self._timestep_data_for_year(year)
         return constraint_table(
             self._cr.row_meta, td["c"], td["sigma_c"],
@@ -73,7 +84,18 @@ class ConstStatsDiagnostic:
         )
 
     def write(self, odir: str) -> list[str]:
-        """Write ``constraints_prior_<year>.csv`` per year."""
+        """Write ``constraints_prior_<year>.csv`` per year into ``odir``.
+
+        Parameters
+        ----------
+        odir : str
+            The output directory; created when missing.
+
+        Returns
+        -------
+        list of str
+            The paths written.
+        """
         os.makedirs(odir, exist_ok=True)
         paths: list[str] = []
         for year in self.years:

@@ -102,8 +102,10 @@ def _strings(series: pd.Series) -> np.ndarray:
 
 
 class SolverStatsDiagnostic:
-    """Post-solve row-level edge + constraint tables (CSVs per ``year``) and the
-    cached all-years frames behind the ``SolverDiag`` figures.
+    """Post-solve row-level edge and constraint tables, and the all-years frames.
+
+    The tables are CSVs per ``year``; the cached all-years frames sit behind the
+    ``SolverDiag`` figures.
 
     Parameters
     ----------
@@ -114,16 +116,16 @@ class SolverStatsDiagnostic:
         ``a0``, ``sigma_a``, ``row_meta`` and ``timestep_data``; its ``conditioning``
         is the σ floors the solver used (the opt sidecar's record, or the library
         defaults).
-    acc_struct : optional
-        ``AccountingStructure`` — supplies ``edge_meta`` (and, when available,
-        ``edge_template_code``). ``None`` disables the edge side: the
-        constraint tables still work, :meth:`edge_frame` returns ``None`` and
-        :meth:`edge_table` raises.
-    years : sequence of str | "all"
-        The years :meth:`write` emits both deliverables for (default: the first
-        result year).
-        The frames always cover every result year.
+    acc_struct : AccountingStructure, optional
+        Supplies ``edge_meta`` (and, when available, ``edge_template_code``). ``None``
+        disables the edge side: the constraint tables still work, :meth:`edge_frame`
+        returns ``None`` and :meth:`edge_table` raises.
+    years : sequence of str | "all", optional
+        The years :meth:`write` emits both deliverables for; ``None`` gives the first
+        result year. The frames always cover every result year.
 
+    Notes
+    -----
     ``z`` divides by the σ_a and (soft rows) σ_c conditioned with ``run.conditioning``,
     the σ the QP weighted, so the frames' ``Σz²`` is the QP objective also where a floor
     binds.
@@ -191,9 +193,16 @@ class SolverStatsDiagnostic:
     # ------------------------------------------------------------------
 
     def edge_frame(self):
-        """All result years' edges: CSV columns + ``year``, ``identity``, ``label``
-        (+ ``from_id``/``to_id``/``*_entity_sub`` when the acc carries them).
-        ``None`` when no ``edge_meta`` is available. Cached."""
+        """Return the edges of all result years; the frame is cached.
+
+        The columns are the CSV columns + ``year``, ``identity``, ``label`` (+
+        ``from_id``/``to_id``/``*_entity_sub`` when the acc carries them).
+
+        Returns
+        -------
+        pandas.DataFrame or None
+            The edge frame; ``None`` when no ``edge_meta`` is available.
+        """
         if self._edge_frame_cache is not None:
             return self._edge_frame_cache
         em = getattr(self._acc, "edge_meta", None) if self._acc is not None else None
@@ -258,10 +267,17 @@ class SolverStatsDiagnostic:
         return frame["identity"].map(pd.Series(lab, index=first.index)).to_numpy()
 
     def constraint_frame(self):
-        """All result years' constraint rows: CSV columns + the ``row_meta``
-        identity columns + ``year``, ``identity``, ``label``, ``lhs_prior_t``,
-        ``resid_solver``. ``None`` when ``row_meta`` lacks ``time``/``type``
-        (toy fixtures). Cached."""
+        """Return the constraint rows of all result years; the frame is cached.
+
+        The columns are the CSV columns + the ``row_meta`` identity columns + ``year``,
+        ``identity``, ``label``, ``lhs_prior_t`` and ``resid_solver``.
+
+        Returns
+        -------
+        pandas.DataFrame or None
+            The constraint frame; ``None`` when ``row_meta`` lacks ``time`` or ``type``
+            (toy fixtures).
+        """
         if self._constraint_frame_cache is not None:
             return self._constraint_frame_cache
         rm = self._cr.row_meta.reset_index(drop=True)
@@ -357,8 +373,25 @@ class SolverStatsDiagnostic:
     # ------------------------------------------------------------------
 
     def edge_table(self, year: str) -> pd.DataFrame:
-        """One row per edge with ``edge_meta.time == year`` (a slice of
-        :meth:`edge_frame`, CSV columns only)."""
+        """Return one row per edge with ``edge_meta.time == year``.
+
+        The table is a slice of :meth:`edge_frame`, CSV columns only.
+
+        Parameters
+        ----------
+        year : str
+            A result year.
+
+        Returns
+        -------
+        pandas.DataFrame
+            The edge table of the year.
+
+        Raises
+        ------
+        RuntimeError
+            If the diagnostic has no accounting structure with ``edge_meta``.
+        """
         ef = self.edge_frame()
         if ef is None:
             raise RuntimeError("edge_table requires an AccountingStructure with "
@@ -368,8 +401,20 @@ class SolverStatsDiagnostic:
         return ef.loc[mask, cols].reset_index(drop=True)
 
     def constraint_table(self, year: str) -> pd.DataFrame:
-        """One row per constraint row (hard + soft) active in ``year`` (a slice
-        of :meth:`constraint_frame`, CSV columns only)."""
+        """Return one row per constraint row (hard + soft) active in ``year``.
+
+        The table is a slice of :meth:`constraint_frame`, CSV columns only.
+
+        Parameters
+        ----------
+        year : str
+            A result year.
+
+        Returns
+        -------
+        pandas.DataFrame
+            The constraint table of the year.
+        """
         cf = self.constraint_frame()
         if cf is None:  # row_meta without time/type: keep the direct path (raises as before)
             td = self._timestep_data_for_year(str(year))
@@ -389,7 +434,18 @@ class SolverStatsDiagnostic:
     # ------------------------------------------------------------------
 
     def write(self, odir: str) -> list[str]:
-        """Write ``edges_<year>.csv`` + ``constraints_<year>.csv`` per year."""
+        """Write ``edges_<year>.csv`` and ``constraints_<year>.csv`` per year.
+
+        Parameters
+        ----------
+        odir : str
+            The output directory; created when missing.
+
+        Returns
+        -------
+        list of str
+            The paths written.
+        """
         os.makedirs(odir, exist_ok=True)
         paths: list[str] = []
         for year in self.years:
@@ -403,8 +459,14 @@ class SolverStatsDiagnostic:
         return paths
 
     def region_shares(self) -> pd.DataFrame:
-        """:func:`~.objective.share_by_region` of every family whose frame exists,
-        stacked (columns ``family, region, year, zsq, share, n_rows``)."""
+        """Return ``objective.share_by_region`` of every family whose frame exists.
+
+        Returns
+        -------
+        pandas.DataFrame
+            The shares stacked, with the columns ``family, region, year, zsq, share,
+            n_rows``; empty when no family frame exists.
+        """
 
         ef, cf = self.edge_frame(), self.constraint_frame()
         parts = [share_by_region(family_frame(ef, cf, fam))
@@ -413,9 +475,21 @@ class SolverStatsDiagnostic:
         return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
 
     def write_region_shares(self, odir: str):
-        """Write ``objective_share_by_region.csv`` — each region's share of each
-        family's ``Σz²``, overall (``year == all``) and per year. Returns the
-        path, or ``None`` when no family frame exists."""
+        """Write ``objective_share_by_region.csv``.
+
+        The file holds each region's share of each family's ``Σz²``, overall (``year ==
+        all``) and per year.
+
+        Parameters
+        ----------
+        odir : str
+            The output directory; created when missing.
+
+        Returns
+        -------
+        str or None
+            The path, or ``None`` when no family frame exists.
+        """
         shares = self.region_shares()
         if shares.empty:
             return None
@@ -426,8 +500,24 @@ class SolverStatsDiagnostic:
         return p
 
     def write_rankings(self, odir: str, regions=None, suffix: str = "") -> list[str]:
-        """Write ``ranking_<family>{suffix}.csv`` — the full identity ranking by
-        objective share — for every family whose frame exists."""
+        """Write ``ranking_<family>{suffix}.csv`` for every family whose frame exists.
+
+        Each file is the full identity ranking by objective share.
+
+        Parameters
+        ----------
+        odir : str
+            The output directory; created when missing.
+        regions : sequence of str, optional
+            Restrict the ranking to rows touching these regions; ``None`` keeps every row.
+        suffix : str, default ``""``
+            Appended to each file name stem.
+
+        Returns
+        -------
+        list of str
+            The paths written.
+        """
 
         os.makedirs(odir, exist_ok=True)
         paths: list[str] = []

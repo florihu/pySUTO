@@ -49,9 +49,9 @@ class StatsDiagnostic:
     ----------
     agg_result : AggregationResult
         Result after ``ImputationEngine.run()`` (``f_agg`` + ``imputation_log``).
-    acc_struct :
-        ``AccountingStructure`` — supplies ``edge_meta``.
-    year : str
+    acc_struct : AccountingStructure
+        Supplies ``edge_meta``.
+    year : str, optional
         The single year both tables are restricted to (default: the first year of
         ``acc_struct.time_range``).
     """
@@ -75,11 +75,25 @@ class StatsDiagnostic:
         return grouped_stats(e, side, "val_value")
 
     def stats_from_table(self) -> pd.DataFrame:
-        """File A — stats grouped by the ``from`` (sector, region)."""
+        """Return File A, the stats grouped by the ``from`` (sector, region).
+
+        Returns
+        -------
+        pandas.DataFrame
+            The distribution stats and val counts per group; empty when the year has
+            no edge.
+        """
         return self._stats_table("from")
 
     def stats_to_table(self) -> pd.DataFrame:
-        """File B — stats grouped by the ``to`` (sector, region)."""
+        """Return File B, the stats grouped by the ``to`` (sector, region).
+
+        Returns
+        -------
+        pandas.DataFrame
+            The distribution stats and val counts per group; empty when the year has
+            no edge.
+        """
         return self._stats_table("to")
 
     # ------------------------------------------------------------------
@@ -87,7 +101,18 @@ class StatsDiagnostic:
     # ------------------------------------------------------------------
 
     def write(self, odir: str) -> list[str]:
-        """Write both CSVs into ``odir`` and return their paths."""
+        """Write both CSVs into ``odir``.
+
+        Parameters
+        ----------
+        odir : str
+            The output directory; created when missing.
+
+        Returns
+        -------
+        list of str
+            The paths written.
+        """
         os.makedirs(odir, exist_ok=True)
         p1 = os.path.join(odir, f"stats_from_{self.year}.csv")
         p2 = os.path.join(odir, f"stats_to_{self.year}.csv")

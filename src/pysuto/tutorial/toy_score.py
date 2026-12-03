@@ -1,7 +1,7 @@
 """
 toy_score.py
 ============
-The toy case scored against its truth, and the tutorial's exercise hooks (#60):
+The toy case scored against its truth, and the tutorial's exercise hooks:
 :func:`scoreboard` and :func:`soft_residuals` read the runs of a
 :class:`~pysuto.tutorial.toy.ToyRun`; ``check_<chapter>_<n>`` and :func:`solution` take a
 run tree (the notebooks' ``RUNS``). Tutorial-only: a case of your own has no ground truth.
@@ -69,7 +69,7 @@ def global_vector(per_t: dict, attr: str, n_edges: int) -> np.ndarray:
 
     Returns
     -------
-    ndarray
+    numpy.ndarray
         ``float64``; NaN on an edge no period covers.
     """
     out = np.full(n_edges, np.nan)
@@ -85,9 +85,16 @@ def soft_residuals(run: ToyRun, opt_run_id: Optional[str] = None) -> pd.DataFram
     with σ_a conditioned as the solver conditions it; a soft row's (``~is_hard``) is
     ``(G·a* − c) / σ_c``.
 
+    Parameters
+    ----------
+    run : ToyRun
+        The chain whose solved QP is read.
+    opt_run_id : str, optional
+        The opt run; the latest one of ``run`` when ``None``.
+
     Returns
     -------
-    DataFrame
+    pandas.DataFrame
         Columns ``kind`` (``"edge"`` / ``"row"``), ``edge_id`` (nullable ``Int64``, an
         edge's), ``constraint_id`` (``str``, a row's), ``time``, ``z``.
     """
@@ -129,13 +136,32 @@ def _recorded_seed(tree: dict, imp_run_id: str) -> int:
 
 
 def scoreboard(run: ToyRun, run_ids: dict, seed: Optional[int] = None) -> TruthDiag:
-    """Every stage's estimate of the edges of ``run`` scored against the ground truth.
+    """Score every stage's estimate of the edges of ``run`` against the ground truth.
 
-    ``run_ids`` names the ``imp``, ``opt`` and ``uncprop`` runs. The truth is drawn with
-    the seed the feed runs recorded; an explicit ``seed`` that differs raises. The
-    estimates are ``feed`` (the feeds' root values), ``aggregate`` (the aggregation,
-    before imputation), ``prior`` (after imputation) and ``reconciled`` (``a*``); the
-    posterior σ comes from the uncprop run and the prior σ is the one the QP used.
+    The truth is drawn with the seed the feed runs recorded; an explicit ``seed`` that
+    differs raises. The estimates are ``feed`` (the feeds' root values), ``aggregate``
+    (the aggregation, before imputation), ``prior`` (after imputation) and
+    ``reconciled`` (``a*``); the posterior σ comes from the uncprop run and the prior σ
+    is the one the QP used.
+
+    Parameters
+    ----------
+    run : ToyRun
+        The chain to score.
+    run_ids : dict
+        The ``imp``, ``opt`` and ``uncprop`` run ids.
+    seed : int, optional
+        The seed of the truth; the one the feed runs recorded when ``None``.
+
+    Returns
+    -------
+    TruthDiag
+        The scored estimates.
+
+    Raises
+    ------
+    ValueError
+        If ``seed`` differs from the recorded one.
     """
     tree     = run.tree
     recorded = _recorded_seed(tree, run_ids["imp"])
@@ -355,8 +381,23 @@ _REFERENCES = {"0.1": _ref_0_1, "1.1": _ref_1_1, "2.1": _ref_2_1, "3.1": _ref_3_
 
 
 def solution(key: str) -> str:
-    """The source of exercise ``key``'s reference function (``"0.1"`` … ``"6.1"``), for
-    the notebook to print."""
+    """Return the source of an exercise's reference function, for the notebook to print.
+
+    Parameters
+    ----------
+    key : str
+        The exercise, ``"0.1"`` … ``"6.1"``.
+
+    Returns
+    -------
+    str
+        The source text of the reference function.
+
+    Raises
+    ------
+    KeyError
+        If no exercise has the key.
+    """
     if key not in _REFERENCES:
         raise KeyError(f"no exercise {key!r}; known: {sorted(_REFERENCES)}")
     return inspect.getsource(_REFERENCES[key])

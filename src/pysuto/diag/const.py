@@ -35,6 +35,9 @@ class ConstDiagnostic:
     """
     Four-figure diagnostic for a ConstraintRun produced by ConstraintEngine.
 
+    Construct with the run, call ``.plot(odir, show=False)`` for the figure paths and
+    ``.summary()`` for a text block.
+
     Figure 1 — G sparsity  (fig1_G_sparsity.png)
         Coarsened black/white grid showing where G has non-zero entries.
 
@@ -44,26 +47,28 @@ class ConstDiagnostic:
         [0,2]  σ_a distribution          — log₁₀ histogram of prior uncertainties
 
     Figure 3 — Constraint residuals  (fig3_residuals.png)
-        [0,0]  |c| by year   — overlapping log₁₀ histograms, light→dark per timestep
+        [0,0]  ``|c|`` by year   — overlapping log₁₀ histograms, light→dark per timestep
                                (soft constraints only)
         [0,1]  σ_c by year   — overlapping log₁₀ histograms, light→dark per timestep
                                (soft constraints only)
-        [1,0]  |ε₀| by row kind — log₁₀ histogram of |c − G·a₀| over the rows of the
-                               first timestep, coloured by row kind
-        [1,1]  |ε₀| vs |c|   — log-log scatter of the sum anchors active at the focus
-                               year, coloured by anchor family
+        [1,0]  ``|ε₀|`` by row kind — log₁₀ histogram of ``|c − G·a₀|`` over the rows
+                               of the first timestep, coloured by row kind
+        [1,1]  ``|ε₀|`` vs ``|c|``   — log-log scatter of the sum anchors active at the
+                               focus year, coloured by anchor family
 
     Figure 4 — Sum-anchor residuals  (fig4_sum_residuals.png)
-        Boxplot of log₁₀|ε₀| per anchor family for the sum anchors active at the
+        Boxplot of log₁₀ ``|ε₀|`` per anchor family for the sum anchors active at the
         focus year.
 
     Parameters
     ----------
-    constraint_run :
-        ConstraintRun dataclass (must have .G, .row_meta, .a0, .sigma_a,
-        .timestep_data, .run_id).
-    label : str
-        Optional label for figure titles and summary output.
+    constraint_run : ConstraintRun
+        Must have ``.G``, ``.row_meta``, ``.a0``, ``.sigma_a``, ``.timestep_data`` and
+        ``.run_id``.
+    label : str, default ``""``
+        Label for figure titles and summary output.
+    year : str, optional
+        The focus year of the residual panels; the run's first timestep when ``None``.
     """
 
     # row kind (hard eq / hard le / soft eq) → display colour
@@ -95,9 +100,23 @@ class ConstDiagnostic:
     @classmethod
     def from_saved(cls, run_dir: str, label: str = "",
                    year: Optional[str] = None) -> "ConstDiagnostic":
-        """
-        Reconstruct a ConstDiagnostic by loading a persisted ConstraintRun
-        directly from its directory (no registry required).
+        """Build a ConstDiagnostic from a persisted ConstraintRun directory.
+
+        No registry is required.
+
+        Parameters
+        ----------
+        run_dir : str
+            The run's directory.
+        label : str, default ``""``
+            Label for figure titles and summary output.
+        year : str, optional
+            The focus year; the run's first timestep when ``None``.
+
+        Returns
+        -------
+        ConstDiagnostic
+            The diagnostic, whose default output directory is the run's ``diag/``.
         """
         run_dir = run_dir.rstrip("/\\")
 
@@ -135,8 +154,23 @@ class ConstDiagnostic:
         show: bool = False,
         dpi:  int  = 150,
     ) -> list[str]:
-        """Produce and save the four diagnostic figures into ``odir``, by default
-        the run's ``diag/`` when this instance came from :meth:`from_saved`."""
+        """Produce and save the four diagnostic figures.
+
+        Parameters
+        ----------
+        odir : str, optional
+            The output directory; the run's ``diag/`` when this instance came from
+            :meth:`from_saved`.
+        show : bool, default ``False``
+            Show the figures interactively.
+        dpi : int, default ``150``
+            The resolution of the saved PNGs.
+
+        Returns
+        -------
+        list of str
+            The paths of the saved PNGs.
+        """
         import matplotlib.pyplot as plt
 
         if odir is None:
@@ -164,7 +198,13 @@ class ConstDiagnostic:
         return paths
 
     def summary(self) -> str:
-        """Print and return a text summary of the constraint run."""
+        """Print a text summary of the constraint run.
+
+        Returns
+        -------
+        str
+            The text that was printed.
+        """
         cr  = self.cr
         rm  = cr.row_meta
         M, E = cr.G.shape
