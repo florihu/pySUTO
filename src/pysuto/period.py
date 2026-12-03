@@ -309,6 +309,14 @@ class PeriodQP:
 
     @cached_property
     def layout(self) -> RowLayout:
+        """The row layout of this period: its rows ordered by sense and hardness.
+
+        Returns
+        -------
+        ``RowLayout``
+            The row permutation and the group sizes, from ``row_meta``'s ``sense``
+            and ``is_hard`` columns.
+        """
         return row_layout(self.row_meta["sense"].to_numpy(),
                           self.row_meta["is_hard"].to_numpy())
 

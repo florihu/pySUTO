@@ -14,6 +14,8 @@ Stage 5 now also stores each year's `lower_bound` and `keep` (#256). The check c
 the milestone are in `docs/rep/` (the architecture-fixes check REP).
 
 ### Added
+- The docstring check of the API reference also fails on a public name without a
+  docstring (numpydoc GL08), now that every unit's exclusion file is empty (#326–#329).
 - The public names of the input layer carry numpy docstrings for any case, and `docs/site/api_exclusions/input-layer.txt` is empty: the API pages of the unit come under the scope check (#326).
 - The public names of Stages 2 and 3 (`relation`, `flow_node_balance`, `collector`, `agg`,
   `impute`, `constraints`, `lp`) carry numpy docstrings that state what each name does for any
