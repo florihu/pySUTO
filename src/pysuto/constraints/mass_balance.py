@@ -21,29 +21,41 @@ _log = get_logger(__name__)
 
 
 class MassBalanceBuilder(BaseConstraintBuilder):
-    """
+    """Build the hard mass-balance equalities of every balanced node.
+
     Hard equality constraint: Σ supply_edges − Σ use_edges = 0
     for every (Flow | Process) node that has ≥1 supply edge AND ≥1 use edge,
     per timestep.
 
     SB nodes are open-boundary endpoints and are excluded.
     G is time-invariant: one row per (balanced_node, time) pair.
+
+    Parameters
+    ----------
+    mask : str or None, default None
+        If set, restrict mass-balance summation to edges where
+        ``acc_struct.masks[mask] == True``. Nodes that no longer have at
+        least one incoming AND one outgoing in-scope edge are skipped.
+        ``build`` raises ``ValueError`` if the mask is not present in
+        ``acc_struct.masks``.
     """
 
     def __init__(self, mask: str | None = None):
-        """
-        Parameters
-        ----------
-        mask : str | None
-            If set, restrict mass-balance summation to edges where
-            ``acc_struct.masks[mask] == True``. Nodes that no longer have at
-            least one incoming AND one outgoing in-scope edge are skipped.
-            Raises ``ValueError`` at build time if the mask is not present
-            in ``acc_struct.masks``.
-        """
         self._mask_name = mask
 
     def build(self, acc_struct) -> ConstraintBlock:
+        """Build the rows of the builder.
+
+        Parameters
+        ----------
+        acc_struct : AccountingStructure
+            The structure the rows are built for.
+
+        Returns
+        -------
+        ConstraintBlock
+            The rows of the builder.
+        """
         n_edges = acc_struct.n_edges
 
         if self._mask_name is not None:

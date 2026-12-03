@@ -68,6 +68,27 @@ def build_constraint_id(type_: str, variant: str, *specs, year=None) -> str:
     """Join ``type_``, ``variant``, each spec and ``year`` with ``_``.
 
     Every token is validated underscore-free. ``year=None`` renders as ``na``.
+
+    Parameters
+    ----------
+    type_ : str
+        The constraint family.
+    variant : str
+        The role within the family.
+    *specs
+        The type-specific fields, in order.
+    year : str or None, default None
+        The final token; ``None`` renders as ``na``.
+
+    Returns
+    -------
+    str
+        The ``constraint_id``.
+
+    Raises
+    ------
+    ValueError
+        If a token contains ``_`` (a ``ConstraintIdError``).
     """
     parts = [_safe(type_, field="type"), _safe(variant, field="variant")]
     parts += [_safe(s, field="spec") for s in specs]

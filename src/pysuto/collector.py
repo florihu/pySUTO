@@ -9,10 +9,10 @@ FeedCollector  –  selects feeds from a FeedRegistry (``DataFeedRegistry`` in
 Usage
 -----
     collector = FeedCollector(registry=registry, acc_struct=acc)
-    collector.select(["baci", "crude_ore"])           # by feed_id (latest run)
-    collector.select([("baci", "feed_baci_..._abcd"), # pin a specific run
-                      "crude_ore"])
-    collector.select(["feed_baci_20260430_..._abcd"])  # bare run-id also OK
+    collector.select(["feed_a", "feed_b"])            # by feed_id (latest run)
+    collector.select([("feed_a", "<run id>"),         # pin a specific run
+                      "feed_b"])
+    collector.select(["<run id>"])                    # bare run id also OK
 
     agg_result = collector.aggregate()
     # agg_result.f_agg    [N_r]       inverse-variance weighted mean
@@ -30,9 +30,10 @@ entry is also set to NaN regardless of its stored value.
 Near-zero suppression
 ---------------------
 With ``min_flow_kt > 0`` an edge with 0 < |F_root| < ``min_flow_kt`` is treated as
-not covered, except an observed zero (``observed_zero`` in the feed's result, #76),
+not covered, except an observed zero (``observed_zero`` in the feed's result),
 which is a report of 0 and stays covered.  One threshold serves both valuations:
-it is read in the edge's own unit (kt for Mass, kt CC for Cu content).
+it is read in the edge's own unit (kt for the gross valuation, kt CC for the
+content valuation).
 """
 
 from __future__ import annotations
@@ -55,14 +56,28 @@ logger = get_logger("collector")
 class FeedRegistry(Protocol):
     """What ``FeedCollector`` needs of a feed registry; ``DataFeedRegistry`` satisfies it.
 
-    ``key`` is a feed run id or an input feed id (the latest run wins)."""
+    ``key`` is a feed run id or an input feed id (the latest run wins). The members
+    below are the contract; a protocol has no constructor of its own.
+
+    Parameters
+    ----------
+    *args
+        Ignored.
+    **kwargs
+        Ignored.
+    """
 
     def resolve(self, key: str) -> Any:
         """Resolve ``key`` to its run.
 
+        Parameters
+        ----------
+        key : str
+            A feed run id or an input feed id.
+
         Returns
         -------
-        entry
+        object
             An object with ``run_id`` and ``run_dir``.
 
         Raises
@@ -74,6 +89,11 @@ class FeedRegistry(Protocol):
 
     def load_result(self, key: str) -> Dict[str, np.ndarray]:
         """Load the run's ``result.npz``.
+
+        Parameters
+        ----------
+        key : str
+            A feed run id or an input feed id.
 
         Returns
         -------
@@ -91,6 +111,11 @@ class FeedRegistry(Protocol):
 
     def load_sidecar(self, key: str) -> dict:
         """Load the run's ``metadata.json``.
+
+        Parameters
+        ----------
+        key : str
+            A feed run id or an input feed id.
 
         Returns
         -------
@@ -112,14 +137,20 @@ class FeedRegistry(Protocol):
 # =============================================================================
 
 class FeedCollector:
-    """
-    Loads a selection of feeds from the registry and assembles their
-    F_root / sigma_root vectors into aligned [N_f × N_r] matrices.
+    """Load a selection of feeds and align them into [N_f × N_r] matrices.
+
+    The ``F_root`` / ``sigma_root`` vectors of the selected feeds are stacked on the
+    root-edge axis; ``aggregate`` then delegates to ``AggregationMath``.
 
     Parameters
     ----------
-    registry   : a FeedRegistry (``DataFeedRegistry`` with its index loaded)
-    acc_struct : AccountingStructure whose edge_index defines the N_r axis
+    registry : FeedRegistry
+        The feed registry (``DataFeedRegistry`` with its index loaded).
+    acc_struct : AccountingStructure
+        The structure whose ``edge_index`` defines the N_r axis.
+    min_flow_kt : float, default 0.0
+        With a value above 0, an edge with ``0 < |F_root| < min_flow_kt`` is treated
+        as not covered, except an observed zero.
     """
 
     def __init__(self, registry: FeedRegistry, acc_struct,
@@ -149,20 +180,26 @@ class FeedCollector:
         self,
         feed_ids: List[Union[str, tuple]],
     ) -> "FeedCollector":
-        """
-        Specify which feed runs to collect.
+        """Specify which feed runs to collect.
 
-        Each entry is either:
-          * an input feed-id string             → latest registered run wins
-          * a bare ``run_id`` string            → that exact run is loaded
-          * an ``(input_feed_id, run_id)`` tuple → pinned run for *input_feed_id*
+        Parameters
+        ----------
+        feed_ids : list of str or tuple
+            Each entry is either an input feed-id string (the latest registered run
+            wins), a bare ``run_id`` string (that exact run is loaded) or an
+            ``(input_feed_id, run_id)`` tuple (the pinned run for that feed).
 
-        Returns self so calls can be chained.
+        Returns
+        -------
+        FeedCollector
+            ``self``, so that calls can be chained.
 
         Raises
         ------
-        KeyError           if the registry resolves no run for an entry.
-        FileNotFoundError  if a resolved run has no sidecar.
+        KeyError
+            If the registry resolves no run for an entry.
+        FileNotFoundError
+            If a resolved run has no sidecar.
         """
         lookup_keys: List[str] = []
         feed_ids_resolved: List[str] = []
@@ -252,21 +289,24 @@ class FeedCollector:
     # ------------------------------------------------------------------
 
     def aggregate(self, p: float = P_DEFAULT) -> AggregationResult:
-        """
-        Align selected feeds and compute inverse-variance aggregation with
-        Lp σ propagation.
+        """Align the selected feeds and aggregate them by inverse variance.
+
+        The σ propagation is an Lp power mean.
 
         Parameters
         ----------
-        p : power-mean exponent for σ_agg (default ``P_DEFAULT``).
+        p : float, default ``P_DEFAULT``
+            Power-mean exponent for ``σ_agg``.
 
         Returns
         -------
-        AggregationResult with f_agg, sigma_agg, Omega, F, Sigma, coverage.
+        AggregationResult
+            ``f_agg``, ``sigma_agg``, ``Omega``, ``F``, ``Sigma`` and ``coverage``.
 
         Raises
         ------
-        RuntimeError  if select() has not been called
+        RuntimeError
+            If ``select`` has not been called.
         """
         if not self._lookup_keys:
             raise RuntimeError("No feeds selected. Call select() first.")

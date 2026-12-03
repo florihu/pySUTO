@@ -16,10 +16,10 @@ smaller prior — even when that prior is the less trustworthy of the two. A
 **contradicted flow node** is where this happens: the node's own priors, not
 the reconciliation, are inconsistent.
 
-Worked example (Round D, Russia Matte 1995): inflow prior 545.0 kt CC (ICSG
-concentrate use) vs outflow prior 50.8 (ICSG refining feed, under-reported).
-σ_c is 9.3 vs 0.86, so honouring the inflow costs z ≈ 574 while collapsing to
-the outflow costs z ≈ 53 — Russia's smelting chain collapses.
+Worked example: an inflow prior of 100 and an outflow prior of 10, both anchored at
+``σ_c = 0.02·|c|``, so σ_c is 2.0 against 0.2. Honouring the inflow costs a residual
+of 90 over 0.2 (z = 450); collapsing to the outflow costs 90 over 2.0 (z = 45). The
+solver takes the cheaper way and the node collapses to 10.
 
 This module only *detects* the contradiction. Callers decide the policy; see
 ADR 0019 (the outflow side loses anchor authority via σ).
@@ -39,19 +39,34 @@ MIN_INFLOW_KT = 1.0
 
 def flow_node_balance(acc, agg_result, valuation: str | None = None,
                       ei: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Per (sector, region, time) Flow-node inflow vs outflow prior sums.
+    """Sum the inflow and outflow priors of each Flow node.
 
-    Returns a frame with columns ``sector, region, time, inflow, outflow,
-    ratio`` (``ratio = outflow/inflow``), one row per node with inflow > 0.
-    Uses ``f_agg`` — the Stage-2 prior — not the posterior. ``valuation=None``
-    means the content valuation (``acc.valuation_roles.content``). ``ei`` is the
-    expanded edge index when the caller holds one (default: expanded here).
+    Uses ``f_agg`` — the Stage-2 prior — not the posterior.
+
+    Parameters
+    ----------
+    acc : AccountingStructure
+        The accounting structure; its ``edge_index`` and ``node_index`` give the edges.
+    agg_result : AggregationResult
+        The Stage-2 aggregation whose ``f_agg`` is summed.
+    valuation : str or None, default None
+        The valuation to sum; ``None`` means the content valuation
+        (``acc.valuation_roles.content``).
+    ei : pandas.DataFrame or None, default None
+        The expanded edge index when the caller holds one; ``None`` expands it here.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Columns ``sector, region, time, inflow, outflow, ratio``
+        (``ratio = outflow/inflow``), one row per node with inflow > 0.
 
     Raises
     ------
-    ValueError  if ``f_agg`` is NaN on any edge of the valuation: a not-covered edge
-                would read as 0 and make a node look contradicted.  The flat prior
-                fills every edge before Stage 2 ends.
+    ValueError
+        If ``f_agg`` is NaN on any edge of the valuation: a not-covered edge would
+        read as 0 and make a node look contradicted. The flat prior fills every edge
+        before Stage 2 ends.
     """
     if valuation is None:
         valuation = acc.valuation_roles.content
@@ -87,14 +102,34 @@ def contradicted_flow_nodes(
     valuation: str | None = None,
     ei: pd.DataFrame | None = None,
 ) -> tuple[set, pd.DataFrame]:
-    """Flow nodes whose outflow prior cannot honour their inflow prior.
+    """Find the Flow nodes whose outflow prior cannot honour their inflow prior.
 
-    Returns ``(keys, report)`` where ``keys`` is a set of
-    ``(sector, region, time)`` and ``report`` is the failing rows of
-    :func:`flow_node_balance`. ``sectors`` restricts which flow sectors are
-    judged — the test itself is sector-generic, but acting on a node is a
-    policy decision made per sector (ADR 0019 acts on Matte only). ``ei`` is an
-    optional pre-expanded edge index, passed through to :func:`flow_node_balance`.
+    The test is sector-generic, but acting on a node is a policy decision made per
+    sector (ADR 0019), so ``sectors`` restricts which flow sectors are judged.
+
+    Parameters
+    ----------
+    acc : AccountingStructure
+        The accounting structure.
+    agg_result : AggregationResult
+        The Stage-2 aggregation whose ``f_agg`` is summed.
+    sectors : tuple of str
+        The flow sectors to judge.
+    k : float, default K_CLOSE
+        A node is contradicted when its outflow is below ``k`` times its inflow.
+    min_inflow : float, default ``MIN_INFLOW_KT``
+        Nodes with an inflow at or below this value are not judged.
+    valuation : str or None, default None
+        The valuation to sum; ``None`` means the content valuation.
+    ei : pandas.DataFrame or None, default None
+        A pre-expanded edge index, passed through to :func:`flow_node_balance`.
+
+    Returns
+    -------
+    keys : set of tuple
+        The ``(sector, region, time)`` of each contradicted node.
+    report : pandas.DataFrame
+        The failing rows of :func:`flow_node_balance`, sorted by ``ratio``.
     """
     bal = flow_node_balance(acc, agg_result, valuation=valuation, ei=ei)
     bad = bal[bal["sector"].isin(sectors)

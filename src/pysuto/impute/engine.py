@@ -55,12 +55,33 @@ class ImputationLog:
         self._entries: list[dict] = []
 
     def append(self, entry: dict) -> None:
+        """Append one entry.
+
+        Parameters
+        ----------
+        entry : dict
+            The entry, with the keys named in the class docstring.
+        """
         self._entries.append(entry)
 
     def extend(self, entries: list[dict]) -> None:
+        """Append several entries.
+
+        Parameters
+        ----------
+        entries : list of dict
+            The entries, with the keys named in the class docstring.
+        """
         self._entries.extend(entries)
 
     def as_dataframe(self) -> pd.DataFrame:
+        """Return the log as a table.
+
+        Returns
+        -------
+        pandas.DataFrame
+            One row per entry.
+        """
         return pd.DataFrame(self._entries, columns=self._COLS)
 
     def __len__(self) -> int:
@@ -87,9 +108,23 @@ class ImputationMetadata:
         self._records: list[dict] = []
 
     def append(self, record: dict) -> None:
+        """Append the record of one step.
+
+        Parameters
+        ----------
+        record : dict
+            The record of the step.
+        """
         self._records.append(record)
 
     def as_dataframe(self) -> pd.DataFrame:
+        """Return the records as a table.
+
+        Returns
+        -------
+        pandas.DataFrame
+            One row per step.
+        """
         return pd.DataFrame(self._records, columns=self._COLS)
 
     def __len__(self) -> int:
@@ -123,6 +158,13 @@ class ImputationEngine:
     write time.
     ``strict_scope=True`` raises :class:`~pysuto.impute.ledger.ScopeError` on an
     out-of-scope write (tests); the default logs it at WARNING and drops it.
+
+    Parameters
+    ----------
+    acc_struct : AccountingStructure
+        The structure the imputers run on.
+    strict_scope : bool, default False
+        Raise on an out-of-scope write instead of dropping it.
     """
 
     def __init__(self, acc_struct, strict_scope: bool = False) -> None:
@@ -139,7 +181,13 @@ class ImputationEngine:
         return list(self._cascade) + list(self._imputers)
 
     def register(self, imputer: BaseImputer) -> None:
-        """Register a terminal imputer (run once, after the cascade)."""
+        """Register a terminal imputer (run once, after the cascade).
+
+        Parameters
+        ----------
+        imputer : BaseImputer
+            The imputer; its ``prepare`` runs here.
+        """
         imputer.prepare(self._acc_struct)
         self._imputers.append(imputer)
 
@@ -149,6 +197,13 @@ class ImputationEngine:
         The group is re-run in order until a complete sweep fills zero new
         edges, capped at ``max_iter`` passes (fills are monotone, so the loop
         always terminates).
+
+        Parameters
+        ----------
+        imputers : list of BaseImputer
+            The cascade group, in run order; each ``prepare`` runs here.
+        max_iter : int, default 10
+            The cap on passes.
         """
         for imp in imputers:
             imp.prepare(self._acc_struct)
@@ -156,6 +211,19 @@ class ImputationEngine:
         self._cascade_max_iter = int(max_iter)
 
     def run(self, agg_result: AggregationResult) -> AggregationResult:
+        """Run the cascade, then the terminal imputers, on an aggregation result.
+
+        Parameters
+        ----------
+        agg_result : AggregationResult
+            The Stage-2 aggregation; it is updated in place.
+
+        Returns
+        -------
+        AggregationResult
+            ``agg_result`` with the filled ``f_agg`` and ``sigma_agg``, the
+            imputation log and metadata, and the ``flat_prior`` mask.
+        """
         f     = agg_result.f_agg.copy()
         sigma = agg_result.sigma_agg.copy()
         ledger = PriorLedger(f, sigma, self._acc_struct.bounds,

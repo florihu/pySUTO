@@ -12,10 +12,10 @@ from ``a`` (``b = r·a``), ``backward`` fills ``a`` from ``b`` (``a = b/r``).
 Public API
 ----------
 PAIR_ACCEPTS, TWIN_ACCEPTS              The ``param_type`` sets of the two readings
-ParamSource(relations)                  An ordered list of pair relations of one params file
+ParamSource(relations)                  The pair relations of one params file
 ParamSource.from_params(path, acc, twin=)
-                                        Resolve a params file against an accounting structure
-Fill(source, rule, scope, id)           A cascade entry: a source, a direction and a scope
+                                        Resolve a params file against a structure
+Fill(source, rule, scope, id)           A cascade entry: a source, a direction, a scope
 trade_scope(acc)                        Cross-region Flow→Process content edges (ADR 0010)
 """
 
@@ -46,8 +46,8 @@ class ParamSource:
 
     Each relation is ``[b, a]`` at ``[1, −r]`` (:func:`~pysuto.relation.ratio_relation
     .ratio_relation`); ``source`` is the param id and the typed ``sigma_param``
-    (ratio units, exactly as the row gives it), ``epsilon`` and ``description`` are what an
-    imputer's σ rule reads. Nothing here is emitted into ``G``.
+    (ratio units, exactly as the row gives it), ``epsilon`` and ``description`` are
+    what an imputer's σ rule reads. Nothing here is emitted into ``G``.
     """
 
     def __init__(self, relations: list, path: str = "") -> None:
@@ -99,13 +99,13 @@ class ParamSource:
 
 @dataclass(frozen=True)
 class Fill:
-    """A cascade entry: fill ``source``'s relations in ``rule`` direction inside ``scope``.
+    """A cascade entry: fill ``source``'s relations in ``rule`` direction in ``scope``.
 
     source   The :class:`ParamSource`.
     rule     ``"forward"`` (``b`` from ``a``), ``"backward"`` (``a`` from ``b``) or
              ``"both"`` (whichever side is missing).
-    scope    Bool ``(n_edges,)``: the edges the fill may write; ``None`` = every endpoint of
-             the source's relations.
+    scope    Bool ``(n_edges,)``: the edges the fill may write; ``None`` = every
+             endpoint of the source's relations.
     id       The imputer id stamped on the log entries.
     """
 
@@ -133,9 +133,21 @@ class Fill:
 
 
 def trade_scope(acc) -> np.ndarray:
-    """Bool ``(n_edges,)``: every cross-region ``Flow→Process`` edge of the content
-    valuation — the trade seed's territory, the complement of the NetworkImputer's
-    same-region one (ADR 0010)."""
+    """Mark every cross-region ``Flow→Process`` edge of the content valuation.
+
+    This is the trade seed's territory, the complement of the NetworkImputer's
+    same-region one (ADR 0010).
+
+    Parameters
+    ----------
+    acc : AccountingStructure
+        The structure whose edges are marked.
+
+    Returns
+    -------
+    numpy.ndarray
+        Bool, shape ``(n_edges,)``.
+    """
     em = acc.edge_meta
     eligible = (
         (em["from_region"].to_numpy() != em["to_region"].to_numpy())

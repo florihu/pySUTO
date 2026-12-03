@@ -17,14 +17,14 @@ at write time, the rules a prior obeys:
   logs the clipped value. A writer that needs the clipped value before it derives σ
   (the network imputer's cv cap) calls :meth:`PriorLedger.bound` first, which can widen σ
   to the clip gap instead (GLOSSARY.md "Bounds-clip"; the σ policy of the plain clip is
-  open, #238);
+  open);
 * **writer scope** — an imputer writes only inside the scope it declares
   (:meth:`BaseImputer.writer_scope`); scopes may overlap, the cascade order decides
   precedence (GLOSSARY.md "Writer scope");
 * **assumed absent stays unwritten** — a primary a relaxed recipe close counted as 0
   (ADR 0010) is refused to every later imputer except the last-resort one
   (``open(..., last_resort=True)``): the prior would hold both the close's 0 and the
-  later value (#312). The refusal is silent, as for no-overwrite.
+  later value. The refusal is silent, as for no-overwrite.
 
 A write outside scope raises :class:`ScopeError` under ``strict_scope=True`` (tests)
 and is logged at WARNING and dropped otherwise (production). The check is at write
@@ -65,8 +65,7 @@ def _check_written(vals: np.ndarray, sigs: np.ndarray, imputer_id: str) -> None:
 
 
 class PriorLedger:
-    """
-    The prior under construction: ``f``, ``sigma`` and the entries written to them.
+    """The prior under construction: ``f``, ``sigma`` and the entries written to them.
 
     ``f`` and ``sigma`` are held by reference and filled in place.
 
@@ -74,12 +73,14 @@ class PriorLedger:
     ----------
     f, sigma : numpy.ndarray
         Float64 prior value and σ, shape ``(n_edges,)``; NaN = not yet written.
-    bounds
-        Object with per-edge ``l`` and ``u`` arrays (``acc.bounds``), read at write time.
-    strict_scope : bool
+    bounds : object
+        The edge bounds, with per-edge ``l`` and ``u`` arrays (``acc.bounds``), read at
+        write time.
+    strict_scope : bool, default False
         Raise :class:`ScopeError` on an out-of-scope write instead of dropping it.
-    edge_label : callable, optional
-        ``edge_label(e) -> str`` names an edge in the clip warning.
+    edge_label : callable or None, default None
+        ``edge_label(e) -> str`` names an edge in the clip warning. ``None`` leaves the
+        edge unnamed.
     """
 
     def __init__(self, f: np.ndarray, sigma: np.ndarray, bounds,
@@ -102,8 +103,23 @@ class PriorLedger:
              last_resort: bool = False) -> None:
         """Start a step: subsequent writes belong to ``imputer_id`` inside ``scope``.
 
-        ``last_resort`` lets the step write edges a relaxed close counted as absent
-        (the flat prior, which must leave no edge missing)."""
+        Parameters
+        ----------
+        imputer_id : str
+            The imputer id stamped on each log entry.
+        pass_no : int or None
+            The cascade pass stamped on each log entry; ``None`` for a terminal step.
+        scope : numpy.ndarray
+            Bool, shape ``(n_edges,)``; the edges the step may write.
+        last_resort : bool, default False
+            Let the step write edges a relaxed close counted as absent (the flat
+            prior, which must leave no edge missing).
+
+        Raises
+        ------
+        ValueError
+            If ``scope`` is not a bool array of the shape of ``f``.
+        """
         scope = np.asarray(scope)
         if scope.dtype != bool or scope.shape != self.f.shape:
             raise ValueError(
@@ -117,13 +133,30 @@ class PriorLedger:
         self._entries = []
 
     def close(self) -> list[dict]:
-        """End the step and return its log entries, stamped with imputer id and pass."""
+        """End the step and return its log entries.
+
+        Returns
+        -------
+        list of dict
+            The entries of the step, stamped with imputer id and pass.
+        """
         entries, self._entries = self._entries, []
         self._scope = None
         return entries
 
     def in_scope(self, e: int) -> bool:
-        """Whether the open writer may write edge ``e`` (a query; it records nothing)."""
+        """Say whether the open writer may write an edge; it records nothing.
+
+        Parameters
+        ----------
+        e : int
+            The edge id.
+
+        Returns
+        -------
+        bool
+            True when ``e`` is inside the scope of the open step.
+        """
         return bool(self._scope[e])
 
     # -- writes -------------------------------------------------------------
@@ -133,13 +166,47 @@ class PriorLedger:
         sources, coeffs, desc: str = "", param_id: str | None = None,
         relaxed: bool = False, assumed_absent=(),
     ) -> bool:
-        """
-        Write one edge; True when written, False when the edge already held a value
-        (checked first, as no-overwrite) or (non-strict) lay outside scope. A value
-        outside the edge's bounds is clipped, σ kept (see :meth:`bound`).
+        """Write one edge, clipping the value to the edge's bounds with σ kept.
 
-        ``relaxed`` / ``assumed_absent`` tag a relaxed recipe close and the primary
-        edges it counted as 0 (provenance only; the arrays are unaffected).
+        See :meth:`bound` for the clip.
+
+        Parameters
+        ----------
+        e : int
+            The edge id.
+        val : float
+            The value; it must be finite.
+        sig : float
+            The σ; it must be finite and non-negative.
+        step : int
+            The step number, logged.
+        method : str
+            The method name, logged.
+        sources : sequence of int
+            The edge ids the value derives from, logged.
+        coeffs : sequence of float
+            The coefficients of the sources, logged.
+        desc : str, default ""
+            A description, logged.
+        param_id : str or None, default None
+            The param id the value derives from, logged.
+        relaxed : bool, default False
+            Tag a relaxed recipe close (provenance only; the arrays are unaffected).
+        assumed_absent : sequence of int, default ()
+            The primary edges that close counted as 0 (provenance only).
+
+        Returns
+        -------
+        bool
+            True when written; False when the edge already held a value (checked
+            first, as no-overwrite) or (non-strict) lay outside scope.
+
+        Raises
+        ------
+        ValueError
+            If ``val`` or ``sig`` is not finite, or ``sig`` is negative.
+        ScopeError
+            If the edge is outside scope under ``strict_scope``.
         """
         proposed = val
         if not np.isnan(self.f[e]):
@@ -165,12 +232,43 @@ class PriorLedger:
         method: str, desc: str = "", param_id: str | None = None,
         sources: list | None = None, coeffs: list | None = None,
     ) -> int:
-        """
-        Write many edges at once (vectorised); returns the number written.
+        """Write many edges at once (vectorised).
 
-        ``sources`` / ``coeffs`` are per-edge lists, empty for every edge when omitted.
         Edges already holding a value are skipped; out-of-scope ones raise or drop, and
         out-of-bounds values are clipped with σ kept, as in :meth:`write`.
+
+        Parameters
+        ----------
+        edges : numpy.ndarray
+            The edge ids.
+        vals : numpy.ndarray
+            One value per edge.
+        sigs : numpy.ndarray
+            One σ per edge.
+        step : int
+            The step number, logged.
+        method : str
+            The method name, logged.
+        desc : str, default ""
+            A description, logged.
+        param_id : str or None, default None
+            The param id the values derive from, logged.
+        sources : list or None, default None
+            One list of source edge ids per edge; empty for every edge when omitted.
+        coeffs : list or None, default None
+            One list of coefficients per edge; empty for every edge when omitted.
+
+        Returns
+        -------
+        int
+            The number of edges written.
+
+        Raises
+        ------
+        ValueError
+            If a value or σ is not finite, or a σ is negative.
+        ScopeError
+            If an edge is outside scope under ``strict_scope``.
         """
         edges = np.asarray(edges, dtype=np.int64)
         vals = np.asarray(vals, dtype=np.float64)
@@ -208,13 +306,32 @@ class PriorLedger:
 
     def bound(self, e: int, val: float, sig: float,
               widen_p: float | None = None) -> tuple[float, float, bool]:
-        """
-        The clip rule: ``(val, sig, was_clipped)`` for ``val`` held to edge ``e``'s bounds.
+        """Hold a value to the bounds of an edge: the clip rule.
 
         ``widen_p=None`` keeps σ (the plain clip of :meth:`write`). ``widen_p=p`` widens
         σ to the clip gap, ``Lp(σ, |val − clipped|)`` with exponent ``p``: a clipped fill
         is a saturated estimate, not a precise bound (the network imputer's rule). It
         writes nothing; :meth:`write` accepts the result unchanged.
+
+        Parameters
+        ----------
+        e : int
+            The edge id.
+        val : float
+            The proposed value.
+        sig : float
+            The proposed σ.
+        widen_p : float or None, default None
+            The Lp exponent that widens σ to the clip gap; ``None`` keeps σ.
+
+        Returns
+        -------
+        val : float
+            The value held to the bounds.
+        sig : float
+            The σ, widened when clipped and ``widen_p`` is given.
+        was_clipped : bool
+            True when ``val`` lay outside the bounds.
         """
         val, sig = float(val), float(sig)
         clipped = float(min(max(val, self._bounds.l[e]), self._bounds.u[e]))
@@ -251,8 +368,7 @@ class PriorLedger:
 def run_imputer(imputer: BaseImputer, f: np.ndarray, sigma: np.ndarray, step: int,
                 acc, pass_no: int | None = None,
                 strict_scope: bool = True) -> list[dict]:
-    """
-    Run one prepared imputer once on ``f`` / ``sigma``; return its log entries.
+    """Run one prepared imputer once on ``f`` / ``sigma``.
 
     The single-imputer entry point of tests and one-off scripts (the engine shares
     one ledger across its steps). Strict by default, unlike the engine: a script
@@ -264,13 +380,20 @@ def run_imputer(imputer: BaseImputer, f: np.ndarray, sigma: np.ndarray, step: in
         Already prepared (and attached, where it needs the aggregation).
     f, sigma : numpy.ndarray
         The prior, filled in place.
-    step, pass_no : int
+    step : int
         Logged on each entry.
     acc : AccountingStructure
         Passed to ``imputer.writer_scope`` and ``imputer.impute``; its ``bounds`` clip
         the writes.
-    strict_scope : bool
+    pass_no : int or None, default None
+        Logged on each entry.
+    strict_scope : bool, default True
         Raise :class:`ScopeError` instead of dropping an out-of-scope write.
+
+    Returns
+    -------
+    list of dict
+        The log entries of the step.
     """
     ledger = PriorLedger(f, sigma, acc.bounds, strict_scope=strict_scope)
     ledger.open(imputer.id, pass_no, imputer.writer_scope(acc))

@@ -28,22 +28,29 @@ from .naming import ROW_META_COLS
 
 @dataclass
 class ConstraintBlock:
-    """
-    Sparse block of constraint rows from one builder.
+    """Sparse block of constraint rows from one builder.
 
-    G_rows    : (M_k × E) sparse CSR matrix
-    c         : (M_k,) RHS values
-    sigma_c   : (M_k,) per-row uncertainty (0 for hard constraints)
-    row_meta  : DataFrame with one row per G row; columns are the canonical
-                :data:`pysuto.constraints.naming.ROW_META_COLS` (constraint_id,
-                type, name, is_hard, sense, time, valuation, sector/region,
-                and the ratio num_*/denom_* fields), uniform across builders.
-    gated     : (M_k,) bool or None. A gated row is switched off in every year but its
-                ``row_meta["time"]`` (:func:`pysuto.constraints.activation.rows_at`);
-                None gates no row.
-    rules     : prior rules (:mod:`pysuto.constraints.activation`) that set the ``c`` /
-                ``σ_c`` of their rows from the prior ``f_agg`` / ``σ_agg`` in each year;
-                the rows' ``rows`` index this block.
+    Parameters
+    ----------
+    G_rows : scipy.sparse.csr_matrix
+        Shape ``(M_k × E)``.
+    c : numpy.ndarray
+        Shape ``(M_k,)``, the right-hand-side values.
+    sigma_c : numpy.ndarray
+        Shape ``(M_k,)``, the per-row uncertainty (0 for hard constraints).
+    row_meta : pandas.DataFrame
+        One row per G row; columns are the canonical
+        :data:`pysuto.constraints.naming.ROW_META_COLS` (constraint_id, type, name,
+        is_hard, sense, time, valuation, sector/region, and the ratio
+        num_*/denom_* fields), uniform across builders.
+    gated : numpy.ndarray or None, default None
+        Shape ``(M_k,)``, bool. A gated row is switched off in every year but its
+        ``row_meta["time"]`` (``pysuto.constraints.activation.rows_at``);
+        ``None`` gates no row.
+    rules : tuple, default ()
+        Prior rules (``pysuto.constraints.activation``) that set the ``c`` /
+        ``σ_c`` of their rows from the prior ``f_agg`` / ``σ_agg`` in each year;
+        the rows' ``rows`` index this block.
     """
     G_rows:   sp.csr_matrix
     c:        np.ndarray
@@ -110,4 +117,16 @@ class BaseConstraintBuilder(ABC):
 
     @abstractmethod
     def build(self, acc_struct) -> ConstraintBlock:
+        """Build the rows of the builder, once per run.
+
+        Parameters
+        ----------
+        acc_struct : AccountingStructure
+            The structure the rows are built for.
+
+        Returns
+        -------
+        ConstraintBlock
+            The rows of the builder.
+        """
         ...

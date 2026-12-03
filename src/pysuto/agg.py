@@ -42,21 +42,33 @@ logger = get_logger("agg")
 
 @dataclass
 class AggregationResult:
-    """
-    Output of FeedCollector.aggregate(), updated in-place by ImputationEngine.
+    """Output of ``FeedCollector.aggregate``, updated in place by ``ImputationEngine``.
 
-    Attributes
+    Parameters
     ----------
-    f_agg       : [N_r]       inverse-variance weighted mean; NaN = not covered
-    sigma_agg   : [N_r]       combined uncertainty; NaN = not covered
-    Omega       : [N_f × N_r] provenance weight matrix; 0 where feed does not cover
-    F           : [N_f × N_r] raw observations; NaN where feed does not cover
-    Sigma       : [N_f × N_r] per-feed standard deviations; NaN where not covered
-    feed_ids    : list of feed ID strings (row labels for F and Sigma)
-    coverage    : [N_r] bool  True where at least one feed has a valid observation
-    imputation_log : attached by ImputationEngine after imputation (None until then)
-    flat_prior  : [N_r] bool  True where the last-resort FlatPriorImputer filled the edge
-                  (set by ImputationEngine; None on a run from before it was recorded)
+    f_agg : numpy.ndarray
+        Shape ``[N_r]``. Inverse-variance weighted mean; NaN = not covered.
+    sigma_agg : numpy.ndarray
+        Shape ``[N_r]``. Combined uncertainty; NaN = not covered.
+    Omega : numpy.ndarray
+        Shape ``[N_f × N_r]``. Provenance weights; 0 where a feed does not cover.
+    F : numpy.ndarray
+        Shape ``[N_f × N_r]``. Raw observations; NaN where a feed does not cover.
+    Sigma : numpy.ndarray
+        Shape ``[N_f × N_r]``. Per-feed standard deviations; NaN where not covered.
+    feed_ids : list of str
+        Feed IDs, the row labels of ``F`` and ``Sigma``.
+    coverage : numpy.ndarray
+        Shape ``[N_r]``, bool. True where at least one feed has a valid observation.
+    imputation_log : object or None, default None
+        Attached by ``ImputationEngine`` after imputation; ``None`` until then.
+    imputation_metadata : object or None, default None
+        Run metadata attached by ``ImputationEngine`` with the log.
+    flat_prior : numpy.ndarray or None, default None
+        Shape ``[N_r]``, bool. True where the last-resort ``FlatPriorImputer`` filled
+        the edge; ``None`` on a run from before it was recorded.
+    _imp_run_id : str or None, default None
+        Set by the registry, not by the caller; the upstream imputation run.
     """
 
     f_agg:    np.ndarray
@@ -75,10 +87,12 @@ class AggregationResult:
 
     @property
     def n_edges(self) -> int:
+        """Number of root edges, ``N_r``."""
         return self.f_agg.shape[0]
 
     @property
     def n_covered(self) -> int:
+        """Number of root edges that at least one feed covers."""
         return int(self.coverage.sum())
 
 
@@ -87,9 +101,9 @@ class AggregationResult:
 # =============================================================================
 
 class AggregationMath:
-    """
-    Vectorised inverse-variance aggregation.  All operations run over the
-    full [N_f × N_r] matrices without loops.
+    """Aggregate feeds by inverse variance, vectorised.
+
+    All operations run over the full [N_f × N_r] matrices without loops.
     """
 
     @staticmethod
@@ -99,25 +113,32 @@ class AggregationMath:
         feed_ids: List[str],
         p:        float = P_DEFAULT,
     ) -> AggregationResult:
-        """
-        Compute inverse-variance weighted aggregation with Lp σ propagation.
+        """Aggregate the feeds by inverse variance with Lp σ propagation.
 
         Parameters
         ----------
-        F        : [N_f × N_r]  observations; NaN where feed does not cover edge
-        Sigma    : [N_f × N_r]  standard deviations; NaN where feed does not cover
-        feed_ids : length-N_f list of feed ID strings
-        p        : power-mean exponent for σ_agg (default ``P_DEFAULT``). p=2 recovers
-                   Gaussian quadrature σ_agg = 1/sqrt(Σ 1/σ_k²).
+        F : numpy.ndarray
+            Shape ``[N_f × N_r]``. Observations; NaN where a feed does not cover
+            the edge.
+        Sigma : numpy.ndarray
+            Shape ``[N_f × N_r]``. Standard deviations; NaN where a feed does not
+            cover the edge.
+        feed_ids : list of str
+            Length ``N_f``, the feed IDs.
+        p : float, default ``P_DEFAULT``
+            Power-mean exponent for ``σ_agg``. p=2 recovers Gaussian quadrature ``σ_agg
+            = 1/sqrt(Σ 1/σ_k²)``.
 
         Returns
         -------
         AggregationResult
+            The aggregate prior, its σ, the weights and the coverage mask.
 
         Raises
         ------
-        ValueError  if a feed has a finite sigma > 0 where F is NaN (the cell
-                    would enter the mean as 0), or a negative sigma
+        ValueError
+            If a feed has a finite sigma > 0 where ``F`` is NaN (the cell would
+            enter the mean as 0), or a negative sigma.
         """
         N_f, N_r = F.shape
         with np.errstate(invalid="ignore"):

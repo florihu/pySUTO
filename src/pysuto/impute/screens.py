@@ -1,6 +1,6 @@
 """screens.py
 ==========
-Stage 2 σ screens of the case's pre/post-imputation hooks (#121, #144): size-damped
+Stage 2 σ screens of the case's pre/post-imputation hooks: size-damped
 bilateral-leg σ (ADR 0017), the outlier-leg plausibility screen and the
 contradicted-node screen (ADR 0019).
 
@@ -35,12 +35,14 @@ class ScreenContext:
 
     ``set_sigma`` is the only write to ``agg_result.sigma_agg``.
 
-    Attributes
+    Parameters
     ----------
-    acc, agg_result
-        The accounting structure and the aggregation result the context reads.
+    acc : AccountingStructure
+        The accounting structure the context reads.
+    agg_result : AggregationResult
+        The aggregation result the context reads.
     ei : pandas.DataFrame
-        The expanded edge index, one row per edge (850k on copper).
+        The expanded edge index, one row per edge.
     eid : numpy.ndarray
         ``ei["edge_id"]``.
     cov : numpy.ndarray
@@ -48,6 +50,8 @@ class ScreenContext:
     f : numpy.ndarray
         The prior ``f_agg``, indexed by edge id; valid only where ``cov`` is true
         (NaN reads as 0 elsewhere).
+    _bilateral_gross : numpy.ndarray or None, default None
+        The cache of :meth:`bilateral_gross`; leave it unset.
     """
 
     acc: object
@@ -60,6 +64,20 @@ class ScreenContext:
 
     @classmethod
     def build(cls, acc, agg_result) -> "ScreenContext":
+        """Read the expanded edge index and the prior of an aggregation result.
+
+        Parameters
+        ----------
+        acc : AccountingStructure
+            The accounting structure.
+        agg_result : AggregationResult
+            The aggregation result; its ``f_agg`` and ``coverage`` are read now.
+
+        Returns
+        -------
+        ScreenContext
+            The context.
+        """
         ei = expand_edge_index(acc.edge_index, acc.node_index)
         return cls(acc=acc, agg_result=agg_result, ei=ei,
                    eid=ei["edge_id"].to_numpy(),
@@ -67,9 +85,16 @@ class ScreenContext:
                    f=np.nan_to_num(np.asarray(agg_result.f_agg, dtype=float)))
 
     def bilateral_gross(self) -> np.ndarray:
-        """Per ``ei`` row: a covered Flow-origin cross-region leg of the gross
-        valuation (a final-demand product's bilateral legs are Flow→SB). Computed
-        on first use; callers do not modify the returned array."""
+        """Mark the covered Flow-origin cross-region legs of the gross valuation.
+
+        A final-demand product's bilateral legs are Flow→SB. The mask is computed on
+        first use; callers do not modify the returned array.
+
+        Returns
+        -------
+        numpy.ndarray
+            Bool, one entry per row of ``ei``.
+        """
         if self._bilateral_gross is None:
             self._bilateral_gross = self._compute_bilateral_gross()
         return self._bilateral_gross
@@ -82,16 +107,38 @@ class ScreenContext:
                 & ei["valuation"].eq(self.acc.valuation_roles.gross).to_numpy())
 
     def set_sigma(self, ids: np.ndarray, sigma) -> None:
-        """Set ``agg_result.sigma_agg[ids]``: the screens' only σ write."""
+        """Set ``agg_result.sigma_agg[ids]``: the screens' only σ write.
+
+        Parameters
+        ----------
+        ids : numpy.ndarray
+            The edge ids to set.
+        sigma : float or numpy.ndarray
+            The new σ, one value or one per id.
+        """
         self.agg_result.sigma_agg[ids] = sigma
 
 
 def damp_leg_sigma(sc, gamma, cv_cap, logger, a_ref_override=None):
-    """Size-damp σ on covered bilateral Flow-origin Mass legs (ADR 0017).
+    """Size-damp σ on covered bilateral Flow-origin gross-mass legs (ADR 0017).
 
     σ_e = cv_e · a_ref(sector)^(1−γ) · a_e^γ with a_ref = the sector's median
-    covered bilateral leg |f|, pooled over years; resulting cv capped at
-    cv_cap. Runs BEFORE the outlier screen (its cv-5 inflation overrides).
+    covered bilateral leg ``|f|``, pooled over years; resulting cv capped at
+    cv_cap. Runs BEFORE the outlier screen, whose inflation overrides it.
+
+    Parameters
+    ----------
+    sc : ScreenContext
+        The context; ``sc.set_sigma`` receives the damped σ.
+    gamma : float or None
+        The size exponent; ``None`` or a value of 1 or more disables the damping.
+    cv_cap : float
+        The cap on the damped σ as a multiple of ``|f|``.
+    logger : logging.Logger
+        Receives the log lines.
+    a_ref_override : dict or None, default None
+        ``{sector: a_ref}`` pinned reference sizes, which replace the median of the
+        run (ADR 0027).
     """
     if gamma is None or gamma >= 1.0:
         logger.info("B  leg-σ damping disabled (gamma=%s)", gamma)
@@ -132,19 +179,37 @@ def damp_leg_sigma(sc, gamma, cv_cap, logger, a_ref_override=None):
 
 def screen_outlier_trade_legs(sc, conc_csv: str, logger,
                                grade_csv: str | None = None, *, k: float, cv: float):
-    """σ-inflate implausible bilateral Mass legs (``k`` and ``cv`` are
-    the case's outlier-leg knobs).
+    """σ-inflate implausible bilateral gross-mass legs.
 
-    Per (flow sector, exporter region, year): implied CC exports =
-    Σ covered bilateral Flow→* Mass legs · conc_nominal(sector); reference =
-    Σ covered Process→Flow CC edges into that exporter's flow node (ICSG
-    production) + implied CC imports (Σ covered bilateral Mass legs into the
+    Per (flow sector, exporter region, year): implied content exports =
+    Σ covered bilateral Flow→* gross legs · conc_nominal(sector); reference =
+    Σ covered Process→Flow content edges into that exporter's flow node (reported
+    production) + implied content imports (Σ covered bilateral gross legs into the
     region · conc_nominal), so re-exporters are judged against what they
     actually receive. Groups without covered production stay unjudged (the
     transit-region population; the case chooses ``k`` with that in mind).
-    Ratio > k ⇒ every covered bilateral Mass leg
-    of that group gets sigma_agg = cv·|f_agg|. Returns the report
-    DataFrame (flagged groups only; empty frame if none).
+    Ratio > k ⇒ every covered bilateral gross leg
+    of that group gets ``sigma_agg = cv·|f_agg|``.
+
+    Parameters
+    ----------
+    sc : ScreenContext
+        The context; ``sc.set_sigma`` receives the inflated σ.
+    conc_csv : str
+        The params CSV of the concentrations.
+    logger : logging.Logger
+        Receives the log lines.
+    grade_csv : str or None, default None
+        A params CSV of grades layered over ``conc_csv``.
+    k : float
+        The ratio above which a group is flagged.
+    cv : float
+        The relative σ of an inflated leg.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The report of the flagged groups only; an empty frame if none.
     """
     acc, ei, eid, f = sc.acc, sc.ei, sc.eid, sc.f
 
@@ -204,17 +269,34 @@ def screen_outlier_trade_legs(sc, conc_csv: str, logger,
 
 
 def screen_contradicted_nodes(sc, logger, *, sectors: tuple, cv):
-    """σ-inflate the outflow edges of contradicted Flow nodes (ADR 0019) of
-    ``sectors`` to ``cv``·|f| (``cv=None`` detects only). The closure threshold is
-    ``flow_node_balance.K_CLOSE``, shared with Stage 3's anchors so both apply one rule.
+    """σ-inflate the outflow edges of the contradicted Flow nodes (ADR 0019).
+
+    The outflow edges of the nodes of ``sectors`` go to ``cv·|f|`` (``cv=None``
+    detects only). The closure threshold is ``flow_node_balance.K_CLOSE``, shared
+    with Stage 3's anchors so both apply one rule.
 
     Detection lives in ``pysuto.flow_node_balance`` so Stage 3 applies the
-    identical rule to the scale-total anchors. Returns the report DataFrame
-    (failing nodes only; empty frame if none).
+    identical rule to the scale-total anchors.
 
     Runs **after** imputation: the inflow side of a Flow node (its Process→Flow
     product leg) is never fed, so pre-cascade its prior is 0 and no node looks
     contradicted.
+
+    Parameters
+    ----------
+    sc : ScreenContext
+        The context; ``sc.set_sigma`` receives the inflated σ.
+    logger : logging.Logger
+        Receives the log lines.
+    sectors : tuple of str
+        The flow sectors to judge.
+    cv : float or None
+        The relative σ of an inflated edge; ``None`` detects only.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The report of the failing nodes only; an empty frame if none.
     """
     keys, report = contradicted_flow_nodes(
         sc.acc, sc.agg_result, sectors=sectors, ei=sc.ei)

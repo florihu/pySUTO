@@ -85,15 +85,29 @@ def _wildcards() -> dict:
 class ParamRow:
     """One row of a params file, typed.
 
-    selectors      All 16 ``a_*`` / ``b_*`` cells, stripped; a blank or ``nan`` cell
-                   is the wildcard ``"*"``. ``"same"`` is kept as written.
-    value_nominal  The ratio / concentration / efficiency; NaN where the cell is blank.
-    value_sd, value_min, value_max
-                   NaN where blank.
-    epsilon        Relative model uncertainty; 0.0 where blank.
-    pedigree       The five pedigree scores when ``unc_type == "pedigree"``, else ``None``.
-    unc_type       ``"sd"``, ``"min_max"``, ``"pedigree"`` or ``""`` (no σ rule).
-    agg            ``agg`` cell as a bool (a pooled, set-scoped relation).
+    Parameters
+    ----------
+    param_id : str, default ""
+        The parameter id.
+    param_type : str, default ""
+        The ``param_type`` cell.
+    agg : bool, default False
+        The ``agg`` cell as a bool (a pooled, set-scoped relation).
+    description : str, default ""
+        The ``description`` cell.
+    selectors : dict
+        All 16 ``a_*`` / ``b_*`` cells, stripped; a blank or ``nan`` cell is the
+        wildcard ``"*"``. ``"same"`` is kept as written.
+    value_nominal : float, default ``nan``
+        The ratio / concentration / efficiency; NaN where the cell is blank.
+    unc_type : str, default ""
+        ``"sd"``, ``"min_max"``, ``"pedigree"`` or ``""`` (no σ rule).
+    value_sd, value_min, value_max : float, default ``nan``
+        NaN where blank.
+    pedigree : tuple or None, default None
+        The five pedigree scores when ``unc_type == "pedigree"``, else ``None``.
+    epsilon : float, default 0.0
+        Relative model uncertainty; 0.0 where blank.
     """
 
     param_id:      str   = ""
@@ -115,7 +129,18 @@ class ParamRow:
         return sum(not is_wildcard(self.selectors[k]) for k in _A_SPEC_KEYS)
 
     def require_nominal(self) -> float:
-        """``value_nominal``, or ``ValueError`` where the cell is blank."""
+        """Return ``value_nominal``, which must not be blank.
+
+        Returns
+        -------
+        float
+            The nominal value.
+
+        Raises
+        ------
+        ValueError
+            If the cell is blank.
+        """
         if np.isnan(self.value_nominal):
             raise ValueError(f"param {self.param_id!r}: value_nominal is empty")
         return self.value_nominal
@@ -125,7 +150,17 @@ class ParamRow:
 
         ``sd`` → ``value_sd``; ``min_max`` → ``(value_max − value_min) / 4``;
         ``pedigree`` → ``value_nominal · PedigreeScores(...).total_cv()`` (Laner et al.
-        2016). Raises ``ValueError`` on a row with no σ rule (``unc_type`` empty).
+        2016).
+
+        Returns
+        -------
+        float
+            The σ of the row.
+
+        Raises
+        ------
+        ValueError
+            If the row has no σ rule (``unc_type`` empty).
         """
         if self.unc_type == "sd":
             return self.value_sd
@@ -216,7 +251,7 @@ def _parse_row(rec: dict) -> ParamRow:
 
 
 def read_params(path, accepts) -> list:
-    """Read a params CSV into typed rows, keeping the ``param_type`` values in ``accepts``.
+    """Read a params CSV into typed rows of the accepted ``param_type`` values.
 
     The one parsing policy: delimiter sniffed (``;`` and ``,`` files alike), every cell
     read as text, ``#`` starts a comment, rows with a blank ``param_id`` are skipped.
@@ -226,13 +261,15 @@ def read_params(path, accepts) -> list:
 
     Parameters
     ----------
-    path : str or Path
-    accepts : collection of str
+    path : str or pathlib.Path
+        The params CSV.
+    accepts : iterable of str
         The consumer's declared ``param_type`` values.
 
     Returns
     -------
-    list of ParamRow, in file order.
+    list of ParamRow
+        The accepted rows, in file order.
     """
     df = pd.read_csv(path, sep=None, engine="python", comment="#", dtype=str,
                      keep_default_na=False, na_values=[""])

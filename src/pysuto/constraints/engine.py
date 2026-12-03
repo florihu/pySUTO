@@ -7,7 +7,7 @@ once, and reads each year's (c, σ_c) from it. Each job it orchestrates has its
 own module and its own tests:
 
 * :mod:`pysuto._sigma_lift`        — the Lp lift of σ_a and σ_c.
-* :mod:`pysuto.constraints.activation` — the rows of one year: which are active, their c, σ_c.
+* :mod:`pysuto.constraints.activation` — the rows of one year: which are active, c, σ_c.
 * :mod:`pysuto.constraints.anchors` — the no-data σ_a anchor and the pin's edges.
 * :mod:`pysuto.constraints.bounds`  — the prior box and the pin of the flow bounds.
 * :mod:`pysuto.constraints.partition` — the per-year blocks of G.
@@ -65,8 +65,7 @@ class EngineKnobs:
 
 
 class ConstraintEngine:
-    """
-    Orchestrates an ordered list of BaseConstraintBuilder instances.
+    """Orchestrate an ordered list of ``BaseConstraintBuilder`` instances.
 
     Usage::
 
@@ -84,6 +83,17 @@ class ConstraintEngine:
     run.G is built once from the builders' blocks.
     run.timestep_data[t] = {"c": ..., "sigma_c": ...} is read per timestep from the
     stacked block (:func:`pysuto.constraints.activation.rows_at`).
+
+    Parameters
+    ----------
+    acc_struct : AccountingStructure
+        The structure the builders build on.
+    storage_dir : str, default "data/proc/const"
+        The directory of the constraint run registry.
+    knobs : object
+        The case's ``EngineKnobs``.
+    nodata_anchor_exempt_mask : numpy.ndarray or None, default None
+        The per-edge exemption from the no-data anchor; data and no knob.
     """
 
     def __init__(
@@ -94,8 +104,6 @@ class ConstraintEngine:
         knobs: EngineKnobs,
         nodata_anchor_exempt_mask: Optional[np.ndarray] = None,
     ):
-        """``knobs`` are the case's (:class:`EngineKnobs`); ``nodata_anchor_exempt_mask``
-        is the per-edge exemption from the no-data anchor, data and no knob."""
         self.acc_struct  = acc_struct
         self._builders:  list[BaseConstraintBuilder] = []
         self._registry   = ConstraintRunRegistry(storage_dir)
@@ -117,6 +125,13 @@ class ConstraintEngine:
         self._pin_exclude_sectors  = tuple(knobs.pin_exclude_sectors)
 
     def register(self, builder: BaseConstraintBuilder) -> None:
+        """Append a builder; builders run in registration order.
+
+        Parameters
+        ----------
+        builder : BaseConstraintBuilder
+            The builder to register.
+        """
         self._builders.append(builder)
 
     def run(
@@ -132,22 +147,43 @@ class ConstraintEngine:
         stage_config: Optional[dict] = None,
         diag_year:    Optional[str] = None,
     ) -> ConstraintRun:
-        """
-        Build G once, then assemble c(t) / sigma_c(t) for each timestep.
+        """Build G once, then assemble c(t) / sigma_c(t) for each timestep.
 
         Parameters
         ----------
-        agg_result  : AggregationResult with f_agg and sigma_agg
-        timesteps   : ordered list of time labels (strings or ints)
-        agg_id      : provenance identifier for the agg_result. If empty and
-                      ``agg_result._imp_run_id`` is set (i.e. the result came
-                      out of ImputationRunRegistry.register/load), that run_id
-                      is used automatically.
-        run_id      : explicit run ID; auto-generated if None
-        persist     : if True, save to registry
-        diag_plot   : if True, generate and save ConstDiagnostic figures to
-                      {storage_dir}/{run_id}/diag/ after the run
-        diag_year   : the year ``diag_plot`` focuses on (default ``timesteps[0]``)
+        agg_result : AggregationResult
+            The aggregation with ``f_agg`` and ``sigma_agg``; neither may hold a NaN.
+        timesteps : list
+            Ordered time labels (strings or ints).
+        agg_id : str, default ""
+            Provenance identifier for ``agg_result``. If empty and
+            ``agg_result._imp_run_id`` is set (the result came out of
+            ``ImputationRunRegistry.register`` or ``load``), that run id is used.
+        run_id : str or None, default None
+            Explicit run id; generated if ``None``.
+        label : str, default ""
+            A free label stored on the run.
+        persist : bool, default True
+            Save the run to the registry.
+        diag_plot : bool, default False
+            Generate and save the ``ConstDiagnostic`` figures to
+            ``{storage_dir}/{run_id}/diag/`` after the run.
+        parents : dict or None, default None
+            The upstream provenance recorded in the sidecar.
+        stage_config : dict or None, default None
+            The stage configuration recorded in the sidecar.
+        diag_year : str or None, default None
+            The year ``diag_plot`` focuses on; ``timesteps[0]`` when ``None``.
+
+        Returns
+        -------
+        ConstraintRun
+            The matrix ``G``, its per-year blocks and the per-year ``c`` and ``σ_c``.
+
+        Raises
+        ------
+        ValueError
+            If ``agg_result`` holds a NaN in ``f_agg`` or ``sigma_agg``.
         """
         if not agg_id:
             agg_id = getattr(agg_result, "_imp_run_id", None) or ""

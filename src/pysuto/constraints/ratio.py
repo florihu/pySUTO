@@ -74,7 +74,7 @@ def _ratio_struct_cols(num: dict, denom: dict) -> dict:
 
 
 def _relative_sigma(sigma: float, r: float, param_id: str | None) -> float:
-    """σ in ratio units (``ParamRow.sigma``) → the relative σ_r = σ/|r| (#29).
+    """σ in ratio units (``ParamRow.sigma``) → the relative σ_r = σ/|r|.
 
     At a prior that sits on the ratio the symmetric scale
     ``max(Σ|a₀,num|, |r|·Σ|a₀,denom|)`` is |r|·Σ|a₀,denom|, so only σ/|r| gives the
@@ -93,40 +93,42 @@ def _relative_sigma(sigma: float, r: float, param_id: str | None) -> float:
 
 
 class RatioConstraintBuilder(BaseConstraintBuilder):
-    """
-    Soft equality ratio constraint: a_i − r · a_j = ε_k
+    """Build soft equality ratio constraints: a_i − r · a_j = ε_k.
 
     Loaded from the same params CSV schema as ParamSource.
     The CSV uncertainty modes (sd / min_max / pedigree) state σ in *ratio units*;
-    :meth:`from_csv` divides it by |r| into the *relative* σ_r each pair carries
-    and :class:`~pysuto.constraints.activation.RatioSigma` rescales that to flow
+    :meth:`from_csv` divides it by ``|r|`` into the *relative* σ_r each pair carries
+    and ``RatioSigma`` (``pysuto.constraints.activation``) rescales that to flow
     space in each year symmetrically
-    (Gauss–Newton linearization of the log-ratio error model at the prior, REP
-    analysis_opt_20260611_075036 §8.2, where σ_log = σ/r):
+    (Gauss–Newton linearization of the log-ratio error model at the prior, where
+    σ_log = σ/r)::
 
         σ_c = max(σ_r, sigma_rel_floor) · max(Σ|a₀,num|, |r|·Σ|a₀,denom|, scale_abs_floor)
 
     Net-stock rows (``scale_mode="denominator"``, r = 0) keep σ_r in ratio units:
     their scale is the denominator alone, which the ratio is already relative to.
+
+    Parameters
+    ----------
+    pairs : list
+        Ratio ``Relation`` objects (numerator edges first, ``n_num`` of them;
+        denominator coefficients −r; ``sigma`` = relative σ_r = ``σ/|r|``, in ratio
+        units on ``scale_mode="denominator"`` rows).
+    sigma_rel_floor : float
+        Lower bound on σ_r (caps ``|z|`` at 1/floor on a 100 % ratio violation).
+    scale_abs_floor : float
+        Lower bound on the flow-space scale (tonnage), so both-zero-prior pairs keep
+        a finite σ_c.
+    hard : bool, default False
+        Emit hard equalities (``σ_c = 0``) instead of soft rows — for a relation that
+        defines an edge nothing else observes (the stripping ratio of the waste-rock
+        satellite, ADR 0038).
     """
 
     def __init__(self, pairs: list[Relation],
                  sigma_rel_floor: float,
                  scale_abs_floor: float,
                  hard: bool = False):
-        """
-        pairs : list of ratio :class:`~pysuto.relation.relation.Relation` objects
-            (numerator edges first, ``n_num`` of them; denominator coefficients −r;
-            ``sigma`` = relative σ_r = σ/|r|, in ratio units on scale_mode="denominator"
-            rows)
-        sigma_rel_floor : lower bound on σ_r (caps |z| at 1/floor on a 100 %
-            ratio violation).
-        scale_abs_floor : lower bound on the flow-space scale (tonnage), so
-            both-zero-prior pairs keep a finite σ_c.
-        hard : emit hard equalities (``σ_c = 0``) instead of soft rows — for a
-            relation that defines an edge nothing else observes (the stripping
-            ratio of the waste-rock satellite, ADR 0038).
-        """
         self._pairs = pairs
         self._hard = bool(hard)
         self._sigma_rel_floor = float(sigma_rel_floor)
@@ -144,19 +146,43 @@ class RatioConstraintBuilder(BaseConstraintBuilder):
         hard: bool = False,
         covered: np.ndarray | None = None,
     ) -> "RatioConstraintBuilder":
-        """
-        Load from params CSV (same schema as ParamSource.from_params).
-        Resolves A→B edge pairs and computes the relative σ_r = σ/|r| from unc_type
-        (σ in ratio units, as ``ParamRow.sigma`` returns it). Raises ``ValueError``
-        on a zero ratio with σ > 0, and on a soft row with no σ rule (``unc_type`` empty).
+        """Load the pairs from a params CSV (same schema as ParamSource.from_params).
 
-        ``mask`` (optional): name of a mask in ``acc_struct.masks``. Pairs
-        where either edge falls outside the mask are dropped.
+        Resolves A→B edge pairs and computes the relative ``σ_r = σ/|r|`` from
+        ``unc_type`` (σ in ratio units, as ``ParamRow.sigma`` returns it).
 
-        ``covered`` (optional): per-edge feed coverage (``agg_result.coverage``). A
-        net-stock row (``param_type == "stock_bound"``) is centred at zero, so where
-        a feed reports its stock-change leg (the numerator, b side) it would pull that
-        report toward zero: no row is emitted there (#98, ADR 0040 am.).
+        Parameters
+        ----------
+        path : str
+            The params CSV.
+        acc_struct : AccountingStructure
+            The structure the selectors are resolved against.
+        mask : str or None, default None
+            The name of a mask in ``acc_struct.masks``. Pairs where either edge falls
+            outside the mask are dropped. ``None`` applies no mask.
+        sigma_rel_floor : float
+            Lower bound on σ_r.
+        scale_abs_floor : float
+            Lower bound on the flow-space scale.
+        hard : bool, default False
+            Emit hard equalities instead of soft rows.
+        covered : numpy.ndarray or None, default None
+            Per-edge feed coverage (``agg_result.coverage``). A net-stock row
+            (``param_type == "stock_bound"``) is centred at zero, so where a feed
+            reports its stock-change leg (the numerator, b side) it would pull that
+            report toward zero: no row is emitted there (ADR 0040 am.). ``None``
+            suppresses no row.
+
+        Returns
+        -------
+        RatioConstraintBuilder
+            The builder holding the pairs.
+
+        Raises
+        ------
+        ValueError
+            If a row has a zero ratio with σ > 0, or is a soft row with no σ rule
+            (``unc_type`` empty).
         """
         resolver = ParamRelationResolver(acc_struct)
         ei_idx = expand_edge_index(acc_struct.edge_index, acc_struct.node_index).set_index("edge_id")
@@ -280,10 +306,23 @@ class RatioConstraintBuilder(BaseConstraintBuilder):
                    hard=hard)
 
     def build(self, acc_struct) -> ConstraintBlock:
-        """The rows of the pairs. A soft row takes its σ_c from the prior in each year
-        (:class:`~pysuto.constraints.activation.RatioSigma`) and is switched off in the
+        """Build the rows of the pairs.
+
+        A soft row takes its σ_c from the prior in each year
+        (``RatioSigma``) and is switched off in the
         other years; a hard equality holds in every year's solve it appears in (its edges
-        are year-local), like the mass balances: no σ scaling, no switch-off."""
+        are year-local), like the mass balances: no σ scaling, no switch-off.
+
+        Parameters
+        ----------
+        acc_struct : AccountingStructure
+            The structure the rows are emitted for.
+
+        Returns
+        -------
+        ConstraintBlock
+            The rows of the pairs.
+        """
         if self._hard or not self._pairs:
             block = emit(self._pairs, acc_struct.n_edges)
         else:
@@ -327,18 +366,22 @@ def _band(variant, num_edges, den_edges, bl: float, bu: float, *, time, valuatio
 
 
 class RatioBoundBuilder(BaseConstraintBuilder):
-    """
-    Hard ratio bound (le) constraints from the same params CSV.
+    """Build hard ratio bound (le) constraints from the same params CSV.
 
     For each row with a finite value_min / value_max (the ratio band; bound_lower and
     bound_upper are read by nobody):
-      Upper: a_i − r_u · a_j ≤ 0  →  G row: +1 at edge_i, −r_u at edge_j
-      Lower: −a_i + r_l · a_j ≤ 0 →  G row: −1 at edge_i, +r_l at edge_j
+
+    * Upper: ``a_i − r_u · a_j ≤ 0``, the G row is +1 at edge_i and −r_u at edge_j.
+    * Lower: ``−a_i + r_l · a_j ≤ 0``, the G row is −1 at edge_i and +r_l at edge_j.
+
+    Parameters
+    ----------
+    relations : list
+        The band rows (hard ``le`` ``Relation`` objects), in row order: per param row and
+        (pair | bucket) its upper bound, then its lower bound.
     """
 
     def __init__(self, relations: list[Relation]):
-        """relations : the band rows (hard ``le`` ratio relations), in row order: per
-        param row and (pair | bucket) its upper bound, then its lower bound."""
         self._relations = relations
 
     @classmethod
@@ -349,6 +392,29 @@ class RatioBoundBuilder(BaseConstraintBuilder):
         mask: str | None = None,
         kind: str = "unknown",
     ) -> "RatioBoundBuilder":
+        """Load the ratio bands from a params CSV.
+
+        Parameters
+        ----------
+        path : str
+            The params CSV.
+        acc_struct : AccountingStructure
+            The structure the selectors are resolved against.
+        mask : str or None, default None
+            The name of a mask in ``acc_struct.masks``; ``None`` applies no mask.
+        kind : str, default "unknown"
+            The ``ratio_kind`` recorded on each row.
+
+        Returns
+        -------
+        RatioBoundBuilder
+            The builder holding the band rows.
+
+        Raises
+        ------
+        ValueError
+            If ``mask`` is not in ``acc_struct.masks``.
+        """
         resolver = ParamRelationResolver(acc_struct)
 
         if mask is not None:
@@ -450,8 +516,21 @@ class RatioBoundBuilder(BaseConstraintBuilder):
         return cls(rels)
 
     def build(self, acc_struct) -> ConstraintBlock:
-        """The band rows, switched off in every year but their own: the hard inequality
-        ``A x ≤ BOUND_C_INACTIVE`` of another year's row holds for any feasible x."""
+        """Build the band rows, switched off in every year but their own.
+
+        The hard inequality ``A x ≤ BOUND_C_INACTIVE`` of another year's row holds for
+        any feasible x.
+
+        Parameters
+        ----------
+        acc_struct : AccountingStructure
+            The structure the rows are emitted for.
+
+        Returns
+        -------
+        ConstraintBlock
+            The band rows.
+        """
         block = emit(self._relations, acc_struct.n_edges, gated=True)
         if self._relations:
             _log.info("RatioBoundBuilder.build: %d rows", len(self._relations))
