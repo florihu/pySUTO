@@ -36,13 +36,13 @@ class FeedDiagnostics:
         Short feed identifier.
     acc_id : str
         Accounting structure id for titles.
-    raw_df : DataFrame
+    raw_df : pandas.DataFrame
         Raw input table; must have the columns ``Value``, ``Year`` and ``Region``.
     ct : ConcordanceTable
         Must have ``.tab``, ``.unmatched_raw_rows``, ``.n_src_edges`` and
         ``.n_root_edges``; ``.unit``, the feed's valuation label, when it has one,
         else ``"kt"``.
-    F_src : ndarray
+    F_src : numpy.ndarray
         Source-edge flow vector, shape ``(n_src_edges,)``.
     result : PropagationResult
         Must have ``.cv_root``, ``.cv_src`` and ``.F_root``.
@@ -103,11 +103,11 @@ class FeedDiagnostics:
 
         Parameters
         ----------
-        odir : str, optional
+        odir : str, default ``"data/proc/diagnostics"``
             The output directory.
-        show : bool, optional
+        show : bool, default ``False``
             Show the figure interactively.
-        dpi : int, optional
+        dpi : int, default ``150``
             The resolution of the saved PNG.
 
         Returns
@@ -146,7 +146,7 @@ class FeedDiagnostics:
         Returns
         -------
         str
-            The block, also printed to stdout.
+            The text that was printed.
         """
         raw_df     = self.raw_df
         total      = len(raw_df)

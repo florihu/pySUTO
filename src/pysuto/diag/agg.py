@@ -47,9 +47,9 @@ class AggDiagnostic:
         ``feed_ids`` (Stage 1 per-feed observations).
     acc_struct : AccountingStructure, optional
         The structure whose edge times stratify the per-feed distributions by year.
-    label : str, optional
+    label : str, default ``""``
         Label for figure titles and output filenames.
-    year : str or None, optional
+    year : str or None, default ``"1995"``
         The year the distribution panels restrict to; ``None`` pools every year.
     """
 
@@ -100,9 +100,9 @@ class AggDiagnostic:
         ----------
         odir : str, optional
             The output directory; nothing is saved when ``None``.
-        show : bool, optional
+        show : bool, default ``False``
             Show the figures interactively.
-        dpi : int, optional
+        dpi : int, default ``150``
             The resolution of the saved PNGs.
 
         Returns
@@ -138,12 +138,12 @@ class AggDiagnostic:
         return paths
 
     def summary(self) -> str:
-        """Print a one-block text summary of f, σ, CV and outliers.
+        """Print a one-block text digest of f, σ, CV and outliers.
 
         Returns
         -------
         str
-            The block, also printed to stdout.
+            The text that was printed.
         """
         f_agg     = self._f_agg
         sigma_agg = self._sigma_agg

@@ -1,7 +1,7 @@
 """
 toy.py
 ======
-The **toy case** (#59): the case declaration and the runner of a small synthetic case of
+The **toy case**: the case declaration and the runner of a small synthetic case of
 the fictional metal **orium**, the part a case of your own copies. The generator (the
 planted truth, the three synthetic feeds, the planted defect) is
 :mod:`pysuto.tutorial.toy_world`; the scoring against the truth and the exercise hooks
@@ -10,21 +10,24 @@ are :mod:`pysuto.tutorial.toy_score`.
 :data:`CASE` declares the knobs, the cascade, the terminal imputers and the builders;
 :class:`ToyRun` runs its six stages into a run tree the caller chooses.
 
-Stage 2 runs copper's cascade order, ``trade → network → conc``. The per-pair Milling
-recovery relation is closed by the network (``network_backward``, from the Bureau's
-concentrate output), so a per-pair ``eff`` fill after the network would write no edge
-here, as none did in copper (where it was dropped): it is not registered.
+Stage 2 runs the reference case's cascade order, ``trade → network → conc``. The
+per-pair Milling recovery relation is closed by the network (``network_backward``,
+from the Bureau's concentrate output), so a per-pair ``eff`` fill after the network
+would write no edge here, as none did in the reference case (where it was dropped):
+it is not registered.
 
 Limitations, stated once
 ------------------------
-* **Its own labels** (ADR 0034, #123). The toy declares ``Gross`` and ``Content`` as its
+* **Its own labels** (ADR 0034). The toy declares ``Gross`` and ``Content`` as its
   valuations and ``Raw``, ``Sec`` and ``Demand`` as its boundary subs, bound to the
   framework's roles in ``ACC_SPEC`` (a ``role`` on each ``SB`` sector and each valuation);
-  they are defined once, beside ``ACC_SPEC``, and none of copper's labels appears here.
+  they are defined once, beside ``ACC_SPEC``, and none of the reference case's labels
+  appears here.
 * **Non-negativity rows, no other hard band** (ADR 0039). ``FlowBoundsBuilder`` is
   registered, so every unsigned edge carries ``-a ≤ 0``; no ``RatioBoundBuilder`` is
-  (the pooled recovery bands are copper's). Stage 4 runs an interior point, and Stage 5
-  reads the active set as it does on copper (ADR 0044): a flow held at its bound has
+  (the pooled recovery bands belong to the reference case). Stage 4 runs an interior
+  point, and Stage 5 reads the active set as it does on the reference case (ADR 0044):
+  a flow held at its bound has
   ``σ_a* = 0``. A posterior flow is negative only on the signed stock change
   (``Metal → Stock``, a draw-down), whose structural ``l`` is below zero and carries no
   row. :meth:`pysuto.diag.truth.TruthDiag.covered` counts an edge held at its bound as
@@ -36,7 +39,7 @@ Limitations, stated once
 
 Public API
 ----------
-``CASE`` — the toy as a :class:`pysuto.case.CaseSpec` (#124): the stage drivers run it
+``CASE`` — the toy as a :class:`pysuto.case.CaseSpec`: the pipeline steps run it
 with ``--case toy --data-dir <run_root>``; ``ToyImp``, ``ToyConst`` — its sections.
 :class:`ToyRun` — a chain in a run tree (a data dir with ``input/{acc, params}`` and
 ``proc/{acc, feed/registry, imp, const, opt, uncprop, psut}``) under a registry label and
@@ -119,31 +122,31 @@ class ToyImp(ImpSection):
         ``extra_config(ctx)`` returns what the imp sidecar records beyond the knobs.
     diag_year : str, optional
         The year of the Stage 2 diagnostics.
-    CASCADE_ORDER : tuple, optional
+    CASCADE_ORDER : tuple
         The order the cascade entries run in.
-    CASCADE_MAX_ITER : int, optional
+    CASCADE_MAX_ITER : int
         The cap on the group's passes.
-    MIN_FLOW_KT : float, optional
+    MIN_FLOW_KT : float
         The coverage threshold of the feed collector, in kt.
-    P_PROP : float, optional
+    P_PROP : float
         The Lp exponent.
-    Q_REG : float, optional
+    Q_REG : float
         The knee of the backward branch of the network and parametric fills.
-    ALPHA_MIN_REG : float, optional
+    ALPHA_MIN_REG : float
         The sensitivity floor of the inverse multiplier.
-    FLAT_SIGMA_HIGH : float, optional
+    FLAT_SIGMA_HIGH : float
         The σ of the noisy-zero flat prior and of the stripping fill.
-    TIME_WINDOW, TIME_MIN_OBS : int, optional
+    TIME_WINDOW, TIME_MIN_OBS : int
         The window of the time imputer and the observations it needs.
-    TIME_GAP_INFLATION : float, optional
+    TIME_GAP_INFLATION : float
         The σ inflation per year of gap.
-    TIME_METHOD : str, optional
+    TIME_METHOD : str
         The time imputer's method.
-    TIME_INTERPOLATE_ONLY : bool, optional
+    TIME_INTERPOLATE_ONLY : bool
         Fill only between observations.
-    NETWORK_CV_CAP : float, optional
+    NETWORK_CV_CAP : float
         The cap on the network fill's CV.
-    stock_sectors : tuple, optional
+    stock_sectors : tuple
         The sectors the network never writes.
     """
 
@@ -185,27 +188,27 @@ class ToyConst(ConstSection):
         Returns what the const sidecar records beyond the knobs.
     diag_year : str, optional
         The year of the Stage 3 diagnostics.
-    P_PROP : float, optional
+    P_PROP : float
         The Lp exponent.
-    SIGMA_A_CV_MIN, SIGMA_C_CV_MIN : float, optional
+    SIGMA_A_CV_MIN, SIGMA_C_CV_MIN : float
         The CV floors of σ_a and σ_c.
-    SIGMA_A_ABS_FLOOR, SIGMA_C_ABS_FLOOR : float, optional
+    SIGMA_A_ABS_FLOOR, SIGMA_C_ABS_FLOOR : float
         The absolute floors of σ_a and σ_c.
-    PRIOR_BOX_K : float, optional
+    PRIOR_BOX_K : float
         The width of the prior box; ``None`` sets none.
-    NODATA_ANCHOR_CV : float, optional
+    NODATA_ANCHOR_CV : float
         The CV of the no-data anchor.
-    NODATA_ANCHOR_EXCLUDE : tuple, optional
+    NODATA_ANCHOR_EXCLUDE : tuple
         The sectors spared from the no-data anchor.
-    PIN_FLAT_PRIOR_ZEROS : bool, optional
+    PIN_FLAT_PRIOR_ZEROS : bool
         Pin the zeros of a flat prior.
-    PIN_EXCLUDE_SECTORS : tuple, optional
+    PIN_EXCLUDE_SECTORS : tuple
         The sectors the pin spares.
-    DIAG_PLOT : bool, optional
+    DIAG_PLOT : bool
         Render the Stage 3 diagnostics.
-    RATIO_SIGMA_REL_FLOOR : float, optional
+    RATIO_SIGMA_REL_FLOOR : float
         The relative σ floor of the ratio rows.
-    RATIO_SCALE_ABS_FLOOR : float, optional
+    RATIO_SCALE_ABS_FLOOR : float
         The flow-space scale floor of the ratio rows, in kt.
     """
 
@@ -292,7 +295,7 @@ def imp_extra_config(ctx) -> dict:
 
 def builders(ctx) -> list:
     """The toy's constraint builders: hard mass balances (``massbal_scope``), soft
-    ``conc`` and ``eff`` ratio rows, the hard stripping ratio and copper's
+    ``conc`` and ``eff`` ratio rows, the hard stripping ratio and the reference case's
     non-negativity rows (``FlowBoundsBuilder``, ADR 0039); no scale totals, no
     ``RatioBoundBuilder``."""
     spec, acc = ctx.case.const, ctx.acc
@@ -337,7 +340,7 @@ def latest_run_id(registry, label: str = LABEL) -> str:
     ----------
     registry : object
         A run registry of the tree.
-    label : str, optional
+    label : str, default ``LABEL``
         The registry label.
 
     Returns
@@ -357,6 +360,25 @@ def latest_run_id(registry, label: str = LABEL) -> str:
                        f"run the stage first") from None
 
 def upstream_run_id(sidecar: dict, key: str) -> str:
+    """Return the upstream run a sidecar names under ``key``.
+
+    Parameters
+    ----------
+    sidecar : dict
+        A run's sidecar.
+    key : str
+        The ``parents.upstream`` key, such as ``"const_run_id"``.
+
+    Returns
+    -------
+    str
+        The run id.
+
+    Raises
+    ------
+    KeyError
+        If the sidecar names no such upstream run.
+    """
     value = sidecar.get("parents", {}).get("upstream", {}).get(key)
     if not value:
         raise KeyError(f"sidecar of {sidecar.get('run_id')!r} names no upstream {key!r}")
@@ -386,7 +408,7 @@ class ToyRun:
         The run tree: a data dir with ``input/{acc, params}`` and ``proc/``.
     case : CaseSpec, optional
         The case the chain runs; :data:`CASE` by default.
-    label : str, optional
+    label : str, default ``LABEL``
         The registry label of the chain's runs.
     """
 
@@ -475,7 +497,7 @@ class ToyRun:
             The feed to register.
         label : str
             The registry label.
-        seed : int, optional
+        seed : int, default ``SEED``
             The seed recorded in the feed run's sidecar.
 
         Returns
@@ -511,16 +533,16 @@ class ToyRun:
 
     @_locked("feed")
     def stage1(self, seed: int = SEED, coproduct: bool = False) -> "dict[str, str]":
-        """Run Stage 1: :func:`~pysuto.tutorial.toy_world.run_stage1` at the case's Lp exponent.
+        """Run Stage 1 at the case's Lp exponent, through ``toy_world.run_stage1``.
 
         The core chain only: a variant would write the core's feeds, so it raises
         :class:`ValueError`.
 
         Parameters
         ----------
-        seed : int, optional
+        seed : int, default ``SEED``
             The seed of the truth and the feeds.
-        coproduct : bool, optional
+        coproduct : bool, default ``False``
             Build the variant with a co-product.
 
         Returns
@@ -668,7 +690,7 @@ class ToyRun:
         ----------
         opt_run_id : str, optional
             The opt run to tabulate; the latest one when ``None``.
-        png : bool, optional
+        png : bool, default ``True``
             Write the Sankey PNG.
 
         Returns

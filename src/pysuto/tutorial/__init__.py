@@ -58,7 +58,7 @@ def copy_tutorial(dest) -> list:
     Raises
     ------
     FileExistsError
-        ``dest`` exists and is not an empty directory; nothing is written.
+        If ``dest`` exists and is not an empty directory; nothing is written.
     """
     dest = Path(dest)
     if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):

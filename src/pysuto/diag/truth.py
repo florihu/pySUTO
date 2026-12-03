@@ -53,7 +53,7 @@ def prior_z(a_star, a_prior, sigma_a) -> np.ndarray:
 
     Returns
     -------
-    ndarray
+    numpy.ndarray
         The defect ``z`` per edge.
     """
     return ((np.asarray(a_star, dtype=float) - np.asarray(a_prior, dtype=float))
@@ -68,28 +68,29 @@ class TruthDiag:
 
     Parameters
     ----------
-    estimates : dict[str, np.ndarray]
+    estimates : dict[str, numpy.ndarray]
         Stage name → per-edge estimate (NaN = not estimated), in stage order, e.g.
         ``feed``, ``aggregate``, ``prior``, ``reconciled``. ``reconciled`` (``a*``) is
         required for the calibration; ``prior`` and ``reconciled`` for the defect
         rank.
-    truth : np.ndarray
+    truth : numpy.ndarray
         The ground truth per edge.
-    sigma_post : np.ndarray or None
+    sigma_post : numpy.ndarray or None
         The posterior σ of ``a*`` per edge (Stage 5); ``None`` skips the calibration.
-    edge_meta : DataFrame
+    edge_meta : pandas.DataFrame
         ``acc.edge_meta``: ``edge_id``, ``from_/to_sector``, ``from_/to_region``,
         ``time``, ``valuation``, one row per edge in edge-id order.
-    sigma_prior : np.ndarray, optional
-        The prior σ the QP used per edge; needed for the defect rank.
-    planted : sequence of int
+    sigma_prior : numpy.ndarray, optional
+        The prior σ the QP used per edge; needed for the defect rank, which ``None``
+        skips.
+    planted : sequence of int, default ``()``
         Edge ids of planted defects, marked in the figures and the summary.
-    alpha : float
+    alpha : float, default ``0.05``
         The interval level, ``(1 − α)``.
     units : dict, optional
         Valuation → unit label (``{"Gross": "kt", "Content": "kt Content"}``); default
-        ``"kt <valuation>"`` for every valuation.
-    label : str
+        ``"kt <valuation>"`` for every valuation when ``None``.
+    label : str, default ``""``
         Figure title prefix.
     """
 
@@ -179,7 +180,7 @@ class TruthDiag:
 
         Returns
         -------
-        ndarray
+        numpy.ndarray
             The relative error per edge.
         """
         est = self.estimates[stage]
@@ -195,7 +196,7 @@ class TruthDiag:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             One row per stage with ``n_edges``, ``median``, ``p90`` and ``max``.
         """
         rows = []
@@ -218,7 +219,7 @@ class TruthDiag:
 
         Returns
         -------
-        ndarray
+        numpy.ndarray
             The standardised error; NaN where ``σ_a* = 0``.
         """
         a_star = self._require_posterior()
@@ -236,7 +237,7 @@ class TruthDiag:
 
         Returns
         -------
-        ndarray
+        numpy.ndarray
             A boolean per edge.
         """
         a_star = self._require_posterior()
@@ -255,13 +256,15 @@ class TruthDiag:
         return float(self.covered().mean())
 
     def defect_rank(self) -> pd.DataFrame:
-        """Return every edge's defect (:func:`~pysuto.diag.truth.prior_z`), largest ``|z|`` first.
+        """Return every edge's defect, largest ``|z|`` first.
+
+        The defect is :func:`~pysuto.diag.truth.prior_z`.
 
         The planted edges are flagged.
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             One row per edge with ``edge_id``, ``edge``, ``z`` and ``planted``.
 
         Raises
@@ -294,7 +297,7 @@ class TruthDiag:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Indexed by category and year.
         """
         em    = self.edge_meta
@@ -336,7 +339,7 @@ class TruthDiag:
         ----------
         odir : str
             The output directory.
-        show : bool, optional
+        show : bool, default ``False``
             Show the figures interactively.
 
         Returns
@@ -430,7 +433,7 @@ class TruthDiag:
         Returns
         -------
         str
-            The block, also printed to stdout.
+            The text that was printed.
         """
         bar   = "─" * 72
         lines = [bar, f"  TRUTH DIAGNOSTICS — {self.label or 'ground truth'}", bar,

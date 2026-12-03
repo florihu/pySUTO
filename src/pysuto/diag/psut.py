@@ -62,15 +62,15 @@ class SankeySpec:
     title : str, optional
         Figure title; ``None`` builds one from the view's provenance and adds the
         colour key of the link classes.
-    min_val : float, optional
+    min_val : float, default ``0.0``
         Links below this value (after summing) are dropped, together with any node
         they leave unconnected; this declutters a fine-grained table.
-    split_traded : bool, optional
+    split_traded : bool, default ``True``
         Draw a border-crossing use or final-use flow as its own link.
     unit : str, optional
         Label for the values in the hover text; ``None`` takes the view's
         ``unit_of(valuation)`` (``kt`` for gross, ``kt <label>`` for content).
-    layout : str, optional
+    layout : str, default ``"depth"``
         ``"depth"`` places nodes by longest-path depth (residual and input nodes
         beside their process); ``"auto"`` leaves the layout to Plotly.
     """
@@ -146,7 +146,7 @@ def sankey_tables(view: "TidyView", spec: Optional[SankeySpec] = None, *,
         A PSUT or a PIOT.
     spec : SankeySpec, optional
         What the Sankey shows; the defaults when ``None``.
-    with_dropped : bool, optional
+    with_dropped : bool, default ``False``
         Also return the value of the dropped links per block, so that the shown links
         plus it give the table's total.
 
@@ -368,11 +368,11 @@ def write_sankey(view: "TidyView", period: str, stem: str, *, html: bool = True,
         A period label of the view.
     stem : str
         The path of the files without extension.
-    html : bool, optional
+    html : bool, default ``True``
         Write ``stem`` + ``.html``.
-    png : bool, optional
+    png : bool, default ``True``
         Write ``stem`` + ``.png`` (1400 × 800 at scale 1.5).
-    strict_png : bool, optional
+    strict_png : bool, default ``False``
         Raise when the PNG cannot be written instead of skipping it.
 
     Returns
@@ -418,7 +418,7 @@ def export_world_sankeys(psut: "PSUT", periods: Sequence, figs_dir: str, *,
         The periods to draw.
     figs_dir : str
         The output directory; created when missing.
-    png : bool, optional
+    png : bool, default ``True``
         Also write a PNG per Sankey.
 
     Returns

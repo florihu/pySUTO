@@ -74,7 +74,7 @@ class ConstStatsDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The prior constraint table, with ``lhs_prior = G·a0`` and the residual.
         """
         td = self._timestep_data_for_year(year)

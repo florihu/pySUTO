@@ -121,8 +121,8 @@ class SolverStatsDiagnostic:
         disables the edge side: the constraint tables still work, :meth:`edge_frame`
         returns ``None`` and :meth:`edge_table` raises.
     years : sequence of str | "all", optional
-        The years :meth:`write` emits both deliverables for (default: the first
-        result year). The frames always cover every result year.
+        The years :meth:`write` emits both deliverables for; ``None`` gives the first
+        result year. The frames always cover every result year.
 
     Notes
     -----
@@ -200,7 +200,7 @@ class SolverStatsDiagnostic:
 
         Returns
         -------
-        DataFrame or None
+        pandas.DataFrame or None
             The edge frame; ``None`` when no ``edge_meta`` is available.
         """
         if self._edge_frame_cache is not None:
@@ -274,7 +274,7 @@ class SolverStatsDiagnostic:
 
         Returns
         -------
-        DataFrame or None
+        pandas.DataFrame or None
             The constraint frame; ``None`` when ``row_meta`` lacks ``time`` or ``type``
             (toy fixtures).
         """
@@ -384,7 +384,7 @@ class SolverStatsDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The edge table of the year.
 
         Raises
@@ -412,7 +412,7 @@ class SolverStatsDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The constraint table of the year.
         """
         cf = self.constraint_frame()
@@ -463,7 +463,7 @@ class SolverStatsDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The shares stacked, with the columns ``family, region, year, zsq, share,
             n_rows``; empty when no family frame exists.
         """
@@ -509,8 +509,8 @@ class SolverStatsDiagnostic:
         odir : str
             The output directory; created when missing.
         regions : sequence of str, optional
-            Restrict the ranking to rows touching these regions.
-        suffix : str, optional
+            Restrict the ranking to rows touching these regions; ``None`` keeps every row.
+        suffix : str, default ``""``
             Appended to each file name stem.
 
         Returns

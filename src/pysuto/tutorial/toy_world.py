@@ -53,7 +53,7 @@ Stage 1 records the seed in every feed run's sidecar.
 
 Public API
 ----------
-``ACC_SPEC``, ``ACC_REF``, :func:`build_acc` — the accounting structure (the #57 acc
+``ACC_SPEC``, ``ACC_REF``, :func:`build_acc` — the accounting structure (the acc
 spec) and its default build record; ``GROSS``, ``CONTENT``, ``RAW``, ``SEC``,
 ``DEMAND``, ``UNITS`` — its labels; ``SEED``, ``ACC_ID``, ``ACC_ID_COPRODUCT``,
 ``REGIONS``, ``YEARS``, ``FEED_IDS``.
@@ -123,8 +123,10 @@ SEC     = "Sec"       # boundary sub of secondary inputs and residual outputs
 DEMAND  = "Demand"    # boundary sub of final demand
 # The bureau feed Supply_Use column: each value mapped to the endpoint its rows classify.
 AUX_SIDES = {"Supply": "from", "Use": "to"}
+#: The unit label of each valuation: ``kt`` for gross mass, ``kt Content`` for content.
 UNITS   = {GROSS: "kt", CONTENT: f"kt {CONTENT}"}    # "kt" vs "kt Content" in every report
 
+#: The toy's accounting structure as a spec: sectors, supply, use and valuations.
 ACC_SPEC: dict = {
     "sectors": [
         {"name": "Deposit",     "entity": "SB",      "sub": RAW, "role": "nature"},
@@ -179,6 +181,7 @@ ACC_SPEC: dict = {
 # The ref :func:`build_acc` records when it is given no input-registry entry (a run tree
 # built by :func:`run_stage1` records the registry's entry instead, #124). ``code`` is a
 # hash of ACC_SPEC.
+#: The toy's default acc build record, an acc input entry.
 ACC_REF = {"id": ACC_ID, "version": 1,
            "code": hashlib.sha256(json.dumps(ACC_SPEC, sort_keys=True).encode()
                                   ).hexdigest()[:8]}
@@ -192,7 +195,7 @@ def acc_spec(coproduct: bool = False) -> dict:
 
     Parameters
     ----------
-    coproduct : bool, optional
+    coproduct : bool, default ``False``
         Build the co-product variant.
 
     Returns
@@ -222,7 +225,7 @@ def build_acc(storage_dir: PathLike, ref: Optional[dict] = None,
         The acc store.
     ref : dict, optional
         The acc input entry of the build record; ``ACC_REF`` when ``None``.
-    coproduct : bool, optional
+    coproduct : bool, default ``False``
         Build the co-product variant.
 
     Returns
@@ -264,6 +267,7 @@ _TRUTH_COLUMNS = ["time", "valuation", "from_region", "from_sector", "from_entit
                   "to_region", "to_sector", "to_entity", "value"]
 EDGE_KEY       = ["time", "valuation", "from_sector", "from_region", "to_sector",
                   "to_region"]
+#: The entity kind (``Process``, ``Flow`` or ``SB``) of each sector.
 ENTITY         = {s["name"]: s["entity"] for s in acc_spec(True)["sectors"]}
 
 
@@ -277,14 +281,14 @@ def truth(seed: int = SEED, coproduct: bool = False) -> pd.DataFrame:
 
     Parameters
     ----------
-    seed : int, optional
+    seed : int, default ``SEED``
         The seed of the year-to-year wiggle.
-    coproduct : bool, optional
+    coproduct : bool, default ``False``
         Build the co-product variant.
 
     Returns
     -------
-    DataFrame
+    pandas.DataFrame
         420 rows (480 with ``coproduct``), columns ``time, valuation, from_region,
         from_sector, from_entity, to_region, to_sector, to_entity, value`` (in ``UNITS``
         of the valuation).
@@ -370,14 +374,14 @@ def world_totals(ground_truth: Optional[pd.DataFrame] = None,
 
     Parameters
     ----------
-    ground_truth : DataFrame, optional
+    ground_truth : pandas.DataFrame, optional
         A frame like :func:`truth`'s; default ``truth(coproduct=coproduct)``.
-    coproduct : bool
+    coproduct : bool, default ``False``
         Which truth to build when ``ground_truth`` is not given.
 
     Returns
     -------
-    DataFrame
+    pandas.DataFrame
         One row per ``(time, valuation, from_sector, to_sector)``, columns ``time,
         valuation, from_sector, to_sector, unit, value`` (``unit`` from ``UNITS``).
     """
@@ -396,14 +400,14 @@ def truth_vector(frame: pd.DataFrame, acc: AccountingStructure) -> np.ndarray:
 
     Parameters
     ----------
-    frame : DataFrame
+    frame : pandas.DataFrame
         A frame like :func:`truth`'s.
     acc : AccountingStructure
         The structure whose edge ids index the result.
 
     Returns
     -------
-    ndarray
+    numpy.ndarray
         The values, length ``acc.n_edges``.
     """
     merged = acc.edge_meta[["edge_id"] + EDGE_KEY].merge(
@@ -489,7 +493,7 @@ class SyntheticFeed:
     ----------
     feed_id : str
         ``"survey"``, ``"bureau"`` or ``"customs"``.
-    raw : DataFrame
+    raw : pandas.DataFrame
         The feed's rows in its own vocabulary.
     maps : dict
         The five concordance maps.
@@ -502,7 +506,7 @@ class SyntheticFeed:
     ----------
     feed_id : str
         ``"survey"``, ``"bureau"`` or ``"customs"``.
-    raw : DataFrame
+    raw : pandas.DataFrame
         The feed's rows in its own vocabulary: ``Value``, ``Year``, ``Process``,
         ``Region`` and whatever else the feed needs (``FeedDiagnostics`` draws it).
     maps : dict
@@ -617,9 +621,9 @@ def make_feeds(ground_truth: pd.DataFrame, seed: int = SEED,
 
     Parameters
     ----------
-    ground_truth : DataFrame
+    ground_truth : pandas.DataFrame
         A frame like :func:`truth`'s.
-    seed : int, optional
+    seed : int, default ``SEED``
         The seed of the noise.
     planted_factor : float, optional
         Replaces the error's factor; ``1.0`` plants none.
@@ -824,7 +828,7 @@ def write_params(params_dir: PathLike, coproduct: bool = False) -> "dict[str, Pa
     ----------
     params_dir : str or path-like
         The params registry's folder.
-    coproduct : bool, optional
+    coproduct : bool, default ``False``
         Write the co-product variant.
 
     Returns
@@ -884,6 +888,19 @@ _PROC = ("acc", "imp", "const", "opt", "uncprop", "psut")
 
 
 def run_tree(run_root: PathLike) -> "dict[str, Path]":
+    """Return the directories of a run tree, creating them.
+
+    Parameters
+    ----------
+    run_root : str or path-like
+        The data dir.
+
+    Returns
+    -------
+    dict
+        ``{name: path}`` for ``acc``, ``imp``, ``const``, ``opt``, ``uncprop``,
+        ``psut``, ``feed`` and ``input``.
+    """
     root = Path(run_root)
     tree = {k: root / "proc" / k for k in _PROC}
     tree["feed"]  = root / "proc" / "feed" / "registry"
@@ -909,6 +926,18 @@ def is_coproduct(tree: dict) -> bool:
 
 
 def load_acc(tree: dict) -> AccountingStructure:
+    """Load the accounting structure of a run tree.
+
+    Parameters
+    ----------
+    tree : dict
+        The run tree (:func:`run_tree`).
+
+    Returns
+    -------
+    AccountingStructure
+        The co-product variant's structure when the tree holds it, else the core one.
+    """
     return acc_store.load(ACC_ID_COPRODUCT if is_coproduct(tree) else ACC_ID,
                                     storage_dir=str(tree["acc"]))
 
@@ -922,7 +951,7 @@ def write_inputs(run_root: PathLike, coproduct: bool = False) -> InputRegistries
     ----------
     run_root : str or path-like
         The data dir.
-    coproduct : bool, optional
+    coproduct : bool, default ``False``
         Lay out the co-product variant.
 
     Returns
@@ -1004,7 +1033,7 @@ def register_synthetic_feed(feed: SyntheticFeed, acc: AccountingStructure, acc_e
 @stage_timer()
 def run_stage1(run_root: PathLike, p: float, seed: int = SEED,
                coproduct: bool = False) -> "dict[str, str]":
-    """Run Stage 1: lay out the inputs, build the accounting structure, register the feeds.
+    """Run Stage 1: lay out the inputs, build the structure, register the feeds.
 
     The inputs come from :func:`write_inputs`, the accounting structure from the
     registered acc; the three synthetic feeds are registered at Lp exponent ``p``, each
@@ -1017,9 +1046,9 @@ def run_stage1(run_root: PathLike, p: float, seed: int = SEED,
         The data dir.
     p : float
         The Lp exponent.
-    seed : int, optional
+    seed : int, default ``SEED``
         The seed of the truth and the feeds.
-    coproduct : bool, optional
+    coproduct : bool, default ``False``
         Run the co-product variant.
 
     Returns
@@ -1067,7 +1096,7 @@ def edge_id(acc: AccountingStructure, from_sector: str, from_region: str,
     Raises
     ------
     KeyError
-        No edge or more than one matches.
+        If no edge or more than one matches.
     """
     em  = acc.edge_meta
     hit = em[(em["from_sector"] == from_sector) & (em["from_region"] == from_region)

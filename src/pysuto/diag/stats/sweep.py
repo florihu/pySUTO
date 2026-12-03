@@ -400,9 +400,9 @@ class SweepStatsDiagnostic:
     ----------
     sweep_run_id : str
         The ``sweep`` run.
-    root : str, optional
+    root : str, default ``"data/proc"``
         The ``data/proc`` directory holding the sweep, const and opt registries.
-    edges : DataFrame, optional
+    edges : pandas.DataFrame, optional
         The edge table, one row per global edge (row order = edge id), with at least
         ``sector_from``, ``sector_to``, ``category`` and ``valuation`` plus any column
         a selector reads; default from the base const run's accounting structure (the
@@ -410,9 +410,9 @@ class SweepStatsDiagnostic:
         ``sector_from→sector_to``). Categories run in chain order: by ``sector_from``,
         then ``sector_to``, in the structure's declared sector order (in a given table,
         the order the sectors first appear).
-    outcomes : sequence of object, optional
+    outcomes : sequence of object, default ``()``
         The declared ``Outcome``, ``MaxAbs`` and ``EveryCategory`` objects.
-    criteria : sequence of object, optional
+    criteria : sequence of object, default ``()``
         The declared ``Criterion`` objects.
     """
 
@@ -438,10 +438,24 @@ class SweepStatsDiagnostic:
     # ------------------------------------------------------------------
     @property
     def axes(self) -> list:
+        """Return the sweep's declared axes.
+
+        Returns
+        -------
+        list
+            The ``axes`` of the sweep declaration.
+        """
         return self.declaration["axes"]
 
     @property
     def mode(self) -> str:
+        """Return the sweep's mode.
+
+        Returns
+        -------
+        str
+            The ``mode`` of the sweep declaration.
+        """
         return self.declaration["mode"]
 
     def _solver(self) -> Solver:
@@ -689,12 +703,12 @@ class SweepStatsDiagnostic:
 
         Parameters
         ----------
-        refresh : bool, optional
+        refresh : bool, default ``False``
             Rebuild the frame instead of reading the cache.
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The points frame.
         """
         return self._get("points", refresh)
@@ -704,14 +718,14 @@ class SweepStatsDiagnostic:
 
         Parameters
         ----------
-        refresh : bool, optional
+        refresh : bool, default ``False``
             Rebuild the frame instead of reading the cache.
 
         Returns
         -------
-        DataFrame
-            One row per done point and category, in chain order: mass moved, pooled retention and
-            the base's (NaN for a category with a ``no_retention`` reason).
+        pandas.DataFrame
+            One row per done point and category, in chain order: mass moved, pooled
+            retention and the base's (NaN for a category with a ``no_retention`` reason).
         """
         return self._get("categories", refresh)
 
@@ -720,12 +734,12 @@ class SweepStatsDiagnostic:
 
         Parameters
         ----------
-        refresh : bool, optional
+        refresh : bool, default ``False``
             Rebuild the frame instead of reading the cache.
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             One row per done point, category and year.
         """
         return self._get("years", refresh)
@@ -735,12 +749,12 @@ class SweepStatsDiagnostic:
 
         Parameters
         ----------
-        refresh : bool, optional
+        refresh : bool, default ``False``
             Rebuild the frame instead of reading the cache.
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             One row per done point, retention outcome and year of its window: the outcome
             evaluated over that year alone (GLOSSARY.md "Year profile").
         """
@@ -751,7 +765,7 @@ class SweepStatsDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Per category: ``sector_from``, ``sector_to``, ``valuation`` and
             ``no_retention`` (``"signed"``, ``"zero prior"`` or ``""``).
         """
@@ -764,7 +778,7 @@ class SweepStatsDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Per outcome: measure, window, valuation (``"mixed"`` across several), the
             category whose pooled edges it is (``""`` for any other set), the smallest
             limit of the criteria that judge it and their items.
@@ -812,7 +826,7 @@ class SweepStatsDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The table, with each outcome's window.
         """
         t = sensitivity_table(self._done(), self.axes, self.outcomes(), self.mode)
@@ -824,7 +838,7 @@ class SweepStatsDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The per-year sensitivity table.
         """
         keys = ["index"] + [k for ax in self.axes for k in ax["keys"]]
@@ -836,8 +850,9 @@ class SweepStatsDiagnostic:
 
         Returns
         -------
-        DataFrame
-            Per criterion and done point: the largest ``|outcome|`` (``value``), the outcome
+        pandas.DataFrame
+            Per criterion and done point: the largest ``|outcome|`` (``value``), the
+            outcome
             that set it and whether the point meets the limit (a NaN never does).
         """
         done = self._done()
@@ -858,7 +873,7 @@ class SweepStatsDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Per criterion: its limit, the done points that meet it, and the worst point,
             the outcome that set it, that outcome's window and value.
         """

@@ -55,9 +55,9 @@ class ImpDiagnostic:
     acc_struct : optional
         AccountingStructure — required for Figure 2 (timeseries). If None,
         Figure 2 is skipped.
-    label : str, optional
+    label : str, default ``""``
         Label for figure titles and output filenames.
-    year : str or None, optional
+    year : str or None, default ``"1995"``
         The year the distribution panels focus on; ``None`` pools every year.
     """
 
@@ -140,11 +140,11 @@ class ImpDiagnostic:
         ----------
         run_id : str
             A run registered in ``storage_dir``.
-        storage_dir : str, optional
+        storage_dir : str, default ``"data/proc/imp"``
             The imputation registry's folder.
         acc_struct : AccountingStructure, optional
             Enables the time-series figure.
-        label : str, optional
+        label : str, default ``""``
             Label for figure titles; ``run_id`` when empty.
 
         Returns
@@ -172,9 +172,9 @@ class ImpDiagnostic:
         ----------
         odir : str, optional
             The output directory; nothing is saved when ``None``.
-        show : bool, optional
+        show : bool, default ``True``
             Show the figures interactively.
-        dpi : int, optional
+        dpi : int, default ``150``
             The resolution of the saved PNGs.
 
         Returns
@@ -271,12 +271,12 @@ class ImpDiagnostic:
         odir : str, optional
             The directory of ``cross_valuation_check.csv``; nothing is written when
             ``None``.
-        floor : float, optional
+        floor : float, default ``1e-06``
             Pairs below it are skipped, which suppresses near-zero noise pairs.
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The offending pairs with their masses, contents and implied concentration.
         """
         cols = ["from_sector", "from_region", "to_sector", "to_region", "time",
@@ -330,7 +330,7 @@ class ImpDiagnostic:
         Returns
         -------
         str
-            The block, also printed to stdout.
+            The text that was printed.
         """
         log_df  = self._log_df
         agg     = self.agg_result

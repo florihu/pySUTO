@@ -14,7 +14,8 @@ One row per edge × year of a persisted ``UncPropResult``, joined to the opt run
 * ``z``            — the standardised **defect** ``(a* − a_prior) / σ_a``;
 * ``weight``       — ``max(|a_prior|, |a*|)`` in kt: keeps both a deleted edge
   (``a* ≈ 0``) and an inflated zero seed (``a_prior = 0``) visible;
-* ``prior_class``  — **prior class** (from a feed / imputed / flat / zero-pinned),
+* ``prior_class``  — **prior class** (from a feed / imputed / flat / zero-pinned, i.e.
+  ``l = u = 0`` on a no-data edge, ADR 0013),
   ``"all"`` when no imputation run is supplied;
 * ``quadrant``     — prior-carried / confirmed / overruled / unexplained move,
   cut at :data:`KAPPA_CUT` and :data:`Z_CUT`;
@@ -27,7 +28,7 @@ One row per edge × year of a persisted ``UncPropResult``, joined to the opt run
   ``κ ≥`` :data:`CALIB_KAPPA_MIN` and not of prior class ``flat`` (a prior with
   no information of its own, up to σ_a = 1e6, has ``z ≈ 0`` by construction).
 
-Calibration (#87): :meth:`UncPropStatsDiagnostic.calibration` tabulates the tail
+Calibration: :meth:`UncPropStatsDiagnostic.calibration` tabulates the tail
 share ``|z/√κ| > 3`` (N(0, 1) expects :data:`CALIB_EXPECTED_SHARE`) and the
 quantiles :data:`CALIB_QUANTILES` of ``|z/√κ|`` per valuation × prior class;
 :meth:`~UncPropStatsDiagnostic.birge` the **Birge ratio** ``R = Σz²/dof`` per year
@@ -202,7 +203,7 @@ class UncPropStatsDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The all-years edge frame (columns in the module docstring).
         """
         if self._frame_cache is not None:
@@ -288,12 +289,12 @@ class UncPropStatsDiagnostic:
 
         Parameters
         ----------
-        frame : DataFrame
+        frame : pandas.DataFrame
             An :meth:`edge_frame`.
 
         Returns
         -------
-        Series
+        pandas.Series
             The trace contraction, indexed by year.
         """
         g = frame.assign(s2=frame["sigma_a"] ** 2, s2_star=frame["sigma_a_star"] ** 2) \
@@ -315,14 +316,14 @@ class UncPropStatsDiagnostic:
 
         Parameters
         ----------
-        frame : DataFrame
+        frame : pandas.DataFrame
             An :meth:`edge_frame`.
-        birge_ratio : float, optional
+        birge_ratio : float, default ``nan``
             The run's Birge ratio; NaN leaves the Birge-scaled shares NaN.
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             One row per valuation × prior class.
         """
         cut_birge = Z_CUT * np.sqrt(birge_ratio)
@@ -373,7 +374,7 @@ class UncPropStatsDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             One row per year and one for the run, with the counts, ``zsq_*``, ``dof``,
             ``birge_ratio``, ``z_alpha`` and ``z_alpha_birge``.
 
@@ -452,7 +453,7 @@ class UncPropStatsDiagnostic:
         return float(b.loc[b["year"] == "all", "birge_ratio"].iloc[0])
 
     def birge_interval(self, frame: pd.DataFrame, birge_ratio=None) -> pd.DataFrame:
-        """Return the Birge-scaled interval ``a* ± z_α·√R·σ_a*`` for every row of ``frame``.
+        """Return the Birge-scaled interval ``a* ± z_α·√R·σ_a*`` per row of ``frame``.
 
         ``R`` defaults to the run-level :meth:`birge_ratio`. The lower end clips at
         the edge's lower-bound row ``l`` the way Stage 5 clips the stored one
@@ -461,20 +462,20 @@ class UncPropStatsDiagnostic:
 
         Parameters
         ----------
-        frame : DataFrame
+        frame : pandas.DataFrame
             An :meth:`edge_frame`.
         birge_ratio : float, optional
             ``R``; the run-level :meth:`birge_ratio` when ``None``.
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The columns ``lower_birge`` and ``upper_birge`` on the index of ``frame``.
 
         Raises
         ------
         ValueError
-            On a scale-total ablation run.
+            If the run is a scale-total ablation run.
         """
         if self.ablation:
             raise ValueError("no Birge interval on a scale-total ablation run: its σ_a* "
@@ -498,16 +499,16 @@ class UncPropStatsDiagnostic:
 
     @staticmethod
     def contraction_summary(frame: pd.DataFrame) -> pd.DataFrame:
-        """Return the edge count and Σ weight (kt) per year × valuation × prior class × quadrant.
+        """Return the edge count and Σ weight (kt) per year, valuation, prior class, quadrant.
 
         Parameters
         ----------
-        frame : DataFrame
+        frame : pandas.DataFrame
             An :meth:`edge_frame`.
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             One row per combination, with ``n_edges`` and ``weight_kt``.
         """
         g = frame.groupby(["year", "valuation", "prior_class", "quadrant"],
@@ -534,12 +535,12 @@ class UncPropStatsDiagnostic:
 
         Parameters
         ----------
-        frame : DataFrame
+        frame : pandas.DataFrame
             An :meth:`edge_frame`.
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             One row per category.
         """
         need = ["from_sector", "to_sector", "valuation", "weight", "kappa",

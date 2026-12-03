@@ -79,7 +79,7 @@ class StatsDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The distribution stats and val counts per group; empty when the year has
             no edge.
         """
@@ -90,7 +90,7 @@ class StatsDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The distribution stats and val counts per group; empty when the year has
             no edge.
         """

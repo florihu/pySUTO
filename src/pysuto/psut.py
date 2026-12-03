@@ -8,7 +8,7 @@ as a **tidy edge table** — one row per directed edge per (period, valuation),
 every row classified into a PSUT **block** — together with the node label
 universe of the accounting structure it came from. The block matrices are
 pivot *views* of that table, reindexed onto the node universe so their labels
-are identical across periods (issues #18/#19, ADR 0037).
+are identical across periods (ADR 0037).
 
 The blocks ``S U Y E O P W`` (PIOLab / ADR 0007) are read off the endpoint
 entity kinds and, for the boundary blocks, the ``SB`` node's boundary role
@@ -35,8 +35,8 @@ Construction contract
 
 Time is a column of the table, never aggregated: :meth:`PSUT.periods`,
 :meth:`PSUT.latest` and :meth:`PSUT.at` select it. Region/sector
-**aggregation** is a pushforward on the table (:meth:`PSUT.aggregate`, issue
-#24): one concordance map per dimension applied to both facets, then a sum
+**aggregation** is a pushforward on the table (:meth:`PSUT.aggregate`):
+one concordance map per dimension applied to both facets, then a sum
 over every key column — ``period``, ``valuation``, ``block`` and the entity
 kinds never merge; ``keep_crossings=True`` stamps ``region_crossed`` before
 the relabel so the realized traded share survives a World collapse.
@@ -82,9 +82,9 @@ class OptimResultsLike(Protocol):
     ----------
     timestep : str
         The period label of the result.
-    F_opt : ndarray
+    F_opt : numpy.ndarray
         The solved edge values of the period.
-    cols_t : ndarray
+    cols_t : numpy.ndarray
         The global edge id of every ``F_opt`` entry.
     """
 
@@ -145,9 +145,9 @@ class PSUT(TidyView):
 
     Parameters
     ----------
-    table : DataFrame
+    table : pandas.DataFrame
         The tidy edge table (see ``Attributes``).
-    nodes : DataFrame
+    nodes : pandas.DataFrame
         The node universe the block views are labelled from.
     valuations : sequence of str
         Every valuation in the table.
@@ -160,11 +160,11 @@ class PSUT(TidyView):
 
     Attributes
     ----------
-    table : DataFrame
+    table : pandas.DataFrame
         One row per (period, edge): ``period, valuation, block, edge_id,
         from_region, from_sector, from_entity, to_region, to_sector, to_entity,
         val``. ``edge_id`` is the global edge id of the accounting structure.
-    nodes : DataFrame
+    nodes : pandas.DataFrame
         The node universe (``sector, entity, region, entity_sub, role``) the
         block views are labelled from.
     valuations, primary, valuation_units, provenance
@@ -314,7 +314,7 @@ class PSUT(TidyView):
             The opt run to load.
         timesteps : sequence, optional
             A subset of the run's timesteps; all of them when ``None``.
-        data_dir : str, optional
+        data_dir : str, default ``"data"``
             The data directory.
         primary : str, optional
             The valuation the views default to; the content valuation when ``None``.
@@ -424,7 +424,7 @@ class PSUT(TidyView):
             label (``'World'``).
         sector : dict, optional
             A sector concordance map.
-        keep_crossings : bool, optional
+        keep_crossings : bool, default ``False``
             Stamp ``region_crossed`` into the key before the relabel.
 
         Returns
@@ -519,7 +519,7 @@ class PSUT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The block matrix.
 
         Raises
@@ -548,7 +548,7 @@ class PSUT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Rows ``(region, process)``, columns ``(region, flow)``.
         """
         return self.block("S", period, valuation)
@@ -565,7 +565,7 @@ class PSUT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Rows ``(region, flow)``, columns ``(region, process)``.
         """
         return self.block("U", period, valuation)
@@ -582,7 +582,7 @@ class PSUT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Rows ``(region, flow)``, columns ``(region, final_demand)``.
         """
         return self.block("Y", period, valuation)
@@ -599,7 +599,7 @@ class PSUT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Rows ``(region, nature)``, columns ``(region, process)``.
         """
         return self.block("E", period, valuation)
@@ -616,7 +616,7 @@ class PSUT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Rows ``(region, secondary)``, columns ``(region, process)``.
         """
         return self.block("O", period, valuation)
@@ -633,7 +633,7 @@ class PSUT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Rows ``(region, process)``, columns ``(region, secondary)``.
         """
         return self.block("P", period, valuation)
@@ -650,7 +650,7 @@ class PSUT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Rows ``(region, process)``, columns ``(region, nature)``.
         """
         return self.block("W", period, valuation)
@@ -680,7 +680,7 @@ class PSUT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             One row per (period, edge template) with ``val_<numerator>``,
             ``val_<denominator>`` and ``conc`` (NaN where the denominator is zero).
 
@@ -737,9 +737,9 @@ class PSUT(TidyView):
 
         Parameters
         ----------
-        construct : str, optional
+        construct : str, default ``"market_share"``
             The construct: ``'market_share'``.
-        level : str, optional
+        level : str, default ``"Z"``
             The last level to build: ``'Z'``, ``'A'`` or ``'L'``.
 
         Returns

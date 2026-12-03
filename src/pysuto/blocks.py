@@ -59,6 +59,7 @@ FINAL_DEMAND = Axis("SB",      BoundaryRole.FINAL_DEMAND.value,   "final_demand"
 
 # block ← (row axis, column axis); an edge belongs to the block whose row axis
 # holds its source and whose column axis holds its target.
+#: The seven blocks, each as ``(row axis, column axis)``: an :class:`Axis` pair.
 BLOCK_AXES = {
     "S": (PROCESS,   FLOW),
     "U": (FLOW,      PROCESS),
@@ -76,7 +77,7 @@ def classify_blocks(edge_meta: pd.DataFrame, roles: dict) -> pd.Series:
 
     Parameters
     ----------
-    edge_meta : DataFrame
+    edge_meta : pandas.DataFrame
         One row per edge, with ``from_entity``, ``to_entity``, ``from_sector`` and
         ``to_sector``.
     roles : dict
@@ -84,7 +85,7 @@ def classify_blocks(edge_meta: pd.DataFrame, roles: dict) -> pd.Series:
 
     Returns
     -------
-    Series
+    pandas.Series
         The block label per row, indexed like ``edge_meta``; ``None`` for an edge
         no block matches.
     """
@@ -108,7 +109,7 @@ def axis_labels(nodes: pd.DataFrame, axis: Axis) -> pd.MultiIndex:
 
     Parameters
     ----------
-    nodes : DataFrame
+    nodes : pandas.DataFrame
         The node universe, with ``entity``, ``role``, ``region`` and ``sector``.
     axis : Axis
         The side of a block.
@@ -143,18 +144,20 @@ def pivot(
 
     Parameters
     ----------
-    rows : DataFrame
+    rows : pandas.DataFrame
         The tidy rows to sum.
     row_labels, col_labels : pandas.MultiIndex
         The labels of the result's rows and columns.
-    index, columns : sequence of str, optional
-        The ``rows`` columns that key the result's rows and columns.
-    values : str, optional
+    index : sequence of str, default ``("from_region", "from_sector")``
+        The ``rows`` columns that key the result's rows.
+    columns : sequence of str, default ``("to_region", "to_sector")``
+        The ``rows`` columns that key the result's columns.
+    values : str, default ``"val"``
         The ``rows`` column that holds the values.
 
     Returns
     -------
-    DataFrame
+    pandas.DataFrame
         The matrix of shape ``len(row_labels)`` × ``len(col_labels)``.
     """
     if rows.empty:

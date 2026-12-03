@@ -1,7 +1,7 @@
 """
 toy_score.py
 ============
-The toy case scored against its truth, and the tutorial's exercise hooks (#60):
+The toy case scored against its truth, and the tutorial's exercise hooks:
 :func:`scoreboard` and :func:`soft_residuals` read the runs of a
 :class:`~pysuto.tutorial.toy.ToyRun`; ``check_<chapter>_<n>`` and :func:`solution` take a
 run tree (the notebooks' ``RUNS``). Tutorial-only: a case of your own has no ground truth.
@@ -69,7 +69,7 @@ def global_vector(per_t: dict, attr: str, n_edges: int) -> np.ndarray:
 
     Returns
     -------
-    ndarray
+    numpy.ndarray
         ``float64``; NaN on an edge no period covers.
     """
     out = np.full(n_edges, np.nan)
@@ -94,7 +94,7 @@ def soft_residuals(run: ToyRun, opt_run_id: Optional[str] = None) -> pd.DataFram
 
     Returns
     -------
-    DataFrame
+    pandas.DataFrame
         Columns ``kind`` (``"edge"`` / ``"row"``), ``edge_id`` (nullable ``Int64``, an
         edge's), ``constraint_id`` (``str``, a row's), ``time``, ``z``.
     """

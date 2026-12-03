@@ -5,7 +5,7 @@ Stage 6 — the physical input-output table (PIOT) as a construct family
 (ADR 0037): a **derived view** of a :class:`~pysuto.psut.PSUT`, built by
 ``PSUT.to_piot(construct, level)`` and never persisted on its own.
 
-Slice 5 (issue #25) ships the **market-share / industry-by-industry**
+This module ships the **market-share / industry-by-industry**
 construct at level ``'Z'`` — the **process network**: processes are nodes,
 commodity flows are edges. The market-share matrix ``D = S·q̂⁻¹`` gives each
 producer ``p`` its share of commodity ``f``; every use row ``f → q`` of the
@@ -15,13 +15,13 @@ producer → one identity edge), every final-use row ``f → d`` becomes
 process) and ``P``/``W`` (out of a process) are carried as they are —
 residual outputs are final outputs, never inter-process edges
 (Altimiras-Martin 2014, fn. 3). ``region_crossed`` travels with the row it
-came from. Levels ``'A'`` and ``'L'`` (issues #21/#22) add the industry-by-industry
+came from. Levels ``'A'`` and ``'L'`` add the industry-by-industry
 calculus on that network — ``x = Z·1 + y``, ``A = Z·x̂⁻¹``, ``L = (I−A)⁻¹``
 — and on top of it the consumption-based **footprints** and **embodied
 bilateral trade** of a boundary extension (``E`` extraction, ``O`` secondary
 input), the **ew-MFA headline indicators** (DE, imports, exports, PTB, DMI,
 DMC, RMC) per region, **output multipliers** and a two-factor **SDA** across
-periods. The product-by-product construct (``'suh_product'``, #20) raises
+periods. The product-by-product construct (``'suh_product'``) raises
 ``NotImplementedError``; with one producer per commodity the two
 constructs coincide.
 
@@ -74,7 +74,7 @@ def market_shares(psut: PSUT) -> pd.DataFrame:
 
     Returns
     -------
-    DataFrame
+    pandas.DataFrame
         One row per (period, valuation, producer, commodity) with ``share``.
     """
     S = psut.table[psut.table["block"] == "S"]
@@ -141,7 +141,7 @@ def market_share_network(psut: PSUT) -> tuple[pd.DataFrame, pd.DataFrame]:
 
     Returns
     -------
-    tuple of DataFrame
+    tuple of pandas.DataFrame
         ``(table, shares)``: the tidy edge table and the tidy ``D``.
     """
     shares  = market_shares(psut)
@@ -168,11 +168,11 @@ class PIOT(TidyView):
 
     Parameters
     ----------
-    table : DataFrame
+    table : pandas.DataFrame
         The tidy edge table of the process network.
-    nodes : DataFrame
+    nodes : pandas.DataFrame
         The node universe inherited from the PSUT.
-    shares : DataFrame
+    shares : pandas.DataFrame
         The market shares ``D`` in tidy form.
     construct : str
         How the table was built.
@@ -189,11 +189,11 @@ class PIOT(TidyView):
 
     Attributes
     ----------
-    table : DataFrame
+    table : pandas.DataFrame
         One row per directed edge of the process network (module docstring).
-    shares : DataFrame
+    shares : pandas.DataFrame
         The market shares ``D`` in tidy form (``market_shares``).
-    nodes : DataFrame
+    nodes : pandas.DataFrame
         The node universe inherited from the PSUT; ``Z`` is labelled from its
         Process rows, ``D`` from its Process and Flow rows.
     construct, level
@@ -249,9 +249,9 @@ class PIOT(TidyView):
         ----------
         psut : PSUT
             The table to derive from.
-        construct : str, optional
+        construct : str, default ``"market_share"``
             ``'market_share'``; ``'suh_product'`` raises ``NotImplementedError``.
-        level : str, optional
+        level : str, default ``"Z"``
             The last level to build: ``'Z'``, ``'A'`` or ``'L'``.
 
         Returns
@@ -299,7 +299,7 @@ class PIOT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Rows the supplying process ``p``, columns the using process ``q``, summed
             over commodities and over the domestic/traded split.
         """
@@ -322,7 +322,7 @@ class PIOT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Rows ``(region, process)``, columns ``(region, flow)``; each column sums
             to 1 where the commodity is supplied at all.
         """
@@ -352,7 +352,7 @@ class PIOT(TidyView):
 
         Returns
         -------
-        Series
+        pandas.Series
             The output per process, in the unit of ``valuation``
             (:meth:`~pysuto.tidyview.TidyView.unit_of`).
         """
@@ -379,7 +379,7 @@ class PIOT(TidyView):
 
         Returns
         -------
-        Series or DataFrame
+        pandas.Series or pandas.DataFrame
             The final demand, per ``by``.
 
         Raises
@@ -412,7 +412,7 @@ class PIOT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The matrix over processes, cached per (period, valuation).
         """
         self._require("A", "A()")
@@ -443,7 +443,7 @@ class PIOT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             The matrix over processes, cached per (period, valuation).
 
         Raises
@@ -478,7 +478,7 @@ class PIOT(TidyView):
 
         Parameters
         ----------
-        extension : str, optional
+        extension : str, default ``"E"``
             ``'E'`` for nature extraction, ``'O'`` for secondary input.
         period : str, optional
             A period label; the latest one when ``None``.
@@ -487,7 +487,7 @@ class PIOT(TidyView):
 
         Returns
         -------
-        Series
+        pandas.Series
             The intensity per process.
 
         Raises
@@ -518,19 +518,19 @@ class PIOT(TidyView):
 
         Parameters
         ----------
-        extension : str, optional
+        extension : str, default ``"E"``
             ``'E'`` for nature extraction, ``'O'`` for secondary input.
         period : str, optional
             A period label; the latest one when ``None``.
         valuation : str, optional
             A valuation; the primary one when ``None``.
-        by : str, optional
+        by : str, default ``"fd"``
             ``'fd'`` for each final-demand node, ``'region'`` summed per consuming
             region, ``None`` in total.
 
         Returns
         -------
-        Series or float
+        pandas.Series or float
             The footprint, in the unit of ``valuation``
             (:meth:`~pysuto.tidyview.TidyView.unit_of`).
 
@@ -562,7 +562,7 @@ class PIOT(TidyView):
 
         Parameters
         ----------
-        extension : str, optional
+        extension : str, default ``"E"``
             ``'E'`` for nature extraction, ``'O'`` for secondary input.
         period : str, optional
             A period label; the latest one when ``None``.
@@ -571,7 +571,7 @@ class PIOT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Rows the region where the ``extension`` enters the system, columns the
             region whose final demand embodies it, in the unit of ``valuation``
             (:meth:`~pysuto.tidyview.TidyView.unit_of`).
@@ -604,12 +604,12 @@ class PIOT(TidyView):
             A period label; the latest one when ``None``.
         valuation : str, optional
             A valuation; the primary one when ``None``.
-        extension : str, optional
+        extension : str, default ``"E"``
             ``'E'`` for nature extraction, ``'O'`` for secondary input.
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             One row per region, in the unit of ``valuation``
             (:meth:`~pysuto.tidyview.TidyView.unit_of`).
         """
@@ -651,13 +651,13 @@ class PIOT(TidyView):
 
         Returns
         -------
-        Series
+        pandas.Series
             The multiplier per process.
         """
         return self.L(period, valuation).sum(axis=0).rename("output_multiplier")
 
     def sda(self, period_a, period_b, valuation=None) -> pd.DataFrame:
-        """Return the two-factor structural decomposition of ``Δ(L·y) = L_b y_b − L_a y_a``.
+        """Return the two-factor decomposition of ``Δ(L·y) = L_b y_b − L_a y_a``.
 
         The change splits into a technology term (``ΔL·y``) and a final-demand term
         (``L·Δy``), the polar average of the two orderings, so the terms sum to ``dx``
@@ -673,7 +673,7 @@ class PIOT(TidyView):
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             One row per process with ``x_a``, ``x_b``, ``technology``,
             ``final_demand`` and ``dx``.
         """

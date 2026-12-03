@@ -114,7 +114,7 @@ class CoverageDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Rows ``(region, valuation, direction)``, columns the commodity sectors, cells
             the counts of ``has_val`` edges; empty when no edge has one Flow endpoint.
         """
@@ -133,7 +133,7 @@ class CoverageDiagnostic:
 
         Returns
         -------
-        DataFrame
+        pandas.DataFrame
             Rows ``(region, valuation, direction)``, columns the boundary roles, cells
             the counts of ``has_val`` edges; empty when no edge has one SB endpoint.
         """

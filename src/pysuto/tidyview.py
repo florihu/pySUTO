@@ -29,7 +29,7 @@ class Provenance:
 
     Parameters
     ----------
-    acc_id : str
+    acc_id : str, default ``""``
         The accounting structure's id; empty for a hand-built view.
     acc_ref : mapping
         The acc input entry the const run names; copied on construction.
@@ -37,7 +37,7 @@ class Provenance:
         The optimiser run; ``None`` for an in-memory handoff.
     const_run_id : str or None
         The constraint run; ``None`` for an in-memory handoff.
-    aggregation : sequence of dict
+    aggregation : sequence of dict, default ``()``
         The ``aggregate`` calls applied so far, oldest first.
 
     Attributes
@@ -86,9 +86,9 @@ class TidyView:
 
     Parameters
     ----------
-    table : DataFrame
+    table : pandas.DataFrame
         Carries at least ``period``, ``valuation``, ``block`` and ``val``.
-    nodes : DataFrame
+    nodes : pandas.DataFrame
         The node universe the views are labelled from.
     valuations : sequence of str
         Every valuation in the table.
@@ -113,9 +113,9 @@ class TidyView:
 
     Attributes
     ----------
-    table : DataFrame
+    table : pandas.DataFrame
         Carries at least ``period``, ``valuation``, ``block`` and ``val``.
-    nodes : DataFrame
+    nodes : pandas.DataFrame
         The node universe the views are labelled from.
     valuations, primary
         Every valuation in the table, and the one the views default to.
@@ -164,22 +164,58 @@ class TidyView:
 
     @property
     def acc_id(self) -> str:
+        """Return the accounting structure's id.
+
+        Returns
+        -------
+        str
+            The value of ``provenance.acc_id``.
+        """
         return self.provenance.acc_id
 
     @property
     def acc_ref(self) -> dict:
+        """Return the acc input entry the const run names.
+
+        Returns
+        -------
+        dict
+            The value of ``provenance.acc_ref``.
+        """
         return self.provenance.acc_ref
 
     @property
     def opt_run_id(self) -> Optional[str]:
+        """Return the optimiser run the view comes from.
+
+        Returns
+        -------
+        str or None
+            The value of ``provenance.opt_run_id``.
+        """
         return self.provenance.opt_run_id
 
     @property
     def const_run_id(self) -> Optional[str]:
+        """Return the constraint run the view comes from.
+
+        Returns
+        -------
+        str or None
+            The value of ``provenance.const_run_id``.
+        """
         return self.provenance.const_run_id
 
     @property
     def aggregation(self) -> list:
+        """Return the ``aggregate`` calls applied so far, oldest first.
+
+        Returns
+        -------
+        list
+            The steps of ``provenance.aggregation``; empty for the structure's own
+            resolution.
+        """
         return list(self.provenance.aggregation)
 
     def periods(self) -> list:
@@ -193,6 +229,13 @@ class TidyView:
         return sorted(self.table["period"].unique().tolist())
 
     def latest(self) -> str:
+        """Return the latest period label of the table.
+
+        Returns
+        -------
+        str
+            The last of :meth:`periods`.
+        """
         return self.periods()[-1]
 
     def resolve(self, period=None, valuation=None) -> tuple:

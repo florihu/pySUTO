@@ -153,7 +153,7 @@ class SolverDiag:
         The opt run: its year-local ``OptimResult`` per period, the assembled
         solution, the ``ConstraintRun`` the solver consumed (G, row_meta, a0,
         sigma_a, u, l, per-timestep c / sigma_c) and the σ conditioning it used.
-    label : str, optional
+    label : str, default ``""``
         Label for figure titles and output filenames.
     acc : AccountingStructure | None, optional
         The accounting structure (edge labels, edge templates). Pass it when
@@ -281,9 +281,15 @@ class SolverDiag:
         ----------
         opt_run_id : str
             The opt run.
-        output_dir, const_dir, imp_dir, feed_dir : str, optional
-            The opt, const, imputation and feed registries' folders.
-        label : str, optional
+        output_dir : str, default ``"data/proc/opt"``
+            The opt registry's folder.
+        const_dir : str, default ``"data/proc/const"``
+            The const registry's folder.
+        imp_dir : str, default ``"data/proc/imp"``
+            The imputation registry's folder.
+        feed_dir : str, default ``"data/proc/feed/registry"``
+            The feed registry's folder.
+        label : str, default ``""``
             Label for figure titles; ``opt_run_id`` when empty.
         acc : AccountingStructure, optional
             The structure; loaded lazily when ``None``.
@@ -467,7 +473,7 @@ class SolverDiag:
         Returns
         -------
         str
-            The block, also printed to stdout.
+            The text that was printed.
         """
         n = len(self._timesteps)
         statuses = [self._run.solution.periods[t].solver_status for t in self._timesteps]
@@ -537,9 +543,9 @@ class SolverDiag:
         timesteps : tuple[str, str, str] | None
             Columns of the timestep-scope figures (the rocket). ``None`` →
             ``(first, worst-Σz², last)``.
-        show : bool
+        show : bool, default ``False``
             Show the figures interactively.
-        dpi : int
+        dpi : int, default ``150``
             The resolution of the saved PNGs.
         plot_ids : list[str] | None
             Subset of registry ids to render. ``None`` (default) renders every
@@ -725,9 +731,9 @@ class SolverDiag:
         plot_ids : list[str] | None
             Subset of hueable ids to render. Default is every hueable id in
             :attr:`PLOTS`.
-        label : str
+        label : str, default ``"compare"``
             The filename prefix.
-        dpi : int
+        dpi : int, default ``150``
             The resolution of the saved PNGs.
         regions : list[str] | None
             Same region filter as :meth:`plot`.
@@ -892,8 +898,10 @@ class SolverDiag:
         return vals, tot, groups, colors
 
     def _unit(self, valuation) -> str:
-        """``kt CC`` for the acc's content valuation, ``kt`` otherwise (gross mass; the
-        unit when no acc is loaded, CLAUDE.md "Documentation & units")."""
+        """``kt <label>`` for the acc's content valuation, ``kt`` otherwise.
+
+        ``kt`` is the gross-mass unit, and the unit when no acc is loaded
+        (CLAUDE.md "Documentation & units")."""
         roles = getattr(self.acc, "valuation_roles", None)
         return "kt CC" if roles is not None and valuation == roles.content else "kt"
 

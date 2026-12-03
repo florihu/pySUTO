@@ -51,10 +51,10 @@ class ConstDiagnostic:
                                (soft constraints only)
         [0,1]  σ_c by year   — overlapping log₁₀ histograms, light→dark per timestep
                                (soft constraints only)
-        [1,0]  ``|ε₀|`` by row kind — log₁₀ histogram of ``|c − G·a₀|`` over the rows of the
-                               first timestep, coloured by row kind
-        [1,1]  ``|ε₀|`` vs ``|c|``   — log-log scatter of the sum anchors active at the focus
-                               year, coloured by anchor family
+        [1,0]  ``|ε₀|`` by row kind — log₁₀ histogram of ``|c − G·a₀|`` over the rows
+                               of the first timestep, coloured by row kind
+        [1,1]  ``|ε₀|`` vs ``|c|``   — log-log scatter of the sum anchors active at the
+                               focus year, coloured by anchor family
 
     Figure 4 — Sum-anchor residuals  (fig4_sum_residuals.png)
         Boxplot of log₁₀ ``|ε₀|`` per anchor family for the sum anchors active at the
@@ -65,7 +65,7 @@ class ConstDiagnostic:
     constraint_run : ConstraintRun
         Must have ``.G``, ``.row_meta``, ``.a0``, ``.sigma_a``, ``.timestep_data`` and
         ``.run_id``.
-    label : str, optional
+    label : str, default ``""``
         Label for figure titles and summary output.
     year : str, optional
         The focus year of the residual panels; the run's first timestep when ``None``.
@@ -108,7 +108,7 @@ class ConstDiagnostic:
         ----------
         run_dir : str
             The run's directory.
-        label : str, optional
+        label : str, default ``""``
             Label for figure titles and summary output.
         year : str, optional
             The focus year; the run's first timestep when ``None``.
@@ -161,9 +161,9 @@ class ConstDiagnostic:
         odir : str, optional
             The output directory; the run's ``diag/`` when this instance came from
             :meth:`from_saved`.
-        show : bool, optional
+        show : bool, default ``False``
             Show the figures interactively.
-        dpi : int, optional
+        dpi : int, default ``150``
             The resolution of the saved PNGs.
 
         Returns
@@ -203,7 +203,7 @@ class ConstDiagnostic:
         Returns
         -------
         str
-            The block, also printed to stdout.
+            The text that was printed.
         """
         cr  = self.cr
         rm  = cr.row_meta

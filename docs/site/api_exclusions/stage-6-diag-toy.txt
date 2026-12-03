@@ -1,1 +1,1 @@
-# Names of the unit 'Stage 6, diagnostics and toy' that the docstring check skips; the docstring ticket of the unit deletes these lines.
+# Names of the unit 'Stage 6, diagnostics and toy' that the docstring check skips; empty: every name passes.

@@ -9,7 +9,7 @@ Every number is read from the all-years edge frame of
 are), the standardised **defect** ``z = (a*−a_prior)/σ_a`` (whether they agree
 with the prior), **prior class** and the four κ–z quadrants (prior-carried /
 confirmed / overruled / unexplained move). The weight of an edge-year is
-``max(|a_prior|, |a*|)`` in kt of the edge's valuation (``kt CC``), so deleted and
+``max(|a_prior|, |a*|)`` in kt of the edge's valuation (``kt <label>``), so deleted and
 inflated edges both count.
 
 Plot catalogue — :attr:`UncPropDiag.PLOTS` is the registry (ids are stable)
@@ -25,7 +25,7 @@ Plot catalogue — :attr:`UncPropDiag.PLOTS` is the registry (ids are stable)
 * **UD-R-03** ``ud_r_03_shift_calibration`` — QQ plot of the standardised shift
   ``z/√κ`` against N(0, 1), one panel per prior class × valuation, over the
   calibrated edge-years (not bound-active, κ ≥ 0.01, not flat); reference lines
-  N(0, 1) and N(0, R) with the run's Birge ratio R (#87).
+  N(0, 1) and N(0, R) with the run's Birge ratio R.
 
 ``plot()`` also writes ``contraction_summary.csv`` (edge count and Σ weight per
 year × valuation × prior class × quadrant), ``calibration.csv`` (tail share and
@@ -82,7 +82,7 @@ def _symlog(z) -> np.ndarray:
 
 
 def _unit(valuation: str) -> str:
-    """The unit of a valuation's weights, named after it (``kt CC``); the
+    """The unit of a valuation's weights, named after it (``kt <label>``); the
     valuation-less ``"all"`` is plain ``kt``."""
     return "kt" if valuation == "all" else f"kt {valuation}"
 
@@ -125,13 +125,13 @@ class UncPropDiag:
         The opt run Stage 5 propagated (year-local on the block path).
     constraint_run : ConstraintRun
         The constraint run the opt run consumed.
-    label : str, optional
+    label : str, default ``""``
         Figure-title label.
     acc : AccountingStructure | None
         Edge labels and identities. Loaded lazily from ``constraint_run.acc_id``
         under ``acc_dir`` when omitted (several GB for a large structure); without it
         every edge is valuation ``"all"`` and its own identity.
-    acc_dir : str, optional
+    acc_dir : str, default ``"data/proc/acc"``
         Where the lazy load looks (default ``data/proc/acc``).
     imp_result : AggregationResult | None, optional
         The imputation run behind the const run (``coverage`` +
@@ -227,13 +227,19 @@ class UncPropDiag:
         ----------
         uncprop_run_id : str
             The uncprop run.
-        uncprop_dir, opt_dir, const_dir, imp_dir : str, optional
-            The registries' folders.
-        label : str, optional
+        uncprop_dir : str, default ``"data/proc/uncprop"``
+            The uncprop registry's folder.
+        opt_dir : str, default ``"data/proc/opt"``
+            The opt registry's folder.
+        const_dir : str, default ``"data/proc/const"``
+            The const registry's folder.
+        imp_dir : str, default ``"data/proc/imp"``
+            The imputation registry's folder.
+        label : str, default ``""``
             Label for figure titles.
         acc : AccountingStructure, optional
             The structure; loaded from ``acc_dir`` when ``None``.
-        acc_dir : str, optional
+        acc_dir : str, default ``"data/proc/acc"``
             Where ``acc`` is loaded from when not given.
 
         Returns
@@ -348,7 +354,7 @@ class UncPropDiag:
         Returns
         -------
         str
-            The block, also printed to stdout.
+            The text that was printed.
         """
         f  = self.stats.edge_frame()
         tc = self.stats.trace_contraction(f)
@@ -394,7 +400,7 @@ class UncPropDiag:
 
     def _calibration_lines(self) -> list[str]:
         """Summary lines of the shift calibration (per valuation × prior class) and
-        the Birge ratio (run and per year) with the scaled interval (#87)."""
+        the Birge ratio (run and per year) with the scaled interval."""
         st = self.stats
         lines: list[str] = []
         if st.ablation:
@@ -468,9 +474,9 @@ class UncPropDiag:
         odir : str | None
             Output directory. ``None`` → ``{uncprop_dir}/{uncprop_run_id}/diag``
             when built by :meth:`from_uncprop_id`; otherwise required.
-        show : bool
+        show : bool, default ``False``
             Show the figures interactively.
-        dpi : int
+        dpi : int, default ``150``
             The resolution of the saved PNGs.
         plot_ids : list[str] | None
             Subset of registry ids (rendered in registry order). An unknown id

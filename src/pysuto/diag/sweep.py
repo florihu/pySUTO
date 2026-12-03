@@ -7,8 +7,8 @@ Every number is read from :class:`pysuto.diag.stats.SweepStatsDiagnostic`: each 
 point scored against the base chain, the axes ranked (SRRC, or Spearman's ρ where the
 rank regression's R² is below 0.5) and sized (the swing) per outcome and per year, and
 the verdicts of the declared criteria (GLOSSARY.md "Pooled retention", "Swing",
-"Year profile", "Criterion"). The figures of one valuation (default ``CC``) cover its
-categories and outcomes only.
+"Year profile", "Criterion"). The figures of one valuation (the case's content
+valuation) cover its categories and outcomes only.
 
 Plot catalogue — :attr:`SweepDiag.PLOTS` (ids are stable; SW-R-03 is retired)
 ------------------------------------------------------------------------------
@@ -71,8 +71,8 @@ class SweepDiag:
     stats : SweepStatsDiagnostic
         The sweep's statistics, with its outcomes and criteria.
     valuation : str
-        The valuation of SW-R-04, SW-R-06 and the map's mass-moved column: the
-        case's content valuation.
+        The valuation whose categories and retention outcomes the figures plot and
+        whose mass moved the map shows; give the case's content valuation.
     """
 
     PLOTS: "dict[str, PlotSpec]" = {
@@ -167,7 +167,7 @@ class SweepDiag:
         ----------
         odir : str
             The output directory.
-        show : bool, optional
+        show : bool, default ``False``
             Show the figures interactively.
 
         Returns
@@ -468,7 +468,7 @@ class SweepDiag:
 
     # ------------------------------------------------------------------
     def summary(self) -> str:
-        """Summarise the sweep as a text block.
+        """Print the sweep as a text block.
 
         The block holds the verdicts, the top axis per ranked outcome with its swing,
         the categories without retention, the hard-row check and the failed points.
@@ -476,7 +476,7 @@ class SweepDiag:
         Returns
         -------
         str
-            The block.
+            The text that was printed.
         """
         df = self.stats.points_frame()
         lines = [f"sweep {self.stats.sweep_run_id}: {self.stats.mode}, {len(df)} point(s), "
