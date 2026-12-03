@@ -836,7 +836,8 @@ edges**. The substrate of the production-network **Sankey**. _Avoid_: calling it
 (defaults to product-by-product).
 
 **gPIOT** — the full **multi-regional** PIOT over (region × flow), whose `L` traces embodied/indirect flows
-across borders. _Avoid_: "global PIOT" for a single-region table.
+across borders. _Avoid_: "global PIOT" for a single-region table; "PMRIO" (physical multi-regional
+input-output model, a partner paper's word) for it.
 
 **Technical coefficients `A`** (uppercase) — the per-unit input-requirements matrix of the PIOT
 (`A = Z·x̂⁻¹` for the shipped industry-by-industry construct).

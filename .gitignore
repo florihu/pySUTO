@@ -34,6 +34,8 @@ scripts/obs
 .agents/
 plans/
 docs/ref/
+# deliverables for partner papers: co-authors' drafts and their builders (#298 repo scope)
+docs/deriv/
 leg/
 
 # VSCode settings (optional)
