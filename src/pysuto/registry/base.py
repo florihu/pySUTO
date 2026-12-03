@@ -6,10 +6,12 @@ base.py
 
 from __future__ import annotations
 
+import io
 import os
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from pysuto._platform import IN_BROWSER
 from pysuto._provenance import now_iso
 from ._sidecar import (
     RegistryEntry,
@@ -18,6 +20,23 @@ from ._sidecar import (
     json_load,
     make_run_id,
 )
+
+
+# JupyterLite's drive is the one file system where ``to_parquet(path)`` leaves a file of 0
+# bytes: pandas opens the path, lets pyarrow write to it by name, and then closes its own
+# empty handle last, which the drive writes back.
+def write_parquet(frame, path, **kwargs) -> None:
+    """Write ``frame`` to ``path`` as ``frame.to_parquet(path, **kwargs)`` does.
+
+    In the browser the bytes are made in memory and written once, so the file keeps them.
+    Raises ``OSError`` when the folder of ``path`` is missing.
+    """
+    if not IN_BROWSER:
+        frame.to_parquet(path, **kwargs)
+        return
+    buffer = io.BytesIO()
+    frame.to_parquet(buffer, **kwargs)
+    Path(path).write_bytes(buffer.getvalue())
 
 
 def pre_block_error(stage: str, run_id: str, missing: str) -> ValueError:

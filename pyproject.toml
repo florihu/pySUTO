@@ -57,7 +57,8 @@ dev = ["pytest", "sparse", "plotly>=6.3.0", "coverage", "vulture", "nbclient", "
 # The documentation site (docs/site/); Sphinx 9.2 needs Python >= 3.13.
 docs = ["sphinx>=9.2,<10", "myst-parser>=5,<6", "pydata-sphinx-theme>=0.24",
         "numpydoc>=1.9,<2", "myst-nb>=1.4,<2", "plotly>=6.3.0",
-        "sphinx-mathjax-offline>=0.0.2"]
+        "sphinx-mathjax-offline>=0.0.2", "jupyterlite-sphinx>=0.23,<0.24",
+        "jupyterlite-pyodide-kernel>=0.8.7,<0.9"]
 
 [project.scripts]
 pysuto = "pysuto.__main__:main"

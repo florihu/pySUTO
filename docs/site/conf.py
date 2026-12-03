@@ -26,6 +26,7 @@ from sphinx.util import logging
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
 import api_surface  # noqa: E402
+import docs_lite  # noqa: E402
 import docs_notebook  # noqa: E402
 import docs_site  # noqa: E402
 
@@ -157,6 +158,53 @@ def _add_download_link(app, doctree):
         refexplicit=True)
     section = doctree.next_node(nodes.section)
     section.insert(1, nodes.paragraph("", "", link))
+    section.insert(2, nodes.raw("", docs_lite.launch_markup(
+        target, LITE_UNAVAILABLE, docname.count("/")), format="html"))
+
+
+# ── Browser launch: a chapter opens in JupyterLite on the site's own Pyodide ──
+# ``jupyterlite-sphinx`` builds the JupyterLite app into ``lite/`` at the end of the build;
+# ``tools/docs_lite.py`` fills the folder it reads (``docs/site/lite/``): Pyodide and its
+# packages, the wheel of this commit and a copy of each chapter that starts with its install
+# cell. Nothing loads from another host (the build check below, ``lite_config_problems``).
+# A chapter that cannot run says why and has no button.
+extensions += ["jupyterlite_sphinx"]
+jupyterlite_dir               = os.path.join(REPO_ROOT, "docs", "site", "lite")
+jupyterlite_content_dir       = "docs/site/lite/contents"
+jupyterlite_bind_ipynb_suffix = False   # myst-nb reads the chapters
+JUPYTERLITE_SUBDIR            = "lite"  # where jupyterlite-sphinx puts the app
+# Chapter -> why it cannot run in the browser. The notebooks are not changed.
+LITE_UNAVAILABLE = {
+    "06_psut_piot.ipynb": "It writes the Sankey as a PNG with kaleido, and kaleido needs a "
+                          "Chrome that a browser cannot start. The page shows the stored "
+                          "outputs.",
+    "10_your_case.ipynb": "It starts a child process with python -m pysuto run, and a "
+                          "browser cannot start a process.",
+}
+
+
+def _prepare_lite(app):
+    """Fetch what the JupyterLite build needs, once the builder exists."""
+    if app.builder.format == "html":
+        docs_lite.prepare(
+            jupyterlite_dir, REPO_ROOT, os.path.join(REPO_ROOT, jupyterlite_content_dir),
+            [n for n in TUTORIAL_CHAPTERS if n not in LITE_UNAVAILABLE],
+            os.path.join(REPO_ROOT, TUTORIAL))
+
+
+def _check_lite(app, exception):
+    """Fail the build when the built app would load anything from another host."""
+    if exception is not None or app.builder.format != "html":
+        return
+    problems = docs_lite.lite_tree_problems(os.path.join(app.outdir, JUPYTERLITE_SUBDIR))
+    if problems:
+        raise ExtensionError(f"{len(problems)} loads from another host in JupyterLite "
+                             "(first 10): " + "; ".join(problems[:10]))
+
+
+def _drop_offsite_css(app, pagename, templatename, context, doctree):
+    """Drop the Google Fonts style sheet that jupyterlite-sphinx adds to every page."""
+    context["css_files"] = docs_lite.without_offsite_css(context["css_files"])
 
 
 def _plotly_script(app, pagename, templatename, context, doctree):
@@ -339,6 +387,9 @@ def setup(app):
     app.connect("doctree-read", _add_download_link, priority=400)
     app.connect("html-page-context", _plotly_script)
     app.connect("build-finished", _copy_plotly_js)
+    app.connect("builder-inited", _prepare_lite)
+    app.connect("html-page-context", _drop_offsite_css)
+    app.connect("build-finished", _check_lite, priority=900)  # after the lite build
     app.connect("build-finished", _check_no_external_load)
     app.connect("doctree-resolved", _check_scope)
     return {"parallel_read_safe": True}

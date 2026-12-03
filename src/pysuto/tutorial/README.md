@@ -15,3 +15,5 @@ The toy case the notebooks run is Python source in the package: `python -c "impo
 `runs/` is scratch: the chapters write their run trees there, next to the notebooks, and you may delete it at any time.
 
 The stored outputs were computed on one BLAS thread. On another thread count, Stage 5's σ of a determined edge, and the intervals built on it, move at about 1e-6 relative in chapters 05 and 06; nothing else moves.
+
+The site runs the chapters in the browser (JupyterLite, Pyodide). There, Stage 5's σ differs from the stored outputs by up to about 1e-5 relative, and Stage 4 stays within 1e-6. Run the chapters in order, starting at 00.

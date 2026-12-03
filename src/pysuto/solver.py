@@ -41,6 +41,7 @@ from ._conditioning import (
     Conditioning,
 )
 from . import acc_store
+from ._platform import THREADS_AVAILABLE
 from .acc import EDGE_UNIVERSE_ROLE_KEYS
 from .acc_store import check_built_acc
 from .constraints import ConstraintRun
@@ -51,6 +52,10 @@ from .registry import ConstraintRunRegistry, OptimRunRegistry
 from .logging import get_logger
 
 logger = get_logger("pysuto.solver")
+
+# Without threads (a browser runtime) every period is solved on the calling thread and each
+# in a fresh backend call, as a parallel run solves it: continuing the factorisation of the
+# year before stops at another point inside the gap tolerance.
 
 
 # =============================================================================
@@ -257,7 +262,9 @@ class Solver:
         self.acc_dir                = acc_dir
         self.input_dir              = input_dir
         self.prior_mode             = prior_mode
-        self.n_workers              = n_workers
+        if n_workers > 1 and not THREADS_AVAILABLE:
+            logger.info("no threads in this runtime: n_workers=%d becomes 1", n_workers)
+        self.n_workers              = n_workers if THREADS_AVAILABLE else 1
         self.qp_variables           = qp_variables
         self.conditioning           = Conditioning(
             sigma_a_floor_abs, sigma_a_floor_rel, sigma_a_ceiling_factor, sigma_c_floor)
@@ -503,7 +510,8 @@ class Solver:
 
             results[t] = self._solve_period(
                 period, a_prior_t,
-                reuse   = k > 0,         # the first period starts from a fresh instance
+                # the first period starts from a fresh instance; without threads none reuses
+                reuse   = k > 0 and THREADS_AVAILABLE,
                 verbose = self.verbose_first_solve and k == 0,
             )
 

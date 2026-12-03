@@ -726,6 +726,45 @@ class TestParallelSolve:
         assert all(r.solver_status == "solved" for r in res.values())
         assert all(r.convergence["reused"] is False for r in res.values())
 
+    @pytest.mark.parametrize("n_workers", [1, 8])
+    def test_without_threads_every_period_is_solved_fresh_on_the_calling_thread(
+        self, tmp_path, monkeypatch, n_workers,
+    ):
+        """No threads (a browser runtime): the periods run in order, and none continues
+        the factorisation of the one before, so each equals a parallel run's period."""
+        import pysuto.solver as solver_mod
+        monkeypatch.setattr(solver_mod, "THREADS_AVAILABLE", False)
+
+        def no_pool(*args, **kwargs):
+            raise AssertionError("a thread pool was requested")
+        monkeypatch.setattr(solver_mod, "ThreadPoolExecutor", no_pool)
+
+        cr, s = self._cold_solver(tmp_path, monkeypatch, n_workers=n_workers)
+        res = s.solve_all(cr.run_id)
+
+        assert s.n_workers == 1
+        assert all(r.solver_status == "solved" for r in res.values())
+        assert all(r.convergence["reused"] is False for r in res.values())
+
+    def test_without_threads_a_request_for_workers_is_logged_once(
+        self, tmp_path, monkeypatch, caplog,
+    ):
+        import logging
+        import pysuto.solver as solver_mod
+        monkeypatch.setattr(solver_mod, "THREADS_AVAILABLE", False)
+        with caplog.at_level(logging.INFO, logger="pysuto.solver"):
+            self._cold_solver(tmp_path, monkeypatch, n_workers=8)
+        hits = [r for r in caplog.records if "n_workers=8 becomes 1" in r.getMessage()]
+        assert len(hits) == 1
+
+    def test_threads_available_keeps_the_serial_reuse(self, tmp_path, monkeypatch):
+        """The normal path is unchanged: a serial solve continues the factorisation."""
+        import pysuto.solver as solver_mod
+        assert solver_mod.THREADS_AVAILABLE is True
+        cr, s = self._cold_solver(tmp_path, monkeypatch, n_workers=1)
+        res = s.solve_all(cr.run_id)
+        assert [res[t].convergence["reused"] for t in ("2020", "2021")] == [False, True]
+
     @pytest.mark.parametrize("n_workers", [1, 2])
     def test_period_solves_use_one_linear_solver_thread(
         self, tmp_path, monkeypatch, n_workers,

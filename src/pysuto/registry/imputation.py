@@ -16,7 +16,7 @@ import pandas as pd
 
 from pysuto._provenance import now_iso
 from ._sidecar import build_sidecar
-from .base import BaseOutputRegistry
+from .base import BaseOutputRegistry, write_parquet
 
 # The imputer id the last-resort filler carried in every run written before runs stored
 # the flat_prior flag; ``load`` derives the flag from those log rows.
@@ -116,7 +116,8 @@ class ImputationRunRegistry(BaseOutputRegistry):
 
         # 2. imputation log
         log_df = agg_result.imputation_log.as_dataframe()
-        log_df.to_parquet(
+        write_parquet(
+            log_df,
             os.path.join(run_dir, "imputation_log.parquet"),
             index=False,
         )

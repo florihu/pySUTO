@@ -1255,7 +1255,7 @@ The feed-side algorithms of a case (the weights of a fan, a netting of re-export
 
 The table above names the packages; these are the files that carry its rows' parts (moved from the former file tree).
 
-- Top level: `_provenance.py` (`now_iso`, `short_code`, `sha256_file`; timestamps, run-id codes and hashes, #279, #262) and `steps.py` (the step table every command reads).
+- Top level: `_platform.py` (`IN_BROWSER`, `THREADS_AVAILABLE`; the one test of the runtime, true on Pyodide), `_provenance.py` (`now_iso`, `short_code`, `sha256_file`; timestamps, run-id codes and hashes, #279, #262) and `steps.py` (the step table every command reads).
 - `relation/`: `params.py` (`ParamRow`, `read_params`), `edge_catalog.py` (`EdgeCatalog`), `param_relation.py` (`ParamRelationResolver`), `structure.py` (`ProcessRecipe`, `node_balances`), `sources.py` (`ParamSource`, `Fill`), `relation.py` and `ratio_relation.py` (`Relation`, the ratio resolver), `balance.py` and `prior.py` (the node balances, the prior relation).
 - `constraints/`: `engine.py`, `base.py`, `mass_balance.py`, `sum.py`, `ratio.py`, `flow_bound.py`, `anchors.py` (scale totals and the no-data σ anchor), `bounds.py` (prior box and pin), `partition.py` (per-year blocks of `G`), `validate.py` (the raising validator and the logging report), `emit.py` (`Relation` → `G` rows), `activation.py` (the rows of one year: `rows_at`, `RatioSigma`, `SumPrior`), `naming.py` (constraint ids and row-meta names), `run.py` (`ConstraintBlock`, `ConstraintRun`).
 - `diag/`: `feed.py`, `agg.py`, `imp.py`, `relaxed_close.py` (the relaxed-close exposure, Stage 2), `const.py`, `solver.py`, `uncprop.py`, `psut.py`, `truth.py` (`TruthDiag`), `sweep.py` (`SweepDiag`), `_plot.py`.
@@ -1306,9 +1306,9 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 | `posterior` | `constraints` |  |
 | `psut` | `acc`, `acc_store`, `blocks`, `input_registry`, `layout`, `logging`, `registry`, `tidyview` |  |
 | `qp` |  |  |
-| `registry` | `_provenance`, `logging`, `meta` | `constraints`, `psut`, `solver`, `uncprop` |
+| `registry` | `_platform`, `_provenance`, `logging`, `meta` | `constraints`, `psut`, `solver`, `uncprop` |
 | `relation` | `acc`, `logging`, `masks`, `unc` |  |
-| `solver` | `_conditioning`, `acc`, `acc_store`, `constraints`, `input_registry`, `logging`, `period`, `qp`, `registry` |  |
+| `solver` | `_conditioning`, `_platform`, `acc`, `acc_store`, `constraints`, `input_registry`, `logging`, `period`, `qp`, `registry` |  |
 | `stages` | `acc`, `acc_store`, `case`, `clarabel_backend`, `collector`, `constraints`, `diag`, `impute`, `input_registry`, `knobs`, `layout`, `logging`, `optrun`, `psut`, `registry`, `solver`, `steps`, `uncprop` |  |
 | `steps` | `case`, `config`, `knobs`, `layout`, `logging`, `registry` |  |
 | `commands` | `acc`, `acc_store`, `diag`, `input_registry`, `layout`, `logging`, `registry`, `steps` |  |
@@ -1320,6 +1320,7 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 | `_conditioning` | `logging` |  |
 | `_sigma_lift` | `logging`, `lp` |  |
 | `_provenance` |  |  |
+| `_platform` |  |  |
 
 How to read it:
 

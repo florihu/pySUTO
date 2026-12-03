@@ -16,7 +16,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from ._sidecar import build_sidecar
-from .base import BaseOutputRegistry, pre_block_error
+from .base import BaseOutputRegistry, pre_block_error, write_parquet
 
 if TYPE_CHECKING:                                  # break Stage-3 import cycle
     from pysuto.constraints import ConstraintRun
@@ -91,7 +91,7 @@ class ConstraintRunRegistry(BaseOutputRegistry):
         Path(ts_dir).mkdir(parents=True, exist_ok=True)
 
         sp.save_npz(os.path.join(run_dir, "G.npz"), run.G)
-        run.row_meta.to_parquet(os.path.join(run_dir, "row_meta.parquet"), index=False)
+        write_parquet(run.row_meta, os.path.join(run_dir, "row_meta.parquet"), index=False)
         np.save(os.path.join(run_dir, "a0.npy"),      run.a0)
         np.save(os.path.join(run_dir, "sigma_a.npy"), run.sigma_a)
         np.save(os.path.join(run_dir, "u.npy"),       run.u)

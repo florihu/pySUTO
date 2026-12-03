@@ -1,0 +1,7 @@
+# the JupyterLite folder of the documentation site: tools/docs_lite.py fills it at build
+lite/static/
+lite/pypi/
+lite/contents/
+lite/.cache/
+lite/extra-requirements.txt
+lite/.jupyterlite.doit.db
