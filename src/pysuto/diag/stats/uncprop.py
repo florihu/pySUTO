@@ -139,26 +139,29 @@ class UncPropStatsDiagnostic:
     uncprop_result : UncPropResult
         ``per_timestep[t]`` carries ``sigma_a_star`` / ``lower`` / ``upper`` —
         year-local over ``cols_t``.
-    opt_results : dict[timestep -> OptimResult]
+    opt_results : dict[str, OptimResult]
         The opt run Stage 5 propagated: ``F_opt`` and ``a_prior`` (year-local
         over ``cols_t``).
     constraint_run : ConstraintRun
         Supplies ``a0`` / ``sigma_a`` (conditioned here), ``l`` / ``u``,
         ``row_meta`` and ``G`` (lower-bound rows).
-    acc_struct : optional
-        ``AccountingStructure`` — ``edge_meta`` (endpoints, valuation) and
-        ``edge_template_code`` (cross-year identity). ``None`` → valuation
-        ``"all"`` and the edge column as identity.
-    imp_result : optional
-        The imputation run behind the const run — ``coverage`` and
-        ``imputation_log.as_dataframe()``. ``None`` → prior class ``"all"``.
+    acc_struct : AccountingStructure, optional
+        Supplies ``edge_meta`` (endpoints, valuation) and ``edge_template_code``
+        (cross-year identity). ``None`` gives valuation ``"all"`` and the edge column
+        as identity.
+    imp_result : AggregationResult, optional
+        The imputation run behind the const run: ``coverage`` and
+        ``imputation_log.as_dataframe()``. ``None`` gives prior class ``"all"``.
     config : UncPropConfig, optional
-        What Stage 5 applied (:meth:`UncPropConfig.from_stage_config` of the uncprop
-        sidecar); ``None`` takes the record's defaults.
+        What Stage 5 applied (:meth:`~pysuto.uncprop.UncPropConfig.from_stage_config`
+        of the uncprop sidecar); ``None`` takes the record's defaults.
 
-    The result must carry each year's persisted active set (``bound_active``,
-    ``lower_bound``, ``keep``): the diag reads them, it never recomputes them, and
-    raises ``ValueError`` on a run from before they were stored.
+    Raises
+    ------
+    ValueError
+        If the result lacks each year's persisted active set (``bound_active``,
+        ``lower_bound``, ``keep``), as on a run from before they were stored: the diag
+        reads them and never recomputes them.
     """
 
     def __init__(self, uncprop_result, opt_results, constraint_run, acc_struct=None,
@@ -195,7 +198,13 @@ class UncPropStatsDiagnostic:
                                self._cr.l, self._cr.u)
 
     def edge_frame(self) -> pd.DataFrame:
-        """One row per edge × uncprop year. Cached."""
+        """Return one row per edge × uncprop year; the frame is cached.
+
+        Returns
+        -------
+        DataFrame
+            The all-years edge frame (columns in the module docstring).
+        """
         if self._frame_cache is not None:
             return self._frame_cache
 
@@ -275,23 +284,46 @@ class UncPropStatsDiagnostic:
 
     @staticmethod
     def trace_contraction(frame: pd.DataFrame) -> pd.Series:
-        """``1 − Σσ_a*² / Σσ_a²`` per year over the frame's edges."""
+        """Return ``1 − Σσ_a*² / Σσ_a²`` per year over the frame's edges.
+
+        Parameters
+        ----------
+        frame : DataFrame
+            An :meth:`edge_frame`.
+
+        Returns
+        -------
+        Series
+            The trace contraction, indexed by year.
+        """
         g = frame.assign(s2=frame["sigma_a"] ** 2, s2_star=frame["sigma_a_star"] ** 2) \
                  .groupby("year", sort=True)[["s2", "s2_star"]].sum()
         return 1.0 - g["s2_star"] / g["s2"]
 
     @staticmethod
     def calibration(frame: pd.DataFrame, birge_ratio: float = float("nan")) -> pd.DataFrame:
-        """Calibration of the shifts per valuation × prior class.
+        """Return the calibration of the shifts per valuation × prior class.
 
         Columns: ``n_edge_years`` (the whole cell), ``n_calibrated`` and their Σ
         ``weight_kt``; over the calibrated edge-years, the share with
-        ``|z/√κ| > 3`` (``share_gt3``; N(0, 1) expects :data:`CALIB_EXPECTED_SHARE`),
+        ``|z/√κ| > 3`` (``share_gt3``; N(0, 1) expects ``CALIB_EXPECTED_SHARE``),
         the same share weighted by ``max(|a_prior|, |a*|)``, the quantiles
-        :data:`CALIB_QUANTILES` (columns :func:`quantile_column`) and ``max_abs`` of
+        ``CALIB_QUANTILES`` (columns named by ``quantile_column``) and ``max_abs`` of
         ``|z/√κ|``, and both shares beyond the Birge-scaled cut ``3·√R`` (NaN
         without ``birge_ratio``). A cell without a calibrated edge-year has NaN
         statistics.
+
+        Parameters
+        ----------
+        frame : DataFrame
+            An :meth:`edge_frame`.
+        birge_ratio : float, optional
+            The run's Birge ratio; NaN leaves the Birge-scaled shares NaN.
+
+        Returns
+        -------
+        DataFrame
+            One row per valuation × prior class.
         """
         cut_birge = Z_CUT * np.sqrt(birge_ratio)
         birge = np.isfinite(cut_birge)
@@ -319,8 +351,9 @@ class UncPropStatsDiagnostic:
         return pd.DataFrame(rows)
 
     def birge(self) -> pd.DataFrame:
-        """The **Birge ratio** ``R = Σz²/dof`` per year and over the run (row
-        ``year == "all"``). Cached.
+        """Return the **Birge ratio** ``R = Σz²/dof`` per year and over the run.
+
+        The run-level row has ``year == "all"``; the frame is cached.
 
         ``zsq_edges`` sums ``z²`` over the year's edges (conditioned σ_a, the
         per-period prior the QP used); ``zsq_soft_rows`` sums the squared
@@ -337,6 +370,17 @@ class UncPropStatsDiagnostic:
         (``n_bound_active_at_prior``). ``z_alpha`` and ``z_alpha_birge =
         z_alpha·√R`` are the half-widths of the raw and the Birge-scaled interval in
         units of ``σ_a*``; the latter is NaN on an ablation run.
+
+        Returns
+        -------
+        DataFrame
+            One row per year and one for the run, with the counts, ``zsq_*``, ``dof``,
+            ``birge_ratio``, ``z_alpha`` and ``z_alpha_birge``.
+
+        Raises
+        ------
+        ValueError
+            If the run's degrees of freedom are not positive.
         """
         if self._birge_cache is not None:
             return self._birge_cache
@@ -397,18 +441,40 @@ class UncPropStatsDiagnostic:
         return self._birge_cache
 
     def birge_ratio(self) -> float:
-        """The run-level Birge ratio — the ``"all"`` row of :meth:`birge`."""
+        """Return the run-level Birge ratio, the ``"all"`` row of :meth:`birge`.
+
+        Returns
+        -------
+        float
+            The ratio ``R``.
+        """
         b = self.birge()
         return float(b.loc[b["year"] == "all", "birge_ratio"].iloc[0])
 
     def birge_interval(self, frame: pd.DataFrame, birge_ratio=None) -> pd.DataFrame:
-        """The Birge-scaled interval ``a* ± z_α·√R·σ_a*`` for every row of ``frame``
-        (columns ``lower_birge`` / ``upper_birge`` on its index).
+        """Return the Birge-scaled interval ``a* ± z_α·√R·σ_a*`` for every row of ``frame``.
 
         ``R`` defaults to the run-level :meth:`birge_ratio`. The lower end clips at
         the edge's lower-bound row ``l`` the way Stage 5 clips the stored one
         (``min(max(·, l), a*)``). ``frame``'s ``lower`` / ``upper`` are not touched.
         Raises on an ablation run, whose ``σ_a*`` is not the fitted estimator's.
+
+        Parameters
+        ----------
+        frame : DataFrame
+            An :meth:`edge_frame`.
+        birge_ratio : float, optional
+            ``R``; the run-level :meth:`birge_ratio` when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            The columns ``lower_birge`` and ``upper_birge`` on the index of ``frame``.
+
+        Raises
+        ------
+        ValueError
+            On a scale-total ablation run.
         """
         if self.ablation:
             raise ValueError("no Birge interval on a scale-total ablation run: its σ_a* "
@@ -432,7 +498,18 @@ class UncPropStatsDiagnostic:
 
     @staticmethod
     def contraction_summary(frame: pd.DataFrame) -> pd.DataFrame:
-        """Edge count and Σ weight (kt) per year × valuation × prior class × quadrant."""
+        """Return the edge count and Σ weight (kt) per year × valuation × prior class × quadrant.
+
+        Parameters
+        ----------
+        frame : DataFrame
+            An :meth:`edge_frame`.
+
+        Returns
+        -------
+        DataFrame
+            One row per combination, with ``n_edges`` and ``weight_kt``.
+        """
         g = frame.groupby(["year", "valuation", "prior_class", "quadrant"],
                           sort=True, observed=True)
         out = g.agg(n_edges=("edge_id", "size"),
@@ -442,8 +519,10 @@ class UncPropStatsDiagnostic:
 
     @staticmethod
     def contraction_by_category(frame: pd.DataFrame) -> pd.DataFrame:
-        """Posterior contraction per **category** — ``from_sector→to_sector
-        valuation``, the sweep's label — over the edge-years with a finite ``kappa``.
+        """Return the posterior contraction per **category**.
+
+        A category is ``from_sector→to_sector valuation``, the sweep's label; the
+        contraction runs over the edge-years with a finite ``kappa``.
 
         Columns: ``valuation``, ``category``, ``n_edge_years``, ``n_pinned`` and
         ``pinned_share`` (bound-active edge-years, whose ``kappa`` is 1 by
@@ -452,6 +531,16 @@ class UncPropStatsDiagnostic:
         median κ over the edge-years *not* pinned; NaN where all are). Sorted by
         valuation, then category. Needs the edge-meta columns, so the frame must
         have been built with an accounting structure.
+
+        Parameters
+        ----------
+        frame : DataFrame
+            An :meth:`edge_frame`.
+
+        Returns
+        -------
+        DataFrame
+            One row per category.
         """
         need = ["from_sector", "to_sector", "valuation", "weight", "kappa",
                 "bound_active"]

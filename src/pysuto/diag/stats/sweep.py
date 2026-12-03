@@ -398,17 +398,22 @@ class SweepStatsDiagnostic:
 
     Parameters
     ----------
-    sweep_run_id : the ``sweep`` run.
-    root : the ``data/proc`` directory holding the sweep, const and opt registries.
-    edges : the edge table, one row per global edge (row order = edge id), with at
-        least ``sector_from``, ``sector_to``, ``category`` and ``valuation`` plus any
-        column a selector reads; default from the base const run's accounting structure
-        (the expanded edge index, its ``time``, and ``category`` =
+    sweep_run_id : str
+        The ``sweep`` run.
+    root : str, optional
+        The ``data/proc`` directory holding the sweep, const and opt registries.
+    edges : DataFrame, optional
+        The edge table, one row per global edge (row order = edge id), with at least
+        ``sector_from``, ``sector_to``, ``category`` and ``valuation`` plus any column
+        a selector reads; default from the base const run's accounting structure (the
+        expanded edge index, its ``time``, and ``category`` =
         ``sector_from→sector_to``). Categories run in chain order: by ``sector_from``,
         then ``sector_to``, in the structure's declared sector order (in a given table,
         the order the sectors first appear).
-    outcomes : the declared :class:`Outcome`, :class:`MaxAbs` and :class:`EveryCategory`.
-    criteria : the declared :class:`Criterion` objects.
+    outcomes : sequence of object, optional
+        The declared ``Outcome``, ``MaxAbs`` and ``EveryCategory`` objects.
+    criteria : sequence of object, optional
+        The declared ``Criterion`` objects.
     """
 
     def __init__(self, sweep_run_id: str, root: str = os.path.join("data", "proc"),
@@ -680,38 +685,101 @@ class SweepStatsDiagnostic:
 
     # ------------------------------------------------------------------
     def points_frame(self, refresh: bool = False) -> pd.DataFrame:
-        """One row per point: status, run ids, axis values, scalar outcomes."""
+        """Return one row per point: status, run ids, axis values, scalar outcomes.
+
+        Parameters
+        ----------
+        refresh : bool, optional
+            Rebuild the frame instead of reading the cache.
+
+        Returns
+        -------
+        DataFrame
+            The points frame.
+        """
         return self._get("points", refresh)
 
     def category_frame(self, refresh: bool = False) -> pd.DataFrame:
-        """Per done point and category, in chain order: mass moved, pooled retention and
-        the base's (NaN for a category with a ``no_retention`` reason)."""
+        """Return the mass moved and pooled retention per done point and category.
+
+        Parameters
+        ----------
+        refresh : bool, optional
+            Rebuild the frame instead of reading the cache.
+
+        Returns
+        -------
+        DataFrame
+            One row per done point and category, in chain order: mass moved, pooled retention and
+            the base's (NaN for a category with a ``no_retention`` reason).
+        """
         return self._get("categories", refresh)
 
     def retention_by_year(self, refresh: bool = False) -> pd.DataFrame:
-        """Per done point, category and year: retention and the base's."""
+        """Return the retention and the base's per done point, category and year.
+
+        Parameters
+        ----------
+        refresh : bool, optional
+            Rebuild the frame instead of reading the cache.
+
+        Returns
+        -------
+        DataFrame
+            One row per done point, category and year.
+        """
         return self._get("years", refresh)
 
     def year_profiles(self, refresh: bool = False) -> pd.DataFrame:
-        """Per done point, retention outcome and year of its window: the outcome
-        evaluated over that year alone (GLOSSARY.md "Year profile")."""
+        """Return the year profiles of the done points.
+
+        Parameters
+        ----------
+        refresh : bool, optional
+            Rebuild the frame instead of reading the cache.
+
+        Returns
+        -------
+        DataFrame
+            One row per done point, retention outcome and year of its window: the outcome
+            evaluated over that year alone (GLOSSARY.md "Year profile").
+        """
         return self._get("profiles", refresh)
 
     def category_table(self) -> pd.DataFrame:
-        """Per category in chain order: ``sector_from``, ``sector_to``, ``valuation`` and
-        ``no_retention`` (``"signed"``, ``"zero prior"`` or ``""``)."""
+        """Return the categories in chain order.
+
+        Returns
+        -------
+        DataFrame
+            Per category: ``sector_from``, ``sector_to``, ``valuation`` and
+            ``no_retention`` (``"signed"``, ``"zero prior"`` or ``""``).
+        """
         return self._get("category_table")
 
     def outcome_table(self) -> pd.DataFrame:
-        """Per scored outcome (every :class:`MaxAbs` part, no :class:`MaxAbs`): measure,
-        window, valuation (``"mixed"`` across several), the category whose pooled edges
-        it is (``""`` for any other set), the smallest limit of the criteria that judge
-        it and their items."""
+        """Return the scored outcomes.
+
+        Every ``MaxAbs`` part is scored, the ``MaxAbs`` itself is not.
+
+        Returns
+        -------
+        DataFrame
+            Per outcome: measure, window, valuation (``"mixed"`` across several), the
+            category whose pooled edges it is (``""`` for any other set), the smallest
+            limit of the criteria that judge it and their items.
+        """
         return self._get("outcome_table")
 
     def outcomes(self) -> list:
-        """The scalar outcome columns of :meth:`points_frame` that are ranked: every
-        numeric column but the run's bookkeeping and the :class:`MaxAbs` outcomes."""
+        """Return the scalar outcome columns of :meth:`points_frame` that are ranked.
+
+        Returns
+        -------
+        list of str
+            Every numeric column but the run's bookkeeping and the ``MaxAbs``
+            outcomes.
+        """
         df = self.points_frame()
         skip = ({"index", "status"} | {k for ax in self.axes for k in ax["keys"]}
                 | set(self._max_abs))
@@ -719,8 +787,19 @@ class SweepStatsDiagnostic:
                 and pd.api.types.is_numeric_dtype(df[c])]
 
     def window_of(self, outcome: Optional[str]) -> str:
-        """An outcome's window as ``first–last`` (one year: ``first``); the base's full
-        span for None or a column that is not a declared outcome."""
+        """Return an outcome's window as ``first–last`` (one year: ``first``).
+
+        Parameters
+        ----------
+        outcome : str or None
+            An outcome column.
+
+        Returns
+        -------
+        str
+            The window; the base's full span for ``None`` or a column that is not a
+            declared outcome.
+        """
         self._ensure()
         return self._windows.get(outcome, self._full_window)
 
@@ -729,21 +808,38 @@ class SweepStatsDiagnostic:
         return df[df["status"] == "done"].reset_index(drop=True)
 
     def sensitivity(self) -> pd.DataFrame:
-        """:func:`sensitivity_table` over every ranked outcome of the done points, with
-        the outcome's window."""
+        """Return ``sensitivity_table`` over every ranked outcome of the done points.
+
+        Returns
+        -------
+        DataFrame
+            The table, with each outcome's window.
+        """
         t = sensitivity_table(self._done(), self.axes, self.outcomes(), self.mode)
         t.insert(1, "window", [self.window_of(o) for o in t["outcome"]])
         return t
 
     def sensitivity_by_year(self) -> pd.DataFrame:
-        """:func:`sensitivity_by_year` over the year profiles of the done points."""
+        """Return :func:`sensitivity_by_year` over the year profiles of the done points.
+
+        Returns
+        -------
+        DataFrame
+            The per-year sensitivity table.
+        """
         keys = ["index"] + [k for ax in self.axes for k in ax["keys"]]
         return sensitivity_by_year(self._done()[keys], self.axes, self.year_profiles(),
                                    self.mode)
 
     def criterion_frame(self) -> pd.DataFrame:
-        """Per declared criterion and done point: the largest |outcome| (``value``), the
-        outcome that set it and whether the point meets the limit (a NaN never does)."""
+        """Return each declared criterion's verdict per done point.
+
+        Returns
+        -------
+        DataFrame
+            Per criterion and done point: the largest ``|outcome|`` (``value``), the outcome
+            that set it and whether the point meets the limit (a NaN never does).
+        """
         done = self._done()
         rows = []
         for c in self.criteria:
@@ -758,8 +854,14 @@ class SweepStatsDiagnostic:
         return pd.DataFrame(rows, columns=["item", "index", "value", "outcome", "meets"])
 
     def verdicts(self) -> pd.DataFrame:
-        """One row per declared criterion: its limit, the done points that meet it, and
-        the worst point, the outcome that set it, that outcome's window and value."""
+        """Return one row per declared criterion.
+
+        Returns
+        -------
+        DataFrame
+            Per criterion: its limit, the done points that meet it, and the worst point,
+            the outcome that set it, that outcome's window and value.
+        """
         cf = self.criterion_frame()
         rows = []
         for c in self.criteria:
@@ -775,9 +877,23 @@ class SweepStatsDiagnostic:
             "worst_outcome", "worst_window", "worst_value"])
 
     def write(self, odir: str) -> list:
-        """Write points.csv, outcomes.csv (each outcome's measure, window and criteria),
-        categories.csv, retention_by_year.csv, sensitivity.csv, year_profiles.csv,
-        sensitivity_by_year.csv and verdicts.csv."""
+        """Write the sweep's tables as CSVs.
+
+        The files are ``points.csv``, ``outcomes.csv`` (each outcome's measure, window
+        and criteria), ``categories.csv``, ``retention_by_year.csv``,
+        ``sensitivity.csv``, ``year_profiles.csv``, ``sensitivity_by_year.csv`` and
+        ``verdicts.csv``.
+
+        Parameters
+        ----------
+        odir : str
+            The output directory; created when missing.
+
+        Returns
+        -------
+        list of str
+            The paths written.
+        """
         os.makedirs(odir, exist_ok=True)
         out = []
         pts = self.points_frame()

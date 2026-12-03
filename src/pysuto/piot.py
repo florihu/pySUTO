@@ -22,7 +22,7 @@ bilateral trade** of a boundary extension (``E`` extraction, ``O`` secondary
 input), the **ew-MFA headline indicators** (DE, imports, exports, PTB, DMI,
 DMC, RMC) per region, **output multipliers** and a two-factor **SDA** across
 periods. The product-by-product construct (``'suh_product'``, #20) raises
-``NotImplementedError``; with one producer per commodity — copper — the two
+``NotImplementedError``; with one producer per commodity the two
 constructs coincide.
 
 The tidy ``table`` has one row per directed edge of the process network:
@@ -61,10 +61,22 @@ _COMMODITY_KEY = ["period", "valuation", "commodity_region", "commodity"]
 
 
 def market_shares(psut: PSUT) -> pd.DataFrame:
-    """``D`` in tidy form: each producer's share of every commodity it
-    supplies, per (period, valuation) — ``S[p,f] / Σ_p S[p,f]``. A commodity
-    whose supply total is not positive (nobody supplies it, or the solved
-    supplies sum to ≤ 0) has no row."""
+    """Return ``D`` in tidy form: each producer's share of every commodity it supplies.
+
+    The share is ``S[p,f] / Σ_p S[p,f]`` per (period, valuation). A commodity whose
+    supply total is not positive (nobody supplies it, or the solved supplies sum to
+    at most 0) has no row.
+
+    Parameters
+    ----------
+    psut : PSUT
+        The table whose ``S`` block gives the supplies.
+
+    Returns
+    -------
+    DataFrame
+        One row per (period, valuation, producer, commodity) with ``share``.
+    """
     S = psut.table[psut.table["block"] == "S"]
     q = S.groupby(["period", "valuation", "to_region", "to_sector"])["val"].transform("sum")
     share = np.where(q > 0, S["val"].to_numpy() / np.where(q > 0, q, 1.0), np.nan)
@@ -120,8 +132,18 @@ def _carry(rows: pd.DataFrame, commodity_side: str, crossed: bool) -> pd.DataFra
 
 
 def market_share_network(psut: PSUT) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """The process network of a PSUT under the market-share construct:
-    ``(table, shares)`` — the tidy edge table and the tidy ``D``."""
+    """Return the process network of a PSUT under the market-share construct.
+
+    Parameters
+    ----------
+    psut : PSUT
+        The table to re-attribute from commodities to producers.
+
+    Returns
+    -------
+    tuple of DataFrame
+        ``(table, shares)``: the tidy edge table and the tidy ``D``.
+    """
     shares  = market_shares(psut)
     tbl     = psut.table
     crossed = "region_crossed" in tbl.columns
@@ -144,6 +166,27 @@ def market_share_network(psut: PSUT) -> tuple[pd.DataFrame, pd.DataFrame]:
 class PIOT(TidyView):
     """A physical input-output table derived from a PSUT by one construct.
 
+    Parameters
+    ----------
+    table : DataFrame
+        The tidy edge table of the process network.
+    nodes : DataFrame
+        The node universe inherited from the PSUT.
+    shares : DataFrame
+        The market shares ``D`` in tidy form.
+    construct : str
+        How the table was built.
+    level : str
+        How far it was built: ``'Z'``, ``'A'`` or ``'L'``.
+    valuations : sequence of str
+        Every valuation in the table.
+    primary : str
+        The valuation the views default to.
+    valuation_units : dict, optional
+        ``{valuation: unit label}``.
+    provenance : Provenance, optional
+        The lineage; an empty record when omitted.
+
     Attributes
     ----------
     table : DataFrame
@@ -158,7 +201,7 @@ class PIOT(TidyView):
     valuations, primary, valuation_units, provenance
         Carried over from the PSUT, the :class:`~pysuto.tidyview.Provenance`
         by reference. Every value is in the unit of its valuation
-        (:meth:`unit_of`), ``kt`` or ``kt <content label>``.
+        (:meth:`~pysuto.tidyview.TidyView.unit_of`), ``kt`` or ``kt <content label>``.
     """
 
     figure_name = "process-network Sankey"
@@ -200,6 +243,27 @@ class PIOT(TidyView):
     @classmethod
     def from_psut(cls, psut: PSUT, *, construct: str = "market_share",
                   level: str = "Z") -> "PIOT":
+        """Build a PIOT from a PSUT.
+
+        Parameters
+        ----------
+        psut : PSUT
+            The table to derive from.
+        construct : str, optional
+            ``'market_share'``; ``'suh_product'`` raises ``NotImplementedError``.
+        level : str, optional
+            The last level to build: ``'Z'``, ``'A'`` or ``'L'``.
+
+        Returns
+        -------
+        PIOT
+            The derived view; its provenance is the PSUT's.
+
+        Raises
+        ------
+        ValueError
+            If ``construct`` or ``level`` is unknown.
+        """
         if construct not in CONSTRUCTS:
             raise ValueError(f"construct must be one of {CONSTRUCTS}, got {construct!r}")
         if level not in LEVELS:
@@ -224,9 +288,21 @@ class PIOT(TidyView):
     # ------------------------------------------------------------------
 
     def Z(self, period=None, valuation=None) -> pd.DataFrame:
-        """Process-by-process transactions of one (period, valuation): rows
-        the supplying process ``p``, columns the using process ``q``, summed
-        over commodities and over the domestic/traded split."""
+        """Return the process-by-process transactions of one (period, valuation).
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            Rows the supplying process ``p``, columns the using process ``q``, summed
+            over commodities and over the domestic/traded split.
+        """
         period, valuation = self.resolve(period, valuation)
         procs = axis_labels(self.nodes, PROCESS)
         tbl = self.table
@@ -235,9 +311,21 @@ class PIOT(TidyView):
         return pivot(sub, procs, procs)
 
     def D(self, period=None, valuation=None) -> pd.DataFrame:
-        """Market shares of one (period, valuation): rows ``(region, process)``,
-        columns ``(region, flow)``; each column sums to 1 where the commodity
-        is supplied at all."""
+        """Return the market shares of one (period, valuation).
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            Rows ``(region, process)``, columns ``(region, flow)``; each column sums
+            to 1 where the commodity is supplied at all.
+        """
         period, valuation = self.resolve(period, valuation)
         sh = self.shares
         sub = sh[(sh["period"] == period) & (sh["valuation"] == valuation)]
@@ -250,9 +338,24 @@ class PIOT(TidyView):
     # ------------------------------------------------------------------
 
     def x(self, period=None, valuation=None) -> pd.Series:
-        """Total output per process: ``x = Z·1 + y`` — what leaves each process
-        into a use or a final use. Equals the PSUT's ``S`` row sum when the
-        PSUT is flow-balanced. In the unit of ``valuation`` (:meth:`unit_of`)."""
+        """Return the total output per process, ``x = Z·1 + y``.
+
+        It is what leaves each process into a use or a final use, and equals the
+        PSUT's ``S`` row sum when the PSUT is flow-balanced.
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        Series
+            The output per process, in the unit of ``valuation``
+            (:meth:`~pysuto.tidyview.TidyView.unit_of`).
+        """
         period, valuation = self.resolve(period, valuation)
         procs = axis_labels(self.nodes, PROCESS)
         t = self._slice(period, valuation)
@@ -262,9 +365,28 @@ class PIOT(TidyView):
         return out.reindex(procs, fill_value=0.0).astype(float).rename("x")
 
     def y(self, period=None, valuation=None, by: Optional[str] = None):
-        """Final demand attributed to each producing process: a Series over
-        processes (``by=None``) or the process × final-demand-node matrix
-        (``by='fd'``)."""
+        """Return the final demand attributed to each producing process.
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+        by : str, optional
+            ``None`` for a Series over processes, ``'fd'`` for the process ×
+            final-demand-node matrix.
+
+        Returns
+        -------
+        Series or DataFrame
+            The final demand, per ``by``.
+
+        Raises
+        ------
+        ValueError
+            If ``by`` is neither ``None`` nor ``'fd'``.
+        """
         period, valuation = self.resolve(period, valuation)
         t = self._slice(period, valuation)
         m = pivot(t[t["block"] == "Y"], axis_labels(self.nodes, PROCESS),
@@ -276,9 +398,23 @@ class PIOT(TidyView):
         raise ValueError(f"by must be None or 'fd', got {by!r}")
 
     def A(self, period=None, valuation=None) -> pd.DataFrame:
-        """Technical coefficients ``A = Z·x̂⁻¹``: input from process ``p`` per
-        unit of process ``q``'s output (a process with zero or negative output
-        has a zero column)."""
+        """Return the technical coefficients ``A = Z·x̂⁻¹``.
+
+        An entry is the input from process ``p`` per unit of process ``q``'s output;
+        a process with zero or negative output has a zero column.
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            The matrix over processes, cached per (period, valuation).
+        """
         self._require("A", "A()")
         period, valuation = self.resolve(period, valuation)
         key = ("A", period, valuation)
@@ -291,11 +427,30 @@ class PIOT(TidyView):
         return self._cache[key]
 
     def L(self, period=None, valuation=None) -> pd.DataFrame:
-        """Total requirements ``L = (I − A)⁻¹``: output of ``p`` required,
-        directly and indirectly, per unit of final demand for ``q``'s output.
-        ``L·y = x`` except for output delivered to a process with no
-        useful output of its own (its ``A`` column is zero — everything it
-        takes in leaves as residual), which no final demand embodies."""
+        """Return the total requirements ``L = (I − A)⁻¹``.
+
+        An entry is the output of ``p`` required, directly and indirectly, per unit of
+        final demand for ``q``'s output. ``L·y = x`` except for output delivered to a
+        process with no useful output of its own (its ``A`` column is zero and
+        everything it takes in leaves as residual), which no final demand embodies.
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            The matrix over processes, cached per (period, valuation).
+
+        Raises
+        ------
+        ValueError
+            If ``I − A`` is singular, or the PIOT was built below level ``'L'``.
+        """
         self._require("L", "L()")
         period, valuation = self.resolve(period, valuation)
         key = ("L", period, valuation)
@@ -317,9 +472,29 @@ class PIOT(TidyView):
     # ------------------------------------------------------------------
 
     def intensity(self, extension: str = "E", period=None, valuation=None) -> pd.Series:
-        """Direct intensity of a boundary input per unit of process output:
-        the ``extension`` block's inflow into ``p`` divided by ``x_p``
-        (``'E'`` nature extraction, ``'O'`` secondary input)."""
+        """Return the direct intensity of a boundary input per unit of process output.
+
+        The intensity is the ``extension`` block's inflow into ``p`` divided by ``x_p``.
+
+        Parameters
+        ----------
+        extension : str, optional
+            ``'E'`` for nature extraction, ``'O'`` for secondary input.
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        Series
+            The intensity per process.
+
+        Raises
+        ------
+        ValueError
+            If ``extension`` is neither ``'E'`` nor ``'O'``.
+        """
         if extension not in ("E", "O"):
             raise ValueError(f"extension must be 'E' or 'O', got {extension!r}")
         period, valuation = self.resolve(period, valuation)
@@ -335,12 +510,35 @@ class PIOT(TidyView):
 
     def footprint(self, extension: str = "E", period=None, valuation=None,
                   by: Optional[str] = "fd"):
-        """Consumption-based footprint ``e·L·ŷ`` (in the unit of ``valuation``,
-        :meth:`unit_of`): the ``extension`` embodied
-        in what each final-demand node takes (``by='fd'``), summed per
-        consuming region (``by='region'``) or in total (``by=None``). Sums to
-        the extension's total inflow, because ``L·y = x`` — less whatever was
-        taken in by a process with no useful output (see :meth:`L`)."""
+        """Return the consumption-based footprint ``e·L·ŷ``.
+
+        It is the ``extension`` embodied in what each final-demand node takes. It sums
+        to the extension's total inflow, because ``L·y = x``, less whatever a process
+        with no useful output took in (see :meth:`L`).
+
+        Parameters
+        ----------
+        extension : str, optional
+            ``'E'`` for nature extraction, ``'O'`` for secondary input.
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+        by : str, optional
+            ``'fd'`` for each final-demand node, ``'region'`` summed per consuming
+            region, ``None`` in total.
+
+        Returns
+        -------
+        Series or float
+            The footprint, in the unit of ``valuation``
+            (:meth:`~pysuto.tidyview.TidyView.unit_of`).
+
+        Raises
+        ------
+        ValueError
+            If ``by`` is not ``'fd'``, ``'region'`` or ``None``.
+        """
         self._require("L", "footprint()")
         period, valuation = self.resolve(period, valuation)
         e = self.intensity(extension, period, valuation).to_numpy()
@@ -358,12 +556,26 @@ class PIOT(TidyView):
 
     def embodied_trade(self, extension: str = "E", period=None, valuation=None
                        ) -> pd.DataFrame:
-        """Embodied bilateral trade: rows the region where the ``extension``
-        enters the system, columns the region whose final demand embodies it
-        — ``Σ_{p∈r} e_p L[p,q] Y[q, d∈s]``, in the unit of ``valuation``
-        (:meth:`unit_of`). Row sums are each region's extraction, column sums
-        its RMC. The manuscript's embodied-extraction figure
-        (``scripts/report/results_figs.py``) calls this and :meth:`footprint`."""
+        """Return the embodied bilateral trade, ``Σ_{p∈r} e_p L[p,q] Y[q, d∈s]``.
+
+        Row sums are each region's extraction, column sums its RMC.
+
+        Parameters
+        ----------
+        extension : str, optional
+            ``'E'`` for nature extraction, ``'O'`` for secondary input.
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            Rows the region where the ``extension`` enters the system, columns the
+            region whose final demand embodies it, in the unit of ``valuation``
+            (:meth:`~pysuto.tidyview.TidyView.unit_of`).
+        """
         self._require("L", "embodied_trade()")
         period, valuation = self.resolve(period, valuation)
         e = self.intensity(extension, period, valuation)
@@ -378,13 +590,29 @@ class PIOT(TidyView):
     # ------------------------------------------------------------------
 
     def ew_mfa(self, period=None, valuation=None, extension: str = "E") -> pd.DataFrame:
-        """Headline indicators per region, in the unit of ``valuation``
-        (:meth:`unit_of`): ``DE`` (the
-        ``extension`` entering the region's processes), ``imports`` and
-        ``exports`` (network edges crossing into / out of the region —
-        ``region_crossed`` rows of a collapsed table count as both), ``PTB =
-        imports − exports``, ``DMI = DE + imports``, ``DMC = DMI − exports``,
-        ``RMC`` (the footprint of the region's final demand)."""
+        """Return the economy-wide MFA headline indicators per region.
+
+        The columns are ``DE`` (the ``extension`` entering the region's processes),
+        ``imports`` and ``exports`` (network edges crossing into or out of the region;
+        ``region_crossed`` rows of a collapsed table count as both), ``PTB = imports −
+        exports``, ``DMI = DE + imports``, ``DMC = DMI − exports`` and ``RMC`` (the
+        footprint of the region's final demand).
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+        extension : str, optional
+            ``'E'`` for nature extraction, ``'O'`` for secondary input.
+
+        Returns
+        -------
+        DataFrame
+            One row per region, in the unit of ``valuation``
+            (:meth:`~pysuto.tidyview.TidyView.unit_of`).
+        """
         self._require("L", "ew_mfa()")
         period, valuation = self.resolve(period, valuation)
         t = self._slice(period, valuation)
@@ -409,16 +637,46 @@ class PIOT(TidyView):
         return out.astype(float)
 
     def multipliers(self, period=None, valuation=None) -> pd.Series:
-        """Output multipliers: the column sums of ``L`` — total system output
-        per unit of final demand for each process's output."""
+        """Return the output multipliers, the column sums of ``L``.
+
+        A multiplier is the total system output per unit of final demand for a
+        process's output.
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        Series
+            The multiplier per process.
+        """
         return self.L(period, valuation).sum(axis=0).rename("output_multiplier")
 
     def sda(self, period_a, period_b, valuation=None) -> pd.DataFrame:
-        """Two-factor structural decomposition of ``Δ(L·y) = L_b y_b − L_a y_a``
-        into a technology term (``ΔL·y``) and a final-demand term (``L·Δy``),
-        polar average of the two orderings so the terms sum to ``dx`` exactly.
-        ``x_a``, ``x_b`` and ``dx`` are ``L·y``, which equals the output ``x``
-        only where ``L·y = x`` (see :meth:`L`)."""
+        """Return the two-factor structural decomposition of ``Δ(L·y) = L_b y_b − L_a y_a``.
+
+        The change splits into a technology term (``ΔL·y``) and a final-demand term
+        (``L·Δy``), the polar average of the two orderings, so the terms sum to ``dx``
+        exactly. ``x_a``, ``x_b`` and ``dx`` are ``L·y``, which equals the output ``x``
+        only where ``L·y = x`` (see :meth:`L`).
+
+        Parameters
+        ----------
+        period_a, period_b : str
+            The first and the second period.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            One row per process with ``x_a``, ``x_b``, ``technology``,
+            ``final_demand`` and ``dx``.
+        """
         self._require("L", "sda()")
         period_a, valuation = self.resolve(period_a, valuation)
         period_b, _         = self.resolve(period_b, valuation)

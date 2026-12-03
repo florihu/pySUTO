@@ -63,11 +63,16 @@ def _fmt(v) -> str:
 class SweepDiag:
     """Figures and a text summary of one sweep run.
 
+    Construct with the sweep's statistics, call ``.plot(odir, show=False)`` for the
+    figure paths and ``.summary()`` for a text block.
+
     Parameters
     ----------
-    stats : the sweep's :class:`SweepStatsDiagnostic`, with its outcomes and criteria.
-    valuation : the valuation of SW-R-04, SW-R-06 and the map's mass-moved column (the
-        case's, e.g. ``"CC"`` for copper).
+    stats : SweepStatsDiagnostic
+        The sweep's statistics, with its outcomes and criteria.
+    valuation : str
+        The valuation of SW-R-04, SW-R-06 and the map's mass-moved column: the
+        case's content valuation.
     """
 
     PLOTS: "dict[str, PlotSpec]" = {
@@ -156,7 +161,20 @@ class SweepDiag:
 
     # ------------------------------------------------------------------
     def plot(self, odir: str, show: bool = False) -> list:
-        """Write the six figures and the stats tables to ``odir``; return the PNGs."""
+        """Write the six figures and the stats tables to ``odir``.
+
+        Parameters
+        ----------
+        odir : str
+            The output directory.
+        show : bool, optional
+            Show the figures interactively.
+
+        Returns
+        -------
+        list of str
+            The paths of the PNGs.
+        """
         import matplotlib.pyplot as plt
         self.stats.write(odir)
         paths = []
@@ -450,8 +468,16 @@ class SweepDiag:
 
     # ------------------------------------------------------------------
     def summary(self) -> str:
-        """The verdicts, the top axis per ranked outcome with its swing, the categories
-        without retention, the hard-row check and the failed points."""
+        """Summarise the sweep as a text block.
+
+        The block holds the verdicts, the top axis per ranked outcome with its swing,
+        the categories without retention, the hard-row check and the failed points.
+
+        Returns
+        -------
+        str
+            The block.
+        """
         df = self.stats.points_frame()
         lines = [f"sweep {self.stats.sweep_run_id}: {self.stats.mode}, {len(df)} point(s), "
                  f"base {self.stats.base_opt}",

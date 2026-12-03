@@ -19,7 +19,7 @@ Blocks (PIOLab / ADR 0007)::
     E  SB·nature       → Process              nature input
     O  SB·secondary    → Process              secondary input
     P  Process         → SB·secondary         residual output
-    W  Process         → SB·nature            discard to nature (empty in copper)
+    W  Process         → SB·nature            discard to nature (empty without a discard)
 
 :func:`pivot` is the one sum-pivot-and-reindex: PSUT blocks, the PIOT's ``Z``,
 ``D`` and ``y`` call it with a pair of label indexes, so every matrix is
@@ -36,7 +36,16 @@ from .acc import BoundaryRole, boundary_role_values
 
 class Axis(NamedTuple):
     """One side of a block: the nodes ``(entity, role)`` select, labelled at ``name``.
-    ``role`` is a boundary role value (ADR 0034), ``None`` for any."""
+
+    Parameters
+    ----------
+    entity : str
+        The entity kind of the nodes (``Process``, ``Flow`` or ``SB``).
+    role : str or None
+        A boundary role value (ADR 0034); ``None`` selects any role.
+    name : str
+        The name of the level the axis labels.
+    """
     entity: str
     role:   Optional[str]
     name:   str
@@ -63,8 +72,22 @@ BLOCKS = tuple(BLOCK_AXES)
 
 
 def classify_blocks(edge_meta: pd.DataFrame, roles: dict) -> pd.Series:
-    """Block label per row of ``edge_meta``; ``None`` for an edge no block matches.
-    ``roles`` maps an SB sector label to its boundary role (``acc.boundary_roles``)."""
+    """Return the block label of each row of ``edge_meta``.
+
+    Parameters
+    ----------
+    edge_meta : DataFrame
+        One row per edge, with ``from_entity``, ``to_entity``, ``from_sector`` and
+        ``to_sector``.
+    roles : dict
+        Maps an SB sector label to its boundary role (``acc.boundary_roles``).
+
+    Returns
+    -------
+    Series
+        The block label per row, indexed like ``edge_meta``; ``None`` for an edge
+        no block matches.
+    """
     fe = edge_meta["from_entity"].to_numpy()
     te = edge_meta["to_entity"].to_numpy()
     fr = boundary_role_values(roles, edge_meta["from_sector"])
@@ -81,8 +104,20 @@ def classify_blocks(edge_meta: pd.DataFrame, roles: dict) -> pd.Series:
 
 
 def axis_labels(nodes: pd.DataFrame, axis: Axis) -> pd.MultiIndex:
-    """The ``(region, sector)`` labels of the nodes ``axis`` selects, sorted;
-    the levels are named ``region`` and ``axis.name``."""
+    """Return the sorted ``(region, sector)`` labels of the nodes ``axis`` selects.
+
+    Parameters
+    ----------
+    nodes : DataFrame
+        The node universe, with ``entity``, ``role``, ``region`` and ``sector``.
+    axis : Axis
+        The side of a block.
+
+    Returns
+    -------
+    pandas.MultiIndex
+        The labels; the levels are named ``region`` and ``axis.name``.
+    """
     n = nodes[nodes["entity"] == axis.entity]
     if axis.role is not None:
         n = n[n["role"] == axis.role]
@@ -101,10 +136,27 @@ def pivot(
     columns: Sequence[str] = ("to_region", "to_sector"),
     values:  str = "val",
 ) -> pd.DataFrame:
-    """``rows`` summed into a float64 matrix reindexed onto ``row_labels`` ×
-    ``col_labels``: keys of ``index`` and ``columns`` outside the labels are dropped,
-    cells without a row are 0.0 and the level names are the labels'. No rows give
-    the zero matrix."""
+    """Sum ``rows`` into a float64 matrix reindexed onto the two label indexes.
+
+    Keys of ``index`` and ``columns`` outside the labels are dropped, cells without a
+    row are 0.0 and the level names are the labels'. No rows give the zero matrix.
+
+    Parameters
+    ----------
+    rows : DataFrame
+        The tidy rows to sum.
+    row_labels, col_labels : pandas.MultiIndex
+        The labels of the result's rows and columns.
+    index, columns : sequence of str, optional
+        The ``rows`` columns that key the result's rows and columns.
+    values : str, optional
+        The ``rows`` column that holds the values.
+
+    Returns
+    -------
+    DataFrame
+        The matrix of shape ``len(row_labels)`` × ``len(col_labels)``.
+    """
     if rows.empty:
         return pd.DataFrame(0.0, index=row_labels, columns=col_labels)
     m = rows.pivot_table(index=list(index), columns=list(columns),

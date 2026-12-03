@@ -37,15 +37,34 @@ BOUND_TOL = 1e-6
 
 
 def prior_z(a_star, a_prior, sigma_a) -> np.ndarray:
-    """An edge's defect as the solver weighs it, ``z = (a* − a_prior) / σ_a``,
-    with ``a_prior`` and ``σ_a`` conditioned as the QP conditions them
-    (``pysuto._conditioning.condition_prior``)."""
+    """Return an edge's defect as the solver weighs it, ``z = (a* − a_prior) / σ_a``.
+
+    ``a_prior`` and ``σ_a`` are conditioned as the QP conditions them
+    (``pysuto._conditioning.condition_prior``).
+
+    Parameters
+    ----------
+    a_star : array-like
+        The reconciled edge values.
+    a_prior : array-like
+        The conditioned prior edge values.
+    sigma_a : array-like
+        The conditioned prior σ per edge.
+
+    Returns
+    -------
+    ndarray
+        The defect ``z`` per edge.
+    """
     return ((np.asarray(a_star, dtype=float) - np.asarray(a_prior, dtype=float))
             / np.asarray(sigma_a, dtype=float))
 
 
 class TruthDiag:
     """Score stage estimates against a ground truth (see the module docstring).
+
+    Construct with the estimates and the truth, call ``.plot(odir, show=False)`` for
+    the figure paths and ``.summary()`` for a text block.
 
     Parameters
     ----------
@@ -128,25 +147,57 @@ class TruthDiag:
     # ------------------------------------------------------------------
 
     def edge_labels(self, ids) -> list:
-        """``Sector[Region] → Sector[Region] year valuation`` for each edge id. Unlike
-        ``AccountingStructure.edge_labels`` it names the year, because the board ranks
-        edge-years across the whole horizon, where the chapters fix a year first."""
+        """Return ``Sector[Region] → Sector[Region] year valuation`` for each edge id.
+
+        Unlike ``AccountingStructure.edge_labels`` it names the year, because the
+        ranking covers edge-years across the whole horizon.
+
+        Parameters
+        ----------
+        ids : iterable of int
+            Edge ids.
+
+        Returns
+        -------
+        list of str
+            One label per id.
+        """
         em = self.edge_meta.loc[list(ids)]
         return [f"{fs}[{fr}] → {ts}[{tr}] {t} {v}" for fs, fr, ts, tr, t, v in zip(
             em["from_sector"], em["from_region"], em["to_sector"], em["to_region"],
             em["time"], em["valuation"])]
 
     def relative_error(self, stage: str) -> np.ndarray:
-        """``|estimate − truth| / |truth|`` per edge; NaN where the stage has no estimate
-        or the truth is zero."""
+        """Return ``|estimate − truth| / |truth|`` per edge.
+
+        It is NaN where the stage has no estimate or the truth is zero.
+
+        Parameters
+        ----------
+        stage : str
+            A stage name of ``estimates``.
+
+        Returns
+        -------
+        ndarray
+            The relative error per edge.
+        """
         est = self.estimates[stage]
         with np.errstate(divide="ignore", invalid="ignore"):
             rel = np.abs(est - self.truth) / np.abs(self.truth)
         return np.where(np.isfinite(est) & (self.truth != 0.0), rel, np.nan)
 
     def error_by_stage(self) -> pd.DataFrame:
-        """Per stage: edges estimated (truth ≠ 0) and the median, p90 and max relative
-        error over them."""
+        """Return the relative error of each stage.
+
+        Per stage: the edges estimated (truth ≠ 0) and the median, p90 and max relative
+        error over them.
+
+        Returns
+        -------
+        DataFrame
+            One row per stage with ``n_edges``, ``median``, ``p90`` and ``max``.
+        """
         rows = []
         for stage in self.estimates:
             rel = self.relative_error(stage)
@@ -163,29 +214,61 @@ class TruthDiag:
         return self.estimates["reconciled"]
 
     def z_post(self) -> np.ndarray:
-        """``(a* − truth) / σ_a*`` per edge; NaN where ``σ_a* = 0``."""
+        """Return ``(a* − truth) / σ_a*`` per edge.
+
+        Returns
+        -------
+        ndarray
+            The standardised error; NaN where ``σ_a* = 0``.
+        """
         a_star = self._require_posterior()
         with np.errstate(divide="ignore", invalid="ignore"):
             z = (a_star - self.truth) / self.sigma_post
         return np.where(self.sigma_post > 0.0, z, np.nan)
 
     def covered(self) -> np.ndarray:
-        """Whether each edge's ``(1 − α)`` interval ``a* ± z·σ_a*`` holds the truth; an
-        edge with ``σ_a* = 0`` (held at a bound or pinned by hard rows) counts as covered
-        only where ``a*`` matches the truth to ``BOUND_TOL`` (in its valuation's unit):
-        the interior point leaves a flow held at its bound a little off it."""
+        """Return whether each edge's ``(1 − α)`` interval holds the truth.
+
+        The interval is ``a* ± z·σ_a*``. An edge with ``σ_a* = 0`` (held at a bound or
+        pinned by hard rows) counts as covered only where ``a*`` matches the truth to
+        ``BOUND_TOL`` (in its valuation's unit): the interior point leaves a flow held at
+        its bound a little off it.
+
+        Returns
+        -------
+        ndarray
+            A boolean per edge.
+        """
         a_star = self._require_posterior()
         half   = norm.ppf(1.0 - self.alpha / 2.0) * self.sigma_post
         diff   = np.abs(a_star - self.truth)
         return np.where(self.sigma_post > 0.0, diff <= half, diff <= BOUND_TOL)
 
     def coverage(self) -> float:
-        """Share of all edges whose ``(1 − α)`` interval holds the truth."""
+        """Return the share of all edges whose ``(1 − α)`` interval holds the truth.
+
+        Returns
+        -------
+        float
+            The share, in 0..1.
+        """
         return float(self.covered().mean())
 
     def defect_rank(self) -> pd.DataFrame:
-        """Every edge's defect (:func:`prior_z`), largest ``|z|`` first, with the
-        planted edges flagged."""
+        """Return every edge's defect (:func:`~pysuto.diag.truth.prior_z`), largest ``|z|`` first.
+
+        The planted edges are flagged.
+
+        Returns
+        -------
+        DataFrame
+            One row per edge with ``edge_id``, ``edge``, ``z`` and ``planted``.
+
+        Raises
+        ------
+        ValueError
+            If ``prior``, ``reconciled`` or ``sigma_prior`` is missing.
+        """
         if self.sigma_prior is None or not {"prior", "reconciled"} <= set(self.estimates):
             raise ValueError("the defect rank needs 'prior', 'reconciled' and "
                              "sigma_prior")
@@ -196,11 +279,24 @@ class TruthDiag:
                              "z": z[order], "planted": np.isin(order, self.planted)})
 
     def retention(self, valuation: str) -> pd.DataFrame:
-        """By category (``from_sector → to_sector``) and year, in one valuation: the
-        truth, prior and ``a*`` sums in the valuation's unit, the prior and ``a*``
-        against the truth, and the retention ``Σa*/Σa_prior`` (GLOSSARY.md
-        "Retention"). Categories with a negative truth in any year (a signed leg) are
-        left out; a ratio over a zero sum is NaN."""
+        """Return the sums by category and year in one valuation.
+
+        A category is ``from_sector → to_sector``. The columns are the truth, prior and
+        ``a*`` sums in the valuation's unit, the prior and ``a*`` against the truth, and
+        the retention ``Σa*/Σa_prior`` (GLOSSARY.md "Retention"). Categories with a
+        negative truth in any year (a signed leg) are left out; a ratio over a zero sum
+        is NaN.
+
+        Parameters
+        ----------
+        valuation : str
+            A valuation of ``edge_meta``.
+
+        Returns
+        -------
+        DataFrame
+            Indexed by category and year.
+        """
         em    = self.edge_meta
         unit  = self.units[valuation]
         nan   = np.full(self.truth.size, np.nan)
@@ -232,8 +328,22 @@ class TruthDiag:
     # ------------------------------------------------------------------
 
     def plot(self, odir: str, show: bool = False) -> list:
-        """Write the three figures (calibration only with ``sigma_post``, the defect
-        rank only with ``sigma_prior``) into ``odir``; returns their paths."""
+        """Write the three figures into ``odir``.
+
+        The calibration needs ``sigma_post`` and the defect rank needs ``sigma_prior``.
+
+        Parameters
+        ----------
+        odir : str
+            The output directory.
+        show : bool, optional
+            Show the figures interactively.
+
+        Returns
+        -------
+        list of str
+            The paths of the written figures.
+        """
         import matplotlib.pyplot as plt
 
         paths = [self._plot_error_by_stage(odir, plt)]
@@ -313,8 +423,15 @@ class TruthDiag:
     # ------------------------------------------------------------------
 
     def summary(self) -> str:
-        """Print and return the same as the figures, plus retention by category and
-        year in each valuation."""
+        """Print the figures' numbers as a text block.
+
+        The block adds the retention by category and year in each valuation.
+
+        Returns
+        -------
+        str
+            The block, also printed to stdout.
+        """
         bar   = "─" * 72
         lines = [bar, f"  TRUTH DIAGNOSTICS — {self.label or 'ground truth'}", bar,
                  "  Relative error against the truth by stage (edges with truth ≠ 0):",

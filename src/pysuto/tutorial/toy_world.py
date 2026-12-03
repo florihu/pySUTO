@@ -185,8 +185,21 @@ ACC_REF = {"id": ACC_ID, "version": 1,
 
 
 def acc_spec(coproduct: bool = False) -> dict:
-    """The toy's acc spec; with ``coproduct`` Smelting also supplies ``Dust``, a second
-    Flow product that a ``Use`` edge consumes (#130). The default is ``ACC_SPEC``."""
+    """Return the toy's acc spec.
+
+    With ``coproduct`` Smelting also supplies ``Dust``, a second Flow product that a
+    ``Use`` edge consumes. The default is ``ACC_SPEC``.
+
+    Parameters
+    ----------
+    coproduct : bool, optional
+        Build the co-product variant.
+
+    Returns
+    -------
+    dict
+        The acc spec.
+    """
     if not coproduct:
         return ACC_SPEC
     spec = copy.deepcopy(ACC_SPEC)
@@ -198,10 +211,25 @@ def acc_spec(coproduct: bool = False) -> dict:
 
 def build_acc(storage_dir: PathLike, ref: Optional[dict] = None,
               coproduct: bool = False) -> AccountingStructure:
-    """Build the toy's accounting structure from ``ACC_SPEC`` (``acc_spec(coproduct)``)
-    and save it under ``storage_dir/toy`` (``toy_coproduct``) with its build record
-    (``ref``: an acc input entry, default ``ACC_REF``). Returns the structure (420
-    admissible edges; 480 with the co-product)."""
+    """Build the toy's accounting structure and save it.
+
+    The structure is built from ``ACC_SPEC`` (``acc_spec(coproduct)``) and saved under
+    ``storage_dir/toy`` (``toy_coproduct``) with its build record.
+
+    Parameters
+    ----------
+    storage_dir : str or path-like
+        The acc store.
+    ref : dict, optional
+        The acc input entry of the build record; ``ACC_REF`` when ``None``.
+    coproduct : bool, optional
+        Build the co-product variant.
+
+    Returns
+    -------
+    AccountingStructure
+        The structure: 420 admissible edges, 480 with the co-product.
+    """
     acc = AccountingStructure.from_spec(acc_spec(coproduct),
                                         ACC_ID_COPRODUCT if coproduct else ACC_ID,
                                         storage_dir=str(storage_dir))
@@ -247,6 +275,13 @@ def truth(seed: int = SEED, coproduct: bool = False) -> pd.DataFrame:
     stripping ratio, the concentrate shares), so every ``Process`` and ``Flow`` node
     balances in both valuations, waste rock excluded from Mining's balance (ADR 0038).
 
+    Parameters
+    ----------
+    seed : int, optional
+        The seed of the year-to-year wiggle.
+    coproduct : bool, optional
+        Build the co-product variant.
+
     Returns
     -------
     DataFrame
@@ -256,7 +291,7 @@ def truth(seed: int = SEED, coproduct: bool = False) -> pd.DataFrame:
 
     Notes
     -----
-    ``coproduct`` adds ``Dust`` to Smelting's products (#130): the pooled recovery
+    ``coproduct`` adds ``Dust`` to Smelting's products: the pooled recovery
     ``Σ products = eff · Σ inputs`` stays ``_EFF_SMELT``, and ``_DUST_SHARE`` of the
     product content leaves as dust at grade ``_C_DUST``, the rest as metal. The draws
     are the same, so the other edges are those of the toy.
@@ -354,10 +389,22 @@ def world_totals(ground_truth: Optional[pd.DataFrame] = None,
 
 
 def truth_vector(frame: pd.DataFrame, acc: AccountingStructure) -> np.ndarray:
-    """``frame``'s ``value`` column on the structure's edge ids (length ``acc.n_edges``).
+    """Return ``frame``'s ``value`` column on the structure's edge ids.
 
     ``frame`` has the edge-key columns of :func:`truth`; every edge of ``acc`` must
     appear exactly once, else ``ValueError``.
+
+    Parameters
+    ----------
+    frame : DataFrame
+        A frame like :func:`truth`'s.
+    acc : AccountingStructure
+        The structure whose edge ids index the result.
+
+    Returns
+    -------
+    ndarray
+        The values, length ``acc.n_edges``.
     """
     merged = acc.edge_meta[["edge_id"] + EDGE_KEY].merge(
         frame[EDGE_KEY + ["value"]], on=EDGE_KEY, how="left")
@@ -408,18 +455,48 @@ _PLANTED_EDGE = ("from_sector", "from_region", "to_sector", "to_region", "time",
 
 
 def reveal() -> dict:
-    """The planted defect: which feed, which edge, by what factor, and the story."""
+    """Return the planted defect: which feed, which edge, by what factor, and the story.
+
+    Returns
+    -------
+    dict
+        The defect's description.
+    """
     return dict(_PLANTED)
 
 
 def planted_edge_id(acc: AccountingStructure) -> int:
-    """The edge id of the planted defect's leg in ``acc``."""
+    """Return the edge id of the planted defect's leg in ``acc``.
+
+    Parameters
+    ----------
+    acc : AccountingStructure
+        The toy's structure.
+
+    Returns
+    -------
+    int
+        The edge id.
+    """
     return edge_id(acc, *(_PLANTED[k] for k in _PLANTED_EDGE))
 
 
 @dataclass
 class SyntheticFeed:
     """A datafeed derived from the ground truth (GLOSSARY.md "Synthetic feed").
+
+    Parameters
+    ----------
+    feed_id : str
+        ``"survey"``, ``"bureau"`` or ``"customs"``.
+    raw : DataFrame
+        The feed's rows in its own vocabulary.
+    maps : dict
+        The five concordance maps.
+    metadata : DataFeedMetadata
+        The pedigree scores.
+    aux_col : str, optional
+        The raw column that tells supply rows from use rows.
 
     Attributes
     ----------
@@ -532,10 +609,20 @@ def _finish(feed_id: str, frame: pd.DataFrame, rng: np.random.Generator,
 
 def make_feeds(ground_truth: pd.DataFrame, seed: int = SEED,
                planted_factor: Optional[float] = None) -> "dict[str, SyntheticFeed]":
-    """Derive the three synthetic feeds from ``ground_truth`` (:func:`truth`):
-    reclassified into each feed's vocabulary, noisy at exactly the pedigree CV, with the
-    Bureau's two unpublished region-years left out and one deliberate error planted.
-    ``planted_factor`` replaces the error's factor (``1.0`` plants none).
+    """Derive the three synthetic feeds from the ground truth.
+
+    The feeds are reclassified into each feed's vocabulary, noisy at exactly the
+    pedigree CV, with the Bureau's two unpublished region-years left out and one
+    deliberate error planted.
+
+    Parameters
+    ----------
+    ground_truth : DataFrame
+        A frame like :func:`truth`'s.
+    seed : int, optional
+        The seed of the noise.
+    planted_factor : float, optional
+        Replaces the error's factor; ``1.0`` plants none.
 
     Returns
     -------
@@ -725,14 +812,26 @@ _CONC_ROWS_COPRODUCT = (
 
 
 def write_params(params_dir: PathLike, coproduct: bool = False) -> "dict[str, Path]":
-    """Write the toy's ``conc``, ``eff`` and ``stripping_ratio`` CSVs as
-    ``params_dir/<param_id>/current/params.csv`` in the project's params schema
-    (``pysuto/tutorial/params_template.csv``, which ``python -m pysuto tutorial`` copies
-    out). Returns ``{param_id: path}``.
+    """Write the toy's ``conc``, ``eff`` and ``stripping_ratio`` CSVs.
 
-    ``coproduct`` adds the Dust concentration rows and pools both Smelting products on
-    the ``effsmelting`` row (product ``*``, the Flow outputs of Smelting): Stage 3's agg
-    row is then ``Σ (Metal + Dust) − eff · Σ inputs``."""
+    The files are ``params_dir/<param_id>/current/params.csv`` in the project's params
+    schema (``pysuto/tutorial/params_template.csv``, which ``python -m pysuto tutorial``
+    copies out). With ``coproduct`` the Dust concentration rows are added and both
+    Smelting products are pooled on the ``effsmelting`` row (product ``*``, the Flow
+    outputs of Smelting): Stage 3's agg row is then ``Σ (Metal + Dust) − eff · Σ inputs``.
+
+    Parameters
+    ----------
+    params_dir : str or path-like
+        The params registry's folder.
+    coproduct : bool, optional
+        Write the co-product variant.
+
+    Returns
+    -------
+    dict
+        ``{param_id: path}``.
+    """
     same_content = ("same",) * 7 + (CONTENT,)
     conc = []
     for pid, edges, sector, region, value, sd in (
@@ -794,7 +893,18 @@ def run_tree(run_root: PathLike) -> "dict[str, Path]":
     return tree
 
 def is_coproduct(tree: dict) -> bool:
-    """Whether the run tree holds the co-product variant's structure (#130)."""
+    """Return whether the run tree holds the co-product variant's structure.
+
+    Parameters
+    ----------
+    tree : dict
+        The run tree (:func:`run_tree`).
+
+    Returns
+    -------
+    bool
+        ``True`` for the co-product variant.
+    """
     return (tree["acc"] / ACC_ID_COPRODUCT).is_dir()
 
 
@@ -803,10 +913,23 @@ def load_acc(tree: dict) -> AccountingStructure:
                                     storage_dir=str(tree["acc"]))
 
 def write_inputs(run_root: PathLike, coproduct: bool = False) -> InputRegistries:
-    """Lay the toy's inputs out as a data dir's input registries under
-    ``run_root/input``: the acc spec as ``acc/toy/current/acc.json`` (ADR 0046;
-    ``acc/toy_coproduct`` with ``coproduct``) and the :func:`write_params` CSVs. Returns
-    the registries, scanned (v1 on a fresh tree)."""
+    """Lay the toy's inputs out as a data dir's input registries under ``run_root/input``.
+
+    The inputs are the acc spec as ``acc/toy/current/acc.json`` (ADR 0046;
+    ``acc/toy_coproduct`` with ``coproduct``) and the :func:`write_params` CSVs.
+
+    Parameters
+    ----------
+    run_root : str or path-like
+        The data dir.
+    coproduct : bool, optional
+        Lay out the co-product variant.
+
+    Returns
+    -------
+    InputRegistries
+        The registries, scanned (v1 on a fresh tree).
+    """
     input_root = run_tree(run_root)["input"]
     acc_dir = input_root / "acc" / (ACC_ID_COPRODUCT if coproduct else ACC_ID) / "current"
     acc_dir.mkdir(parents=True, exist_ok=True)
@@ -840,9 +963,30 @@ def feed_steps(feed: SyntheticFeed, acc: AccountingStructure, p: float) -> tuple
 def register_synthetic_feed(feed: SyntheticFeed, acc: AccountingStructure, acc_entry,
                              registry: DataFeedRegistry, label: str, seed: int,
                              p: float) -> tuple:
-    """Stage 1 for one synthetic feed: :func:`feed_steps`, then register the run under
-    ``label`` (the registry label ``ToyRun.latest`` selects by) with ``seed`` in its
-    sidecar. Returns ``(registry entry, cv_src)``."""
+    """Run Stage 1 for one synthetic feed: ``feed_steps``, then register the run.
+
+    Parameters
+    ----------
+    feed : SyntheticFeed
+        The feed to register.
+    acc : AccountingStructure
+        The toy's structure.
+    acc_entry : dict
+        The acc input entry the run names as a parent.
+    registry : DataFeedRegistry
+        The feed registry.
+    label : str
+        The registry label ``ToyRun.latest`` selects by.
+    seed : int
+        The seed recorded in the sidecar.
+    p : float
+        The Lp exponent.
+
+    Returns
+    -------
+    tuple
+        ``(registry entry, cv_src)``.
+    """
     _, wm, F_src, result, row_summary = feed_steps(feed, acc, p)
     entry = register_feed(
         wm, feed.metadata, result, registry,
@@ -860,10 +1004,23 @@ def register_synthetic_feed(feed: SyntheticFeed, acc: AccountingStructure, acc_e
 @stage_timer()
 def run_stage1(run_root: PathLike, p: float, seed: int = SEED,
                coproduct: bool = False) -> "dict[str, str]":
-    """Stage 1: lay out the inputs (:func:`write_inputs`), build the accounting
-    structure from the registered acc, then register the three synthetic feeds at Lp
-    exponent ``p``, each run's sidecar recording ``seed``. ``coproduct`` is the variant of
-    :mod:`pysuto.tutorial.toy_coproduct` (#130).
+    """Run Stage 1: lay out the inputs, build the accounting structure, register the feeds.
+
+    The inputs come from :func:`write_inputs`, the accounting structure from the
+    registered acc; the three synthetic feeds are registered at Lp exponent ``p``, each
+    run's sidecar recording ``seed``. ``coproduct`` is the variant of
+    ``pysuto.tutorial.toy_coproduct``.
+
+    Parameters
+    ----------
+    run_root : str or path-like
+        The data dir.
+    p : float
+        The Lp exponent.
+    seed : int, optional
+        The seed of the truth and the feeds.
+    coproduct : bool, optional
+        Run the co-product variant.
 
     Returns
     -------
@@ -889,7 +1046,18 @@ def run_stage1(run_root: PathLike, p: float, seed: int = SEED,
 
 def edge_id(acc: AccountingStructure, from_sector: str, from_region: str,
             to_sector: str, to_region: str, time: str, valuation: str) -> int:
-    """The id of the one edge of ``acc`` with these endpoints, year and valuation.
+    """Return the id of the one edge of ``acc`` with these endpoints, year and valuation.
+
+    Parameters
+    ----------
+    acc : AccountingStructure
+        The structure to search.
+    from_sector, from_region, to_sector, to_region : str
+        The edge's endpoints.
+    time : str
+        The year.
+    valuation : str
+        The valuation.
 
     Returns
     -------

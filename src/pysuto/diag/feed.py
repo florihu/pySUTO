@@ -25,29 +25,42 @@ class FeedDiagnostics:
     """
     Six-panel diagnostic figure for a single data feed after Stage 1.
 
-    Panels
-    ------
+    Construct with the feed's data, call ``.plot(odir, show=False)`` for the figure's
+    path and ``.summary()`` for a text block.
+
+    Parameters
+    ----------
+    feed_run_id : str
+        Full run identifier used for titles and filenames.
+    feed_id : str
+        Short feed identifier.
+    acc_id : str
+        Accounting structure id for titles.
+    raw_df : DataFrame
+        Raw input table; must have the columns ``Value``, ``Year`` and ``Region``.
+    ct : ConcordanceTable
+        Must have ``.tab``, ``.unmatched_raw_rows``, ``.n_src_edges`` and
+        ``.n_root_edges``; ``.unit``, the feed's valuation label, when it has one,
+        else ``"kt"``.
+    F_src : ndarray
+        Source-edge flow vector, shape ``(n_src_edges,)``.
+    result : PropagationResult
+        Must have ``.cv_root``, ``.cv_src`` and ``.F_root``.
+    conc_file : str, optional
+        Path to the concordance Excel workbook; enables the region-based
+        unmatched-reason breakdown in panel [0,1]. When ``None``, every unmatched
+        row is labelled "reason unknown".
+
+    Notes
+    -----
+    The six panels are:
+
     [0,0]  Row coverage          — matched vs unmatched raw rows (bar)
     [0,1]  Unmatched breakdown   — reason for unmatched rows (horizontal bar)
     [0,2]  Matched value by flow sector — aggregated value per ``src_sector_from`` (bar)
     [1,0]  F_src distribution    — histogram of non-zero source-edge values
     [1,1]  CV_root distribution  — histogram of per-root-edge CV (%)
     [1,2]  Value coverage by year — matched vs total flow over time (fill)
-
-    Parameters
-    ----------
-    feed_run_id : full run identifier used for titles and filenames.
-    feed_id   : short feed identifier (e.g. "baci").
-    acc_id    : accounting structure id for titles.
-    raw_df    : raw input DataFrame (must have columns Value, Year, Region)
-    ct        : ConcordanceTable (must have .tab, .unmatched_raw_rows, .n_src_edges,
-                .n_root_edges; ``.unit``, the feed's valuation label, when it has one,
-                else "kt")
-    F_src     : source-edge flow vector, shape (n_src_edges,)
-    result    : PropagationResult (must have .cv_root, .cv_src, .F_root)
-    conc_file : optional path to concordance Excel workbook; enables the
-                region-based unmatched-reason breakdown in panel [0,1].
-                If None, all unmatched rows are labelled "reason unknown".
     """
 
     def __init__(
@@ -88,7 +101,19 @@ class FeedDiagnostics:
         """
         Render and save the six-panel diagnostic figure.
 
-        Returns the path of the saved PNG.
+        Parameters
+        ----------
+        odir : str, optional
+            The output directory.
+        show : bool, optional
+            Show the figure interactively.
+        dpi : int, optional
+            The resolution of the saved PNG.
+
+        Returns
+        -------
+        str
+            The path of the saved PNG.
         """
         import matplotlib.pyplot as plt
 
@@ -116,7 +141,13 @@ class FeedDiagnostics:
         return path
 
     def summary(self) -> str:
-        """Print and return a text summary block."""
+        """Print a text summary block.
+
+        Returns
+        -------
+        str
+            The block, also printed to stdout.
+        """
         raw_df     = self.raw_df
         total      = len(raw_df)
         matched_n  = int(self._matched_mask.sum())

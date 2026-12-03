@@ -56,10 +56,10 @@ class CoverageDiagnostic:
     agg_result : AggregationResult
         Result after ``ImputationEngine.run()``; must expose ``f_agg`` and
         ``imputation_log``.
-    acc_struct :
-        ``AccountingStructure`` — supplies ``edge_meta`` (edge↔node join with
-        ``from_*`` / ``to_*`` attributes) and ``boundary_roles``.
-    year : str
+    acc_struct : AccountingStructure
+        Supplies ``edge_meta`` (edge↔node join with ``from_*`` / ``to_*``
+        attributes) and ``boundary_roles``.
+    year : str, optional
         The single year both tables are restricted to (default: the first year of
         ``acc_struct.time_range``).
     """
@@ -110,7 +110,14 @@ class CoverageDiagnostic:
     # ------------------------------------------------------------------
 
     def supply_use_table(self) -> pd.DataFrame:
-        """File 1 — supply/use coverage keyed by commodity (Flow) sector."""
+        """Return File 1, the supply/use coverage keyed by commodity (Flow) sector.
+
+        Returns
+        -------
+        DataFrame
+            Rows ``(region, valuation, direction)``, columns the commodity sectors, cells
+            the counts of ``has_val`` edges; empty when no edge has one Flow endpoint.
+        """
         e = self._edges[self._edges["time"].astype(str) == self.year].copy()
         from_flow = e["from_entity"].to_numpy() == "Flow"
         to_flow   = e["to_entity"].to_numpy() == "Flow"
@@ -122,7 +129,14 @@ class CoverageDiagnostic:
         return self._pivot(e, "commodity")
 
     def system_boundary_table(self) -> pd.DataFrame:
-        """File 2 — boundary coverage keyed by the SB node's boundary role."""
+        """Return File 2, the boundary coverage keyed by the SB node's boundary role.
+
+        Returns
+        -------
+        DataFrame
+            Rows ``(region, valuation, direction)``, columns the boundary roles, cells
+            the counts of ``has_val`` edges; empty when no edge has one SB endpoint.
+        """
         e = self._edges[self._edges["time"].astype(str) == self.year].copy()
         from_sb = e["from_entity"].to_numpy() == "SB"
         to_sb   = e["to_entity"].to_numpy() == "SB"
@@ -155,7 +169,18 @@ class CoverageDiagnostic:
     # ------------------------------------------------------------------
 
     def write(self, odir: str) -> list[str]:
-        """Write both CSVs into ``odir`` and return their paths."""
+        """Write both CSVs into ``odir``.
+
+        Parameters
+        ----------
+        odir : str
+            The output directory; created when missing.
+
+        Returns
+        -------
+        list of str
+            The paths of the two CSVs.
+        """
         os.makedirs(odir, exist_ok=True)
         p1 = os.path.join(odir, f"coverage_supply_use_{self.year}.csv")
         p2 = os.path.join(odir, f"coverage_system_boundary_{self.year}.csv")

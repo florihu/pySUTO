@@ -39,8 +39,11 @@ __all__ = ["PACKAGE_DIR", "copy_tutorial", "toy", "toy_coproduct", "toy_ext", "t
 
 
 def copy_tutorial(dest) -> list:
-    """Copy the eleven notebooks, ``README.md`` and ``params_template.csv`` into ``dest``,
-    creating it.
+    """Copy the eleven notebooks, ``README.md`` and ``params_template.csv`` into ``dest``.
+
+    The folder is created. A copy that fails midway leaves ``dest`` as it was: the files
+    are written into a temporary sibling folder, which replaces ``dest`` only once all of
+    them are in.
 
     Parameters
     ----------
@@ -55,9 +58,7 @@ def copy_tutorial(dest) -> list:
     Raises
     ------
     FileExistsError
-        ``dest`` exists and is not an empty directory; nothing is written. A copy that
-    fails midway leaves ``dest`` as it was: the files are written into a temporary
-    sibling folder, which replaces ``dest`` only once all of them are in.
+        ``dest`` exists and is not an empty directory; nothing is written.
     """
     dest = Path(dest)
     if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):

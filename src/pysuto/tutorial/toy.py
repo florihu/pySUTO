@@ -102,7 +102,50 @@ PathLike = Union[str, os.PathLike]
 
 @dataclass(frozen=True)
 class ToyImp(ImpSection):
-    """The toy's Stage 2 section: copper's knob names at the toy's values."""
+    """The toy's Stage 2 section: the library's knob names at the toy's values.
+
+    A frozen :class:`~pysuto.case.ImpSection`; the Stage 2 knobs are its upper-case
+    fields.
+
+    Parameters
+    ----------
+    cascade : tuple
+        The fixpoint group's entries, in declaration order.
+    terminal : callable
+        ``terminal(ctx)`` returns the terminal imputers, run once after the cascade.
+    pre_impute, post_impute : callable, optional
+        Hooks that run after aggregation and after the imputation.
+    extra_config : callable, optional
+        ``extra_config(ctx)`` returns what the imp sidecar records beyond the knobs.
+    diag_year : str, optional
+        The year of the Stage 2 diagnostics.
+    CASCADE_ORDER : tuple, optional
+        The order the cascade entries run in.
+    CASCADE_MAX_ITER : int, optional
+        The cap on the group's passes.
+    MIN_FLOW_KT : float, optional
+        The coverage threshold of the feed collector, in kt.
+    P_PROP : float, optional
+        The Lp exponent.
+    Q_REG : float, optional
+        The knee of the backward branch of the network and parametric fills.
+    ALPHA_MIN_REG : float, optional
+        The sensitivity floor of the inverse multiplier.
+    FLAT_SIGMA_HIGH : float, optional
+        The σ of the noisy-zero flat prior and of the stripping fill.
+    TIME_WINDOW, TIME_MIN_OBS : int, optional
+        The window of the time imputer and the observations it needs.
+    TIME_GAP_INFLATION : float, optional
+        The σ inflation per year of gap.
+    TIME_METHOD : str, optional
+        The time imputer's method.
+    TIME_INTERPOLATE_ONLY : bool, optional
+        Fill only between observations.
+    NETWORK_CV_CAP : float, optional
+        The cap on the network fill's CV.
+    stock_sectors : tuple, optional
+        The sectors the network never writes.
+    """
 
     RECORDS = {"TIME_WINDOW": "time.window", "TIME_MIN_OBS": "time.min_obs",
                "TIME_GAP_INFLATION": "time.gap_inflation", "TIME_METHOD": "time.method",
@@ -127,7 +170,44 @@ class ToyImp(ImpSection):
 
 @dataclass(frozen=True)
 class ToyConst(ConstSection):
-    """The toy's Stage 3 section: copper's knob names at the toy's values."""
+    """The toy's Stage 3 section: the library's knob names at the toy's values.
+
+    A frozen :class:`~pysuto.case.ConstSection`; the Stage 3 knobs are its upper-case
+    fields.
+
+    Parameters
+    ----------
+    builders : callable
+        ``builders(ctx)`` returns the constraint builders in registration order.
+    nodata_anchor_exempt : callable, optional
+        Returns the per-edge exemption from the no-data σ anchor.
+    extra_config : callable, optional
+        Returns what the const sidecar records beyond the knobs.
+    diag_year : str, optional
+        The year of the Stage 3 diagnostics.
+    P_PROP : float, optional
+        The Lp exponent.
+    SIGMA_A_CV_MIN, SIGMA_C_CV_MIN : float, optional
+        The CV floors of σ_a and σ_c.
+    SIGMA_A_ABS_FLOOR, SIGMA_C_ABS_FLOOR : float, optional
+        The absolute floors of σ_a and σ_c.
+    PRIOR_BOX_K : float, optional
+        The width of the prior box; ``None`` sets none.
+    NODATA_ANCHOR_CV : float, optional
+        The CV of the no-data anchor.
+    NODATA_ANCHOR_EXCLUDE : tuple, optional
+        The sectors spared from the no-data anchor.
+    PIN_FLAT_PRIOR_ZEROS : bool, optional
+        Pin the zeros of a flat prior.
+    PIN_EXCLUDE_SECTORS : tuple, optional
+        The sectors the pin spares.
+    DIAG_PLOT : bool, optional
+        Render the Stage 3 diagnostics.
+    RATIO_SIGMA_REL_FLOOR : float, optional
+        The relative σ floor of the ratio rows.
+    RATIO_SCALE_ABS_FLOOR : float, optional
+        The flow-space scale floor of the ratio rows, in kt.
+    """
 
     P_PROP:            float = 1.3
     SIGMA_A_CV_MIN:    float = 0.001
@@ -248,8 +328,28 @@ CASE = CaseSpec(
     stage1 = lambda data_dir: ToyRun(data_dir).stage1(),     # defined below
 )
 def latest_run_id(registry, label: str = LABEL) -> str:
-    """The latest run of ``registry`` labelled ``label``: the module's one rule for
-    "the latest run", read off the registry's own ``latest_by_label``."""
+    """Return the latest run id of ``registry`` labelled ``label``.
+
+    This is the module's one rule for "the latest run", read off the registry's own
+    ``latest_by_label``.
+
+    Parameters
+    ----------
+    registry : object
+        A run registry of the tree.
+    label : str, optional
+        The registry label.
+
+    Returns
+    -------
+    str
+        The run id.
+
+    Raises
+    ------
+    KeyError
+        If no run carries the label.
+    """
     try:
         return registry.latest_by_label(label).run_id
     except KeyError:
@@ -271,13 +371,23 @@ def _locked(name: str):
 
 @dataclass(frozen=True)
 class ToyRun:
-    """One toy chain in a run tree: where it lives, which case it runs and under which
-    registry label its runs are stored.
+    """One toy chain in a run tree.
 
-    ``ToyRun(root)`` is the core chain (label :data:`LABEL`, case :data:`CASE`).
-    :meth:`variant` returns a value for an experiment: the same tree, its own label (and
-    case), so that :meth:`latest` of the core chain never selects an experiment's run
-    (``latest_by_label``). Nothing global is written; two variants may be live together.
+    It holds where the tree lives, which case it runs and under which registry label its
+    runs are stored. ``ToyRun(root)`` is the core chain (label ``LABEL``, case
+    :data:`CASE`). :meth:`variant` returns a value for an experiment: the same tree, its
+    own label (and case), so that :meth:`latest` of the core chain never selects an
+    experiment's run (``latest_by_label``). Nothing global is written; two variants may
+    be live together.
+
+    Parameters
+    ----------
+    root : str or path-like
+        The run tree: a data dir with ``input/{acc, params}`` and ``proc/``.
+    case : CaseSpec, optional
+        The case the chain runs; :data:`CASE` by default.
+    label : str, optional
+        The registry label of the chain's runs.
     """
 
     root:  PathLike
@@ -289,7 +399,7 @@ class ToyRun:
 
     @property
     def tree(self) -> "dict[str, Path]":
-        """The run tree's directories (:func:`run_tree`)."""
+        """The run tree's directories (``run_tree``)."""
         return run_tree(self.root)
 
     @property
@@ -298,20 +408,54 @@ class ToyRun:
         return load_acc(self.tree)
 
     def variant(self, label: str, case: Optional[CaseSpec] = None) -> "ToyRun":
-        """The same tree under another registry ``label`` and, optionally, another
-        :class:`~pysuto.case.CaseSpec`. The core label raises."""
+        """Return the same tree under another registry label.
+
+        Parameters
+        ----------
+        label : str
+            The experiment's label; the core label raises ``ValueError``.
+        case : CaseSpec, optional
+            Another case; this run's case when ``None``.
+
+        Returns
+        -------
+        ToyRun
+            The experiment's run value.
+        """
         if label == LABEL:
             raise ValueError(f"an experiment must not use the core label {LABEL!r}")
         return ToyRun(self.root, self.case if case is None else case, label)
 
     def latest(self, stage: str) -> str:
-        """The latest run of ``stage`` (``imp``, ``const``, ``opt``, ``uncprop`` or
-        ``psut``) under this run's label."""
+        """Return the latest run of a stage under this run's label.
+
+        Parameters
+        ----------
+        stage : str
+            ``imp``, ``const``, ``opt``, ``uncprop`` or ``psut``.
+
+        Returns
+        -------
+        str
+            The run id.
+        """
         return latest_run_id(_REGISTRIES[stage](str(self.tree[stage])), self.label)
 
     def feed_run_ids(self, imp_run_id: str) -> "dict[str, str]":
-        """The feed runs an imp run aggregated, by feed id (the label they were
-        registered under)."""
+        """Return the feed runs an imp run aggregated, by feed id.
+
+        The feed id is the label the feed was registered under.
+
+        Parameters
+        ----------
+        imp_run_id : str
+            An imp run of the tree.
+
+        Returns
+        -------
+        dict
+            ``{feed id: feed run id}``.
+        """
         tree  = self.tree
         feeds = DataFeedRegistry(odir=str(tree["feed"]))
         feeds.load_index()
@@ -320,9 +464,25 @@ class ToyRun:
                 for r in upstream_run_id(sidecar, "feed_run_ids")}
 
     def register_feed(self, feed: SyntheticFeed, label: str, seed: int = SEED) -> str:
-        """Stage 1 for one synthetic feed under registry ``label`` (a feed registered
-        as ``"customs"`` would become the latest Customs feed of the core chapters), with
-        ``seed`` in its sidecar. Returns the feed run id."""
+        """Run Stage 1 for one synthetic feed under a registry label.
+
+        A feed registered as ``"customs"`` becomes the latest Customs feed of the core
+        chapters.
+
+        Parameters
+        ----------
+        feed : SyntheticFeed
+            The feed to register.
+        label : str
+            The registry label.
+        seed : int, optional
+            The seed recorded in the feed run's sidecar.
+
+        Returns
+        -------
+        str
+            The feed run id.
+        """
         tree      = self.tree
         acc_entry = InputRegistries.initialize(root=str(tree["input"])).acc.entry(ACC_ID)
         registry  = DataFeedRegistry(odir=str(tree["feed"]))
@@ -332,7 +492,18 @@ class ToyRun:
         return entry.run_id
 
     def const_of(self, opt_run_id: str):
-        """The loaded const run an opt run solved (the opt sidecar's ``const_run_id``)."""
+        """Return the loaded const run an opt run solved.
+
+        Parameters
+        ----------
+        opt_run_id : str
+            An opt run of the tree; its sidecar names the const run.
+
+        Returns
+        -------
+        ConstraintRun
+            The loaded const run.
+        """
         tree = self.tree
         sidecar = OptimRunRegistry(str(tree["opt"])).load_sidecar(opt_run_id)
         return ConstraintRunRegistry(str(tree["const"])).load(
@@ -340,9 +511,23 @@ class ToyRun:
 
     @_locked("feed")
     def stage1(self, seed: int = SEED, coproduct: bool = False) -> "dict[str, str]":
-        """Stage 1: :func:`~pysuto.tutorial.toy_world.run_stage1`, at the case's Lp
-        exponent. The core chain only: a variant would write the core's feeds, so it
-        raises :class:`ValueError`."""
+        """Run Stage 1: :func:`~pysuto.tutorial.toy_world.run_stage1` at the case's Lp exponent.
+
+        The core chain only: a variant would write the core's feeds, so it raises
+        :class:`ValueError`.
+
+        Parameters
+        ----------
+        seed : int, optional
+            The seed of the truth and the feeds.
+        coproduct : bool, optional
+            Build the variant with a co-product.
+
+        Returns
+        -------
+        dict
+            ``{feed id: feed run id}``.
+        """
         if self.label != LABEL:
             raise ValueError(f"stage 1 writes the core feeds, not those of "
                              f"{self.label!r}; register a variant's feed with "
@@ -350,21 +535,39 @@ class ToyRun:
         return run_stage1(self.root, self.case.imp.P_PROP, seed, coproduct)
 
     def stage2(self, feed_run_ids: Optional[dict] = None) -> str:
-        """Stage 2: collect and aggregate the feeds, then impute every edge —
-        :func:`pysuto.stages.run_imp` over ``case``.
+        """Run Stage 2: collect and aggregate the feeds, then impute every edge.
 
-        Cascade (to a fixpoint) ``trade → network → conc``, then the terminal
-        ``TimeImputer`` and ``FlatPriorImputer``; see ``ToyImp.CASCADE_ORDER``.
-        ``feed_run_ids`` pins the feed runs (default: the latest run of each feed).
-        Returns the imp run id.
+        This is :func:`pysuto.stages.run_imp` over ``case``: the cascade (to a fixpoint)
+        ``trade → network → conc``, then the terminal ``TimeImputer`` and
+        ``FlatPriorImputer``; see ``ToyImp.CASCADE_ORDER``.
+
+        Parameters
+        ----------
+        feed_run_ids : dict, optional
+            The feed runs to use; the latest run of each feed when ``None``.
+
+        Returns
+        -------
+        str
+            The imp run id.
         """
         keys = list(feed_run_ids.values()) if feed_run_ids else list(FEED_IDS)
         return run_imp(self.case, keys, self.label, data_dir=str(self.root), logger=_log,
                        strict_scope=True)
 
     def stage3(self, imp_run_id: Optional[str] = None) -> str:
-        """Stage 3: the case's builders — :func:`pysuto.stages.run_const`. Returns the
-        const run id."""
+        """Run Stage 3: the case's builders, :func:`pysuto.stages.run_const`.
+
+        Parameters
+        ----------
+        imp_run_id : str, optional
+            The imp run to build on; the latest one when ``None``.
+
+        Returns
+        -------
+        str
+            The const run id.
+        """
         imp_run_id = imp_run_id or self.latest("imp")
         return run_const(self.case, imp_run_id, self.label, data_dir=str(self.root),
                          logger=_log)
@@ -372,8 +575,20 @@ class ToyRun:
     @_locked("opt")
     @stage_timer()
     def stage4(self, const_run_id: Optional[str] = None) -> str:
-        """Stage 4: one QP per year from the cold prior, solved by Clarabel at the ADR
-        0039 tolerances. Returns the opt run id."""
+        """Run Stage 4: one QP per year from the cold prior, solved by Clarabel.
+
+        The tolerances are those of ADR 0039.
+
+        Parameters
+        ----------
+        const_run_id : str, optional
+            The const run to solve; the latest one when ``None``.
+
+        Returns
+        -------
+        str
+            The opt run id.
+        """
         tree = self.tree
         const_run_id = const_run_id or self.latest("const")
         # The worker count is the driver's own, from the case's knobs: a serial run
@@ -415,8 +630,20 @@ class ToyRun:
     @_locked("uncprop")
     @stage_timer()
     def stage5(self, opt_run_id: Optional[str] = None) -> str:
-        """Stage 5: the posterior σ and the (1 − α) interval of every edge at the QP's
-        active set (``KalmanUncProp``, α = 0.05). Returns the uncprop run id."""
+        """Run Stage 5: the posterior σ and the (1 − α) interval of every edge.
+
+        The propagation runs at the QP's active set (``KalmanUncProp``, α = 0.05).
+
+        Parameters
+        ----------
+        opt_run_id : str, optional
+            The opt run to propagate; the latest one when ``None``.
+
+        Returns
+        -------
+        str
+            The uncprop run id.
+        """
         tree = self.tree
         opt_run_id = opt_run_id or self.latest("opt")
         prop = KalmanUncProp(opt_dir=str(tree["opt"]), const_dir=str(tree["const"]),
@@ -430,10 +657,25 @@ class ToyRun:
     @_locked("psut")
     @stage_timer()
     def stage6(self, opt_run_id: Optional[str] = None, png: bool = True) -> str:
-        """Stage 6: the tidy PSUT of the opt run, persisted; its market-share PIOT up to
-        ``L`` (derived, never persisted); and the supply-use Sankey of the latest year in
-        the content valuation, written as ``sankey_supply_use_<year>_<CONTENT>.png``
-        beside the PSUT run (Plotly, kaleido). Returns the psut run id."""
+        """Run Stage 6: persist the tidy PSUT of the opt run.
+
+        The stage also builds the market-share PIOT up to ``L`` (derived, never
+        persisted) and writes the supply-use Sankey of the latest year in the content
+        valuation as ``sankey_supply_use_<year>_<CONTENT>.png`` beside the PSUT run
+        (Plotly, kaleido).
+
+        Parameters
+        ----------
+        opt_run_id : str, optional
+            The opt run to tabulate; the latest one when ``None``.
+        png : bool, optional
+            Write the Sankey PNG.
+
+        Returns
+        -------
+        str
+            The psut run id.
+        """
         tree = self.tree
         opt_run_id = opt_run_id or self.latest("opt")
         psut = PSUT.from_opt_run(opt_run_id, data_dir=str(self.root), primary=CONTENT)

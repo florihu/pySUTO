@@ -27,6 +27,19 @@ import pandas as pd
 class Provenance:
     """Where a view came from.
 
+    Parameters
+    ----------
+    acc_id : str
+        The accounting structure's id; empty for a hand-built view.
+    acc_ref : mapping
+        The acc input entry the const run names; copied on construction.
+    opt_run_id : str or None
+        The optimiser run; ``None`` for an in-memory handoff.
+    const_run_id : str or None
+        The constraint run; ``None`` for an in-memory handoff.
+    aggregation : sequence of dict
+        The ``aggregate`` calls applied so far, oldest first.
+
     Attributes
     ----------
     acc_id : str
@@ -52,7 +65,18 @@ class Provenance:
         object.__setattr__(self, "aggregation", tuple(self.aggregation or ()))
 
     def with_step(self, step: dict) -> "Provenance":
-        """This record with one more ``aggregate`` step."""
+        """Return this record with one more ``aggregate`` step.
+
+        Parameters
+        ----------
+        step : dict
+            The ``aggregate`` call to append.
+
+        Returns
+        -------
+        Provenance
+            The new record; this one is unchanged.
+        """
         return Provenance(self.acc_id, self.acc_ref, self.opt_run_id,
                           self.const_run_id, self.aggregation + (step,))
 
@@ -60,7 +84,29 @@ class Provenance:
 class TidyView:
     """A tidy table over periods and valuations with provenance.
 
-    The Sankey renderer (:func:`pysuto.diag.psut.sankey_tables`,
+    Parameters
+    ----------
+    table : DataFrame
+        Carries at least ``period``, ``valuation``, ``block`` and ``val``.
+    nodes : DataFrame
+        The node universe the views are labelled from.
+    valuations : sequence of str
+        Every valuation in the table.
+    primary : str
+        The valuation the views default to; one of ``valuations``.
+    valuation_units : dict, optional
+        ``{valuation: unit label}``; a valuation without an entry reads as ``kt``.
+    provenance : Provenance, optional
+        The lineage; an empty record when omitted.
+
+    Raises
+    ------
+    ValueError
+        If ``primary`` is not one of ``valuations``.
+
+    Notes
+    -----
+    The Sankey renderer (:func:`pysuto.diag.sankey_tables`,
     ``sankey_figure``) reads ``table``, ``nodes``, ``valuations``, ``primary``,
     ``resolve``, ``unit_of``, ``provenance`` (and its ``acc_id``, ``opt_run_id``,
     ``aggregation`` forwards) and ``figure_name`` of every view; nothing else.
@@ -137,15 +183,41 @@ class TidyView:
         return list(self.provenance.aggregation)
 
     def periods(self) -> list:
-        """Sorted period labels present in the table."""
+        """Return the sorted period labels present in the table.
+
+        Returns
+        -------
+        list of str
+            The period labels.
+        """
         return sorted(self.table["period"].unique().tolist())
 
     def latest(self) -> str:
         return self.periods()[-1]
 
     def resolve(self, period=None, valuation=None) -> tuple:
-        """``(period, valuation)`` with the defaults applied — the latest period,
-        the primary valuation — and both validated against the table."""
+        """Return ``(period, valuation)`` with the defaults applied.
+
+        The defaults are the latest period and the primary valuation; both are
+        validated against the table.
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        tuple of str
+            The resolved ``(period, valuation)``.
+
+        Raises
+        ------
+        KeyError
+            If either is not in the table.
+        """
         period = self.latest() if period is None else str(period)
         if period not in self.periods():
             raise KeyError(
@@ -157,22 +229,48 @@ class TidyView:
         return period, valuation
 
     def unit_of(self, valuation: str) -> str:
-        """The unit label of ``valuation``'s values — ``kt`` for the gross valuation,
-        ``kt <label>`` for the content one (CLAUDE.md "Documentation & units");
-        ``kt`` for a view built without the accounting structure's roles."""
+        """Return the unit label of ``valuation``'s values.
+
+        The label is ``kt`` for the gross valuation and ``kt <label>`` for the content
+        one; a view built without the accounting structure's roles reads ``kt``.
+
+        Parameters
+        ----------
+        valuation : str
+            A valuation of the table.
+
+        Returns
+        -------
+        str
+            The unit label.
+        """
         return self.valuation_units.get(valuation, "kt")
 
     def sankey(self, period=None, valuation=None, **spec):
-        """One (period, valuation) of this table as a Plotly Sankey: for a PSUT
-        the bipartite supply-use view (processes and commodities as nodes,
-        the S/U rows as links), for a PIOT the process network; boundary
-        blocks are their own nodes and every border-crossing flow
-        (``region_crossed`` after ``aggregate(..., keep_crossings=True)``, or
-        distinct regions) is a separate traded link. Further keywords fill
-        :class:`pysuto.diag.psut.SankeySpec` (``title``, ``min_val``,
-        ``split_traded``, ``unit``, ``layout``). Plotly is imported there,
-        not here; the tables behind the figure are
-        :func:`pysuto.diag.psut.sankey_tables`."""
+        """Draw one (period, valuation) of this table as a Plotly Sankey.
+
+        A PSUT gives the bipartite supply-use view (processes and commodities as
+        nodes, the S/U rows as links), a PIOT the process network. Boundary blocks
+        are their own nodes and every border-crossing flow (``region_crossed`` after
+        ``aggregate(..., keep_crossings=True)``, or distinct regions) is a separate
+        traded link. Plotly is imported in ``pysuto.diag.psut``, not here; the
+        tables behind the figure are :func:`pysuto.diag.sankey_tables`.
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+        **spec
+            Further fields of :class:`pysuto.diag.SankeySpec` (``title``,
+            ``min_val``, ``split_traded``, ``unit``, ``layout``).
+
+        Returns
+        -------
+        object
+            The Plotly ``Figure``.
+        """
         from .diag.psut import SankeySpec, sankey_figure   # lazy: consumer layer
         return sankey_figure(self, SankeySpec(period=period, valuation=valuation, **spec))
 

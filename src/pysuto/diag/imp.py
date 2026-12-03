@@ -24,14 +24,15 @@ _log = get_logger("pysuto.diag.imp")
 
 class ImpDiagnostic:
     """
-    Per-step imputation diagnostics for Stage 2 of the pySUTO pipeline.
+    Per-step imputation diagnostics for Stage 2.
 
-    Produces two figures:
+    Construct with the imputed aggregation result, call ``.plot(odir, show=False)``
+    for the figure paths and ``.summary()`` for a text block. It produces two figures:
 
     Figure 1 — 2×2 panel  (<label>_imputation_steps.png)
         [0,0]  F_root distribution per step (log scale, overlapping histograms)
         [0,1]  Coverage count per step (# finite edges at each imputation step)
-        [1,0]  CV (σ/|f|) distribution per step (log scale)
+        [1,0]  CV (``σ/|f|``) distribution per step (log scale)
         [1,1]  Count of edges imputed per step
 
     Figure 2 — σ-by-method boxplot  (<label>_imputation_sigma_box.png)
@@ -40,7 +41,7 @@ class ImpDiagnostic:
         Outliers shown as red dots. n=… annotation above each box.
 
     Figure 2b — CV-by-method boxplot  (<label>_imputation_cv_box.png)
-        Mirror of fig 2 with linear y-axis and CV (σ/|f|) instead of σ.
+        Mirror of fig 2 with linear y-axis and CV (``σ/|f|``) instead of σ.
 
     Figure 3 — timeseries  (<label>_imputation_timeseries.png)
         Up to 6 panels showing time-series of TimeImputer-filled flows,
@@ -54,8 +55,10 @@ class ImpDiagnostic:
     acc_struct : optional
         AccountingStructure — required for Figure 2 (timeseries). If None,
         Figure 2 is skipped.
-    label : str
-        Optional label for figure titles and output filenames.
+    label : str, optional
+        Label for figure titles and output filenames.
+    year : str or None, optional
+        The year the distribution panels focus on; ``None`` pools every year.
     """
 
     _TIME_METHODS = {"time_linear", "time_mean"}
@@ -131,9 +134,23 @@ class ImpDiagnostic:
         acc_struct=None,
         label: str = "",
     ) -> "ImpDiagnostic":
-        """
-        Load an imputation run from ImputationRunRegistry and construct
-        ImpDiagnostic. ``run_id`` must be a registered run in ``storage_dir``.
+        """Build an ImpDiagnostic from a registered imputation run.
+
+        Parameters
+        ----------
+        run_id : str
+            A run registered in ``storage_dir``.
+        storage_dir : str, optional
+            The imputation registry's folder.
+        acc_struct : AccountingStructure, optional
+            Enables the time-series figure.
+        label : str, optional
+            Label for figure titles; ``run_id`` when empty.
+
+        Returns
+        -------
+        ImpDiagnostic
+            The diagnostic.
         """
         registry = ImputationRunRegistry(storage_dir=storage_dir)
         agg      = registry.load(run_id)
@@ -149,7 +166,22 @@ class ImpDiagnostic:
         show: bool = True,
         dpi:  int  = 150,
     ) -> list[str]:
-        """Produce and optionally save the three diagnostic figures."""
+        """Produce and optionally save the diagnostic figures.
+
+        Parameters
+        ----------
+        odir : str, optional
+            The output directory; nothing is saved when ``None``.
+        show : bool, optional
+            Show the figures interactively.
+        dpi : int, optional
+            The resolution of the saved PNGs.
+
+        Returns
+        -------
+        list of str
+            The paths of the saved PNGs.
+        """
         import matplotlib.pyplot as plt
 
         paths = []
@@ -225,15 +257,27 @@ class ImpDiagnostic:
 
     def cross_valuation_check(self, odir: str | None = None,
                               floor: float = 1e-6) -> pd.DataFrame:
-        """Report-only gate: feed-covered CC/Mass twins where CC > Mass.
+        """Report feed-covered content/mass twins where the content exceeds the mass.
 
-        Pairs every edge address (from_id, to_id, time) across its two
-        valuations; where BOTH are feed-covered, copper content exceeding gross
-        mass is physically impossible (implied conc > 1) and marks inconsistent
-        observations (e.g. a mapped self-trade Mass next to a production-scale
-        CC — the China matte case). No data is mutated; the offending pairs are
-        returned, written to ``cross_valuation_check.csv`` when ``odir`` is
-        given, and announced loudly. ``floor`` suppresses ~0-vs-0 noise pairs.
+        This is a report-only gate. It pairs every edge address (from_id, to_id,
+        time) across its two valuations; where both are feed-covered, a content above
+        the gross mass is physically impossible (implied concentration above 1) and
+        marks inconsistent observations. No data is mutated; the offending pairs are
+        returned, written to ``cross_valuation_check.csv`` when ``odir`` is given, and
+        announced loudly.
+
+        Parameters
+        ----------
+        odir : str, optional
+            The directory of ``cross_valuation_check.csv``; nothing is written when
+            ``None``.
+        floor : float, optional
+            Pairs below it are skipped, which suppresses near-zero noise pairs.
+
+        Returns
+        -------
+        DataFrame
+            The offending pairs with their masses, contents and implied concentration.
         """
         cols = ["from_sector", "from_region", "to_sector", "to_region", "time",
                 "f_mass", "sigma_mass", "f_cc", "sigma_cc", "implied_conc"]
@@ -281,7 +325,13 @@ class ImpDiagnostic:
         return out
 
     def summary(self) -> str:
-        """Print and return a text summary of the imputation cascade."""
+        """Print a text summary of the imputation cascade.
+
+        Returns
+        -------
+        str
+            The block, also printed to stdout.
+        """
         log_df  = self._log_df
         agg     = self.agg_result
         n_edges = len(agg.f_agg)

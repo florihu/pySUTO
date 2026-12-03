@@ -21,7 +21,7 @@ role in a ``role`` column, so a persisted PSUT labels its boundary views without
 the accounting structure.
 
 The table carries **every** valuation of the structure; ``primary`` (default:
-the content valuation, copper ``CC``) is the valuation the views default to, and
+the content valuation) is the valuation the views default to, and
 :meth:`PSUT.realized_conc` is the ratio of two valuations from the same table.
 
 Construction contract
@@ -69,6 +69,23 @@ class OptimResultsLike(Protocol):
 
     Satisfied by :class:`pysuto.solver.OptimResult`; the PSUT never reads its
     other fields. ``cols_t`` holds the global edge id of every ``F_opt`` entry.
+    A protocol is a type, not constructed: it takes no arguments.
+
+    Parameters
+    ----------
+    *args
+        Unused.
+    **kwargs
+        Unused.
+
+    Attributes
+    ----------
+    timestep : str
+        The period label of the result.
+    F_opt : ndarray
+        The solved edge values of the period.
+    cols_t : ndarray
+        The global edge id of every ``F_opt`` entry.
     """
 
     timestep: str
@@ -126,6 +143,21 @@ def _period_values(res: OptimResultsLike, positions: np.ndarray) -> np.ndarray:
 class PSUT(TidyView):
     """Tidy physical supply-use table over one or more periods, every valuation.
 
+    Parameters
+    ----------
+    table : DataFrame
+        The tidy edge table (see ``Attributes``).
+    nodes : DataFrame
+        The node universe the block views are labelled from.
+    valuations : sequence of str
+        Every valuation in the table.
+    primary : str
+        The valuation the views default to; one of ``valuations``.
+    valuation_units : dict, optional
+        ``{valuation: unit label}``.
+    provenance : Provenance, optional
+        The lineage; an empty record when omitted.
+
     Attributes
     ----------
     table : DataFrame
@@ -140,7 +172,7 @@ class PSUT(TidyView):
         :class:`~pysuto.tidyview.Provenance` (``acc_id``, ``acc_ref``,
         ``opt_run_id``, ``const_run_id``, ``aggregation``, which also read
         through the view). ``acc_ref`` is the acc input entry the const run names
-        (restored by :meth:`PsutRunRegistry.load` from the sidecar's
+        (restored by :meth:`~pysuto.registry.PsutRunRegistry.load` from the sidecar's
         ``parents.inputs.acc``); the record is empty and the run ids ``None``
         for an in-memory handoff. After an aggregation the table has no
         ``edge_id`` and may carry ``region_crossed``.
@@ -161,14 +193,37 @@ class PSUT(TidyView):
         primary: Optional[str] = None,
         provenance: Optional[Provenance] = None,
     ) -> "PSUT":
-        """Build from ``{timestep: result}`` (the solver's output shape).
+        """Build a PSUT from ``{timestep: result}``, the solver's output shape.
 
         Each result's ``F_opt`` is placed on global edge ids through ``cols_t``, and
         every edge of that timestep, in every valuation, becomes one row carrying its
         block. An edge no block rule matches raises, and so does a
         non-finite ``F_opt`` or a procedural (mode B) accounting structure, which
-        binds no roles. ``primary=None`` means the content valuation
-        (``acc.valuation_roles.content``).
+        binds no roles.
+
+        Parameters
+        ----------
+        results : mapping
+            ``{timestep: result}``; each result exposes ``timestep``, ``F_opt`` and
+            ``cols_t`` (:class:`OptimResultsLike`).
+        acc : AccountingStructure
+            The role-bound structure the results were solved on.
+        primary : str, optional
+            The valuation the views default to; the content valuation
+            (``acc.valuation_roles.content``) when ``None``.
+        provenance : Provenance, optional
+            The lineage; an empty record when omitted.
+
+        Returns
+        -------
+        PSUT
+            The tidy table over every timestep and valuation.
+
+        Raises
+        ------
+        ValueError
+            If an edge matches no block, ``F_opt`` is not finite, or the structure
+            binds no roles.
         """
         if acc.boundary_roles is None or acc.valuation_roles is None:
             raise ValueError(
@@ -243,15 +298,31 @@ class PSUT(TidyView):
         data_dir:  str = "data",
         primary:   Optional[str] = None,
     ) -> "PSUT":
-        """Build from a persisted optimiser run of ``data_dir`` (its tree is
-        :class:`pysuto.layout.DataLayout`).
+        """Build a PSUT from a persisted optimiser run of ``data_dir``.
+
+        The tree of ``data_dir`` is :class:`pysuto.layout.DataLayout`.
 
         The accounting structure is found through provenance: the opt sidecar
         names its ``const_run_id``, whose sidecar names the ``acc`` id and version;
         the structure under ``<data_dir>/proc/acc`` is checked against that version,
         the two versions' edge universes read from the acc registry under
-        ``<data_dir>/input``. All timesteps of the run are loaded unless ``timesteps``
-        lists a subset; ``primary=None`` means the content valuation.
+        ``<data_dir>/input``.
+
+        Parameters
+        ----------
+        opt_run_id : str
+            The opt run to load.
+        timesteps : sequence, optional
+            A subset of the run's timesteps; all of them when ``None``.
+        data_dir : str, optional
+            The data directory.
+        primary : str, optional
+            The valuation the views default to; the content valuation when ``None``.
+
+        Returns
+        -------
+        PSUT
+            The tidy table of the run.
         """
         layout  = DataLayout(data_dir)
         opt_reg = OptimRunRegistry(layout.stage_dir("opt"))
@@ -301,7 +372,23 @@ class PSUT(TidyView):
     # ------------------------------------------------------------------
 
     def at(self, period) -> "PSUT":
-        """The rows of one period, as a new PSUT."""
+        """Return the rows of one period as a new PSUT.
+
+        Parameters
+        ----------
+        period : str
+            A period label present in the table.
+
+        Returns
+        -------
+        PSUT
+            The view over that period.
+
+        Raises
+        ------
+        KeyError
+            If the period is not in the table.
+        """
         period = str(period)
         if period not in self.periods():
             raise KeyError(f"period {period!r} not in PSUT: {self.periods()}")
@@ -313,13 +400,11 @@ class PSUT(TidyView):
 
     def aggregate(self, region=None, sector=None, *,
                   keep_crossings: bool = False) -> "PSUT":
-        """Region/sector aggregation as a pushforward on the tidy table.
+        """Aggregate regions and sectors as a pushforward on the tidy table.
 
-        ``region`` and ``sector`` are concordance maps ``{old_label: new_label}``
-        applied to **both** the ``from_`` and the ``to_`` facet; a label absent
-        from a map keeps its name, a key naming no existing label raises.
-        ``region`` may also be one string, which collapses every region to that
-        label (``'World'``). A sector map may only merge sectors of one entity
+        A concordance map ``{old_label: new_label}`` applies to **both** the ``from_``
+        and the ``to_`` facet; a label absent from a map keeps its name, a key naming
+        no existing label raises. A sector map may only merge sectors of one entity
         kind (and boundary category), so a sector still names one kind.
 
         Rows are then summed over every key column: ``period``, ``valuation``,
@@ -329,8 +414,28 @@ class PSUT(TidyView):
         ``keep_crossings=True`` stamps ``region_crossed`` — ``from_region !=
         to_region`` at the resolution *before* this relabel, OR-ed with any
         earlier stamp — into the key, so the realized traded share survives a
-        region collapse (GLOSSARY "Traded (realized) vs tradable"). Returns a
-        new PSUT; the call is appended to :attr:`aggregation`.
+        region collapse (GLOSSARY "Traded (realized) vs tradable"). The call is
+        appended to ``aggregation``.
+
+        Parameters
+        ----------
+        region : dict or str, optional
+            A region concordance map; one string collapses every region to that
+            label (``'World'``).
+        sector : dict, optional
+            A sector concordance map.
+        keep_crossings : bool, optional
+            Stamp ``region_crossed`` into the key before the relabel.
+
+        Returns
+        -------
+        PSUT
+            The aggregated view.
+
+        Raises
+        ------
+        ValueError
+            If no argument asks for an aggregation.
         """
         if region is None and sector is None and not keep_crossings:
             raise ValueError(
@@ -399,9 +504,29 @@ class PSUT(TidyView):
     # ------------------------------------------------------------------
 
     def block(self, name: str, period=None, valuation=None) -> pd.DataFrame:
-        """One block of one (period, valuation) as a labelled matrix, rows and
-        columns reindexed on the node universe. ``period=None`` means
-        :meth:`latest`; ``valuation=None`` means :attr:`primary`."""
+        """Return one block of one (period, valuation) as a labelled matrix.
+
+        Rows and columns are reindexed on the node universe.
+
+        Parameters
+        ----------
+        name : str
+            A block name: ``S``, ``U``, ``Y``, ``E``, ``O``, ``P`` or ``W``.
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            The block matrix.
+
+        Raises
+        ------
+        KeyError
+            If ``name`` is not a block.
+        """
         if name not in BLOCK_AXES:
             raise KeyError(f"unknown block {name!r}; blocks are {BLOCKS}")
         period, valuation = self.resolve(period, valuation)
@@ -412,31 +537,122 @@ class PSUT(TidyView):
         return pivot(sub, rows, cols)
 
     def S(self, period=None, valuation=None) -> pd.DataFrame:
-        """Supply: rows ``(region, process)``, columns ``(region, flow)``."""
+        """Return the supply block of one (period, valuation).
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            Rows ``(region, process)``, columns ``(region, flow)``.
+        """
         return self.block("S", period, valuation)
 
     def U(self, period=None, valuation=None) -> pd.DataFrame:
-        """Use: rows ``(region, flow)``, columns ``(region, process)``."""
+        """Return the use block of one (period, valuation).
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            Rows ``(region, flow)``, columns ``(region, process)``.
+        """
         return self.block("U", period, valuation)
 
     def Y(self, period=None, valuation=None) -> pd.DataFrame:
-        """Final use: rows ``(region, flow)``, columns ``(region, final_demand)``."""
+        """Return the final-use block of one (period, valuation).
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            Rows ``(region, flow)``, columns ``(region, final_demand)``.
+        """
         return self.block("Y", period, valuation)
 
     def E(self, period=None, valuation=None) -> pd.DataFrame:
-        """Nature input: rows ``(region, nature)``, columns ``(region, process)``."""
+        """Return the nature-input block of one (period, valuation).
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            Rows ``(region, nature)``, columns ``(region, process)``.
+        """
         return self.block("E", period, valuation)
 
     def O(self, period=None, valuation=None) -> pd.DataFrame:
-        """Secondary input: rows ``(region, secondary)``, columns ``(region, process)``."""
+        """Return the secondary-input block of one (period, valuation).
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            Rows ``(region, secondary)``, columns ``(region, process)``.
+        """
         return self.block("O", period, valuation)
 
     def P(self, period=None, valuation=None) -> pd.DataFrame:
-        """Residual output: rows ``(region, process)``, columns ``(region, secondary)``."""
+        """Return the residual-output block of one (period, valuation).
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            Rows ``(region, process)``, columns ``(region, secondary)``.
+        """
         return self.block("P", period, valuation)
 
     def W(self, period=None, valuation=None) -> pd.DataFrame:
-        """Discard to nature: rows ``(region, process)``, columns ``(region, nature)``."""
+        """Return the discard-to-nature block of one (period, valuation).
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; the latest one when ``None``.
+        valuation : str, optional
+            A valuation; the primary one when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            Rows ``(region, process)``, columns ``(region, nature)``.
+        """
         return self.block("W", period, valuation)
 
     # ------------------------------------------------------------------
@@ -445,16 +661,36 @@ class PSUT(TidyView):
 
     def realized_conc(self, period=None, *, numerator: Optional[str] = None,
                       denominator: Optional[str] = None) -> pd.DataFrame:
-        """Per-edge ratio of two valuations: the *ex-post* concentration
-        ``CC/Mass`` of the materialised flows (GLOSSARY "Realized conc"), to be
-        read against the parametric ``conc``. One row per (period, edge
-        template) with ``val_<numerator>``, ``val_<denominator>`` and ``conc``
-        (NaN where the denominator is zero). ``period=None`` means every
-        period; the numerator defaults to :attr:`primary`, the denominator to
-        the only other valuation. The ratio of two near-zero flows is noise
-        (the solver's concentration rows are soft, and a tiny flow can carry
-        ``CC > Mass`` at negligible cost) — filter on ``val_<denominator>``
-        before reading grades."""
+        """Return the per-edge ratio of two valuations.
+
+        The ratio is the *ex-post* concentration of the materialised flows (GLOSSARY
+        "Realized conc"), to be read against the parametric ``conc``. The ratio of
+        two near-zero flows is noise (the solver's concentration rows are soft, and
+        a tiny flow can carry a content above its mass at negligible cost): filter on
+        ``val_<denominator>`` before reading grades.
+
+        Parameters
+        ----------
+        period : str, optional
+            A period label; every period when ``None``.
+        numerator : str, optional
+            The numerator valuation; the primary one when ``None``.
+        denominator : str, optional
+            The denominator valuation; the only other valuation when ``None``.
+
+        Returns
+        -------
+        DataFrame
+            One row per (period, edge template) with ``val_<numerator>``,
+            ``val_<denominator>`` and ``conc`` (NaN where the denominator is zero).
+
+        Raises
+        ------
+        ValueError
+            If the denominator is ambiguous or equals the numerator.
+        KeyError
+            If a valuation or the period is not in the table.
+        """
         num = self.primary if numerator is None else numerator
         if denominator is None:
             others = [v for v in self.valuations if v != num]
@@ -492,11 +728,24 @@ class PSUT(TidyView):
     # ------------------------------------------------------------------
 
     def to_piot(self, construct: str = "market_share", level: str = "Z"):
-        """This table's input-output side: a :class:`~pysuto.piot.PIOT` built
-        by ``construct`` up to ``level``. The market-share (industry-by-industry)
-        construct is built at level ``'Z'`` — the process network, with
-        ``Z()``, ``D()`` and the process-network ``sankey()`` — or on to
-        ``'A'`` and ``'L'``; ``'suh_product'`` raises ``NotImplementedError``
-        until issue #20."""
+        """Return the input-output side of this table as a PIOT.
+
+        The market-share (industry-by-industry) construct is built at level ``'Z'``
+        (the process network, with ``Z()``, ``D()`` and the process-network
+        ``sankey()``) or on to ``'A'`` and ``'L'``; ``'suh_product'`` raises
+        ``NotImplementedError``. A PIOT is a derived view and is never persisted.
+
+        Parameters
+        ----------
+        construct : str, optional
+            The construct: ``'market_share'``.
+        level : str, optional
+            The last level to build: ``'Z'``, ``'A'`` or ``'L'``.
+
+        Returns
+        -------
+        PIOT
+            The :class:`~pysuto.piot.PIOT` built from this table.
+        """
         from .piot import PIOT                              # lazy: piot imports psut
         return PIOT.from_psut(self, construct=construct, level=level)

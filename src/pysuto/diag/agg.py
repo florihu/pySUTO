@@ -20,10 +20,12 @@ _log = get_logger("pysuto.diag.agg")
 
 class AggDiagnostic:
     """
-    Stage 2a aggregation diagnostics — runs immediately after
-    ``FeedCollector.aggregate()`` and BEFORE imputation.
+    Stage 2a aggregation diagnostics.
 
-    Produces one figure ``<label>_agg_distributions.png`` with a 2×2 panel:
+    Runs immediately after ``FeedCollector.aggregate()`` and before imputation.
+    Construct with the aggregation result, call ``.plot(odir, show=False)`` for the
+    figure paths and ``.summary()`` for a text block. It produces one figure
+    ``<label>_agg_distributions.png`` with a 2×2 panel::
 
         [0,0]  log10 |f_agg| histogram of covered edges
         [0,1]  log10 σ_agg histogram
@@ -43,8 +45,12 @@ class AggDiagnostic:
         Output of ``FeedCollector.aggregate()`` — uses ``f_agg``, ``sigma_agg``,
         ``coverage`` (Stage 2a aggregated quantities) and ``F``, ``Sigma``,
         ``feed_ids`` (Stage 1 per-feed observations).
-    label : str
-        Optional label for figure titles and output filenames.
+    acc_struct : AccountingStructure, optional
+        The structure whose edge times stratify the per-feed distributions by year.
+    label : str, optional
+        Label for figure titles and output filenames.
+    year : str or None, optional
+        The year the distribution panels restrict to; ``None`` pools every year.
     """
 
     def __init__(self, agg_result, acc_struct=None, label: str = "",
@@ -88,7 +94,22 @@ class AggDiagnostic:
         show: bool = False,
         dpi:  int  = 150,
     ) -> list[str]:
-        """Produce and optionally save the aggregation diagnostic figure."""
+        """Produce and optionally save the aggregation diagnostic figures.
+
+        Parameters
+        ----------
+        odir : str, optional
+            The output directory; nothing is saved when ``None``.
+        show : bool, optional
+            Show the figures interactively.
+        dpi : int, optional
+            The resolution of the saved PNGs.
+
+        Returns
+        -------
+        list of str
+            The paths of the saved PNGs.
+        """
         import matplotlib.pyplot as plt
 
         paths: list[str] = []
@@ -117,7 +138,13 @@ class AggDiagnostic:
         return paths
 
     def summary(self) -> str:
-        """Print and return a one-block text summary of f, σ, CV, and outliers."""
+        """Print a one-block text summary of f, σ, CV and outliers.
+
+        Returns
+        -------
+        str
+            The block, also printed to stdout.
+        """
         f_agg     = self._f_agg
         sigma_agg = self._sigma_agg
         coverage  = self._coverage
