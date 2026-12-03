@@ -20,11 +20,27 @@ import yaml
 
 @dataclass(frozen=True)
 class PipelineConfig:
+    """The ``pipeline`` section of ``config/config.yaml``.
+
+    Parameters
+    ----------
+    acc_id : str
+        Id of the accounting structure the pipeline runs against.
+    """
+
     acc_id: str
 
 
 @dataclass(frozen=True)
 class Config:
+    """The typed content of ``config/config.yaml``.
+
+    Parameters
+    ----------
+    pipeline : PipelineConfig
+        The ``pipeline`` section.
+    """
+
     pipeline: PipelineConfig
 
 
@@ -49,6 +65,18 @@ def _build(cls, payload):
 
 
 def load_config(path: Union[str, Path] = "config/config.yaml") -> Config:
+    """Read the pipeline configuration from a YAML file.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path, default "config/config.yaml"
+        The file.
+
+    Returns
+    -------
+    Config
+        The configuration.
+    """
     with open(path, encoding="utf-8") as fh:
         raw = yaml.safe_load(fh)
     return _build(Config, {"pipeline": raw["pipeline"]})

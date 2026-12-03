@@ -35,6 +35,11 @@ class ImputationRunRegistry(BaseOutputRegistry):
             ├── agg_result.npz         ← f_agg, sigma_agg, Omega, F, Σ, coverage,
             │                            feed_ids, flat_prior (bool; absent in older runs)
             └── imputation_log.parquet
+
+    Parameters
+    ----------
+    storage_dir : str, default "data/proc/imp"
+        The storage directory; created if missing, and its index is loaded.
     """
 
     STAGE = "imp"
@@ -55,22 +60,33 @@ class ImputationRunRegistry(BaseOutputRegistry):
         stage_config:  Optional[dict] = None,
         stage_summary: Optional[dict] = None,
     ) -> str:
-        """Persist a Stage-2 imputation run and return its run-id.
+        """Persist a Stage-2 imputation run and return its run id.
 
         Parameters
         ----------
-        agg_result
-            AggregationResult after ``ImputationEngine.run()`` — must
-            carry an ``imputation_log``.
-        parents
-            Harmonized parents block.  Expects
+        agg_result : AggregationResult
+            The result after ``ImputationEngine.run()``; it must carry an
+            ``imputation_log``.
+        label : str
+            The human label of the run.
+        parents : dict
             ``parents.inputs = {"acc": {...}, "params": [...]}`` and
             ``parents.upstream = {"feed_run_ids": [...]}``.
+        stage_config : dict, optional
+            Settings for the sidecar.
+        stage_summary : dict, optional
+            Summary for the sidecar; the registry adds the coverage counts.
+
         Returns
         -------
         str
-            ``run_id``.  Also stamped onto ``agg_result._imp_run_id`` so
-            downstream constraint builds can auto-resolve the parent.
+            The run id. It is also stamped onto ``agg_result._imp_run_id``, so that
+            a later constraint build resolves its parent.
+
+        Raises
+        ------
+        ValueError
+            If the result has no imputation log, or ``parents`` has no ``inputs`` block.
         """
         if agg_result.imputation_log is None:
             raise ValueError(
@@ -152,7 +168,23 @@ class ImputationRunRegistry(BaseOutputRegistry):
     # ── loaders ───────────────────────────────────────────────────────
 
     def load(self, run_id: str):
-        """Reconstruct an ``AggregationResult`` with attached log."""
+        """Reconstruct an ``AggregationResult`` with its imputation log attached.
+
+        Parameters
+        ----------
+        run_id : str
+            The run id.
+
+        Returns
+        -------
+        AggregationResult
+            The result, with ``imputation_log`` and ``_imp_run_id`` set.
+
+        Raises
+        ------
+        KeyError
+            If the run is not in the registry.
+        """
         # lazy: the result classes sit above the registry (architecture.md, back-edge family)
         from pysuto.agg import AggregationResult
         from pysuto.impute import ImputationLog
@@ -193,6 +225,14 @@ class ImputationRunRegistry(BaseOutputRegistry):
         return result
 
     def summary_df(self) -> pd.DataFrame:
+        """Summarise the registered runs, one row per run.
+
+        Returns
+        -------
+        pandas.DataFrame
+            The index fields and the coverage counts of each sidecar, with the
+            parent feed run ids; empty for an empty registry.
+        """
         if not self._index:
             return pd.DataFrame()
         rows = []

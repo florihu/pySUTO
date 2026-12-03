@@ -35,8 +35,8 @@ def _legacy_roles(nodes: pd.DataFrame) -> list:
     Raises
     ------
     ValueError
-        An SB node whose ``entity_sub`` is not one of the copper case's three: a role is
-        never guessed.
+        If the ``entity_sub`` of an SB node is not one of the legacy bindings: a role
+        is never guessed.
     """
     sb = nodes["entity"] == "SB"
     unknown = sorted(set(nodes.loc[sb, "entity_sub"].astype(str))
@@ -71,6 +71,11 @@ class PsutRunRegistry(BaseOutputRegistry):
     run holds. ``parents.upstream``
     carries ``opt_run_id`` (and ``const_run_id``), ``parents.inputs.acc``
     the accounting structure id.
+
+    Parameters
+    ----------
+    storage_dir : str, default "data/proc/psut"
+        The storage directory; created if missing, and its index is loaded.
     """
 
     STAGE = "psut"
@@ -89,12 +94,30 @@ class PsutRunRegistry(BaseOutputRegistry):
         stage_summary: Optional[dict] = None,
         label:         str = "",
     ) -> str:
-        """Mint run_id, write one parquet per period + the node universe,
-        write the sidecar, update the index.
+        """Persist a Stage-6 run: mint the run id, write the files, update the index.
 
-        ``parents`` should look like
-        ``{"inputs": {"acc": {"id": ...}}, "upstream": {"opt_run_id": ...,
-        "const_run_id": ...}}``.
+        The method writes one parquet file per period and the node universe.
+
+        Parameters
+        ----------
+        psut : PSUT
+            The tidy table to persist.
+        parents : dict
+            ``{"inputs": {"acc": {"id": ...}}, "upstream": {"opt_run_id": ...,
+            "const_run_id": ...}}``.
+        stage_config : dict, optional
+            Settings for the sidecar; the registry adds the valuations, blocks and
+            aggregation steps.
+        stage_summary : dict, optional
+            Summary for the sidecar. The registry adds the periods and, when the
+            summary has no ``per_timestep`` entry, the row counts and value totals.
+        label : str, default ""
+            The human label of the run.
+
+        Returns
+        -------
+        str
+            The run id.
         """
         run_id     = self._new_run_id()
         created_at = now_iso()
@@ -147,7 +170,23 @@ class PsutRunRegistry(BaseOutputRegistry):
         return run_id
 
     def load(self, run_id: str) -> "PSUT":
-        """Reconstruct a :class:`~pysuto.psut.PSUT` from the parquet files + sidecar."""
+        """Reconstruct a :class:`~pysuto.psut.PSUT` from the parquet files and sidecar.
+
+        Parameters
+        ----------
+        run_id : str
+            The run id.
+
+        Returns
+        -------
+        PSUT
+            The tidy table with its provenance.
+
+        Raises
+        ------
+        KeyError
+            If the run is not in the registry.
+        """
         from pysuto.psut import PSUT                 # lazy: break cycle
         from pysuto.tidyview import Provenance
         if run_id not in self._index:
@@ -189,6 +228,23 @@ class PsutRunRegistry(BaseOutputRegistry):
         )
 
     def load_sidecar(self, run_id: str) -> dict:
+        """Return the run's ``metadata.json``.
+
+        Parameters
+        ----------
+        run_id : str
+            The run id.
+
+        Returns
+        -------
+        dict
+            The sidecar payload.
+
+        Raises
+        ------
+        KeyError
+            If the id is not in the index.
+        """
         if run_id not in self._index:
             raise KeyError(f"PSUT run '{run_id}' not in registry")
         return self._read_sidecar(run_id)

@@ -34,8 +34,9 @@ B_UNIVERSAL = 1.105          # shared exponential base parameter
 @dataclass
 class PedigreeScores:
     """
-    Holds the five data-quality indicator scores (1–4) and the
-    sensitivity level for each non-reliability indicator.
+    Hold the five data-quality indicator scores (1–4) and the sensitivity levels.
+
+    Each indicator except reliability has a sensitivity level.
 
     Parameters
     ----------
@@ -43,16 +44,22 @@ class PedigreeScores:
         Score for data reliability (1 = best, 4 = worst).
         Uses its own exponential function with a non-zero CV at score 1.
     completeness : int
+        Score for completeness.
     temporal_correlation : int
+        Score for temporal correlation.
     geographical_correlation : int
+        Score for geographical correlation.
     other_correlation : int
-        Scores for the remaining four indicators.
+        Score for other correlation.
     completeness_sensitivity : str
+        Sensitivity level of completeness: one of "not_sensitive",
+        "medium_sensitive" and "highly_sensitive".
     temporal_sensitivity : str
+        Sensitivity level of temporal correlation, from the same set.
     geographical_sensitivity : str
+        Sensitivity level of geographical correlation, from the same set.
     other_sensitivity : str
-        One of {"not_sensitive", "medium_sensitive", "highly_sensitive"}.
-        Defaults to "medium_sensitive" for all.
+        Sensitivity level of other correlation, from the same set.
     """
     reliability:               int = 1
     completeness:              int = 1
@@ -144,7 +151,17 @@ class PedigreeScores:
         )
 
     def summary(self) -> dict:
-        """Return a dict with all individual CVs and the total."""
+        """
+        Return all individual CVs and the total.
+
+        Returns
+        -------
+        dict
+            Coefficients of variation as fractions, keyed ``cv_reliability``,
+            ``cv_completeness``, ``cv_temporal_correlation``,
+            ``cv_geographical_correlation``, ``cv_other_correlation`` and
+            ``cv_total``.
+        """
         return {
             "cv_reliability":              self._cv_reliability(self.reliability),
             "cv_completeness":             self._cv_other(self.completeness,
@@ -166,9 +183,9 @@ class PedigreeScores:
 @dataclass
 class PropagationResult:
     """
-    Container returned by DataFeed.apply_with_uncertainty().
+    Container returned by ``UncertaintyMixin.apply_with_uncertainty``.
 
-    Attributes
+    Parameters
     ----------
     F_root : np.ndarray, shape (N_root,)
         Point-estimate root-edge flow vector  W^T @ F_src.
@@ -180,13 +197,13 @@ class PropagationResult:
     cv_src : float
         The dataset-level total CV used as input.
     row_penalized : np.ndarray, shape (N_root,), optional
-        Boolean provenance mask flagging the edges whose σ was inflated by a
-        per-edge ``cv_root_scale`` (e.g. the ROW pedigree penalty). ``None``
-        when no penalty was applied. Set by the caller, not by propagation.
+        Boolean provenance mask of the edges whose σ a per-edge ``cv_root_scale``
+        inflated (for example the ROW pedigree penalty). ``None`` when no penalty
+        applied. The caller sets it; propagation does not.
     observed_zero : np.ndarray, shape (N_root,), optional
-        Boolean mask of the edges the feed reports at exactly 0 with a σ > 0
-        covered at 0, never treated as a gap. ``None`` when the feed
-        has none. Set by the caller, not by propagation.
+        Boolean mask of the edges that the feed reports at exactly 0 with σ > 0;
+        they count as covered at 0, never as a gap. ``None`` when the feed has
+        none. The caller sets it; propagation does not.
     """
     F_root:    np.ndarray
     sigma_root: np.ndarray
@@ -210,14 +227,11 @@ class PropagationResult:
 
 class UncertaintyMixin:
     """
-    Mixin that adds pedigree-based uncertainty and error propagation
-    to any object that owns:
-      - self.weight_matrix  : scipy.sparse CSR  (N_src × N_root)
-      - self.F_src          : np.ndarray  (N_src,)   [optional default]
-      - self.pedigree       : PedigreeScores
+    Mixin that adds pedigree-based uncertainty and error propagation to a feed object.
 
-    The mixin is designed to be mixed into DataFeed subclasses, but can
-    also be used standalone for testing.
+    The host object owns ``weight_matrix`` (scipy.sparse CSR, N_src × N_root),
+    ``F_src`` (np.ndarray, shape (N_src,), optional default) and ``pedigree``
+    (``PedigreeScores``). ``DataFeed`` mixes it in; it also works standalone.
     """
 
     # ------------------------------------------------------------------
@@ -225,7 +239,14 @@ class UncertaintyMixin:
     # ------------------------------------------------------------------
 
     def set_pedigree(self, pedigree: PedigreeScores) -> None:
-        """Attach a PedigreeScores object to this feed."""
+        """
+        Attach a ``PedigreeScores`` object to this feed.
+
+        Parameters
+        ----------
+        pedigree : PedigreeScores
+            Pedigree scores of the feed; ``apply_with_uncertainty`` reads them.
+        """
         self.pedigree: PedigreeScores = pedigree
 
     # ------------------------------------------------------------------
@@ -242,32 +263,16 @@ class UncertaintyMixin:
         r"""
         Map F_src through the weight matrix and propagate uncertainty.
 
-        Point estimate
-        --------------
-            F_root = W^T @ F_src
+        The point estimate is ``F_root = W^T @ F_src``. For every root edge j the
+        normalized fan-in shares are ``ω_ij = |W_ij · f_i| / Σ_k |W_kj · f_k|``,
+        so ``Σ_i ω_ij = 1``. The CV-invariant power-mean then gives
+        ``CV_root[j] = CV_tot · (Σ_i ω_ij^p)^(1/p)`` and
+        ``σ_root[j] = CV_root[j] · |F_root[j]|``.
 
-        Error propagation (CV-invariant power-mean)
-        -------------------------------------------
-        For every root edge j, define normalized fan-in shares from the
-        absolute source contributions:
-
-            ω_ij = |W_ij · f_i| / Σ_k |W_kj · f_k|       (Σ_i ω_ij = 1)
-
-        Then propagate uncertainty as:
-
-            CV_root[j] = CV_tot · ( Σ_i ω_ij^p )^(1/p)
-            σ_root[j]  = CV_root[j] · |F_root[j]|
-
-        Properties:
-            - CV_root[j] ≤ CV_tot for every j (diversification holds for
-              p ≥ 1: power-mean of normalized weights is ≤ 1).
-            - σ_root scales linearly with |F_root[j]|, so sign cancellation
-              in F_root does not produce an inflated absolute σ.
-            - For W ≥ 0 and F ≥ 0 with rows summing to 1, this matches the
-              previous Lp formula σ = CV · (Σ |W·f|^p)^(1/p) exactly.
-
-        With p = 2 this is the inverse-variance / diversification form.
-        The pySUTO range is p ∈ [1.1, 1.5]; default p = ``P_DEFAULT``.
+        ``CV_root[j] <= CV_tot`` holds for every j when p >= 1. σ_root scales
+        linearly with ``|F_root[j]|``, so a sign cancellation in F_root does not
+        inflate the absolute σ. With p = 2 this is the inverse-variance form. The
+        pySUTO range is p in [1.1, 1.5].
 
         Parameters
         ----------
@@ -276,12 +281,20 @@ class UncertaintyMixin:
         pedigree : PedigreeScores, optional
             Override the instance-level pedigree for this call.
         p : float, default ``P_DEFAULT``
-            Power-mean exponent. p ≥ 1 required for the diversification
+            Power-mean exponent. p >= 1 is required for the diversification
             invariant to hold.
+        cv_root_scale : numpy.ndarray, shape (N_root,), optional
+            Per-root-edge multiplier of the CV (for example the ROW penalty).
 
         Returns
         -------
         PropagationResult
+            Root flows, σ, per-edge CV and the dataset-level CV.
+
+        Raises
+        ------
+        ValueError
+            If p < 1, or no ``F_src`` or no pedigree is available.
         """
         # --- resolve inputs -------------------------------------------
         if not p >= 1.0:
@@ -356,5 +369,12 @@ class UncertaintyMixin:
     # ------------------------------------------------------------------
 
     def set_F_src(self, F_src: np.ndarray) -> None:
-        """Store a source-flow vector on the instance for repeated use."""
+        """
+        Store a source-flow vector on the instance for repeated use.
+
+        Parameters
+        ----------
+        F_src : numpy.ndarray, shape (N_src,)
+            Source flows; ``apply_with_uncertainty`` falls back to them.
+        """
         self.F_src = np.asarray(F_src, dtype=float)

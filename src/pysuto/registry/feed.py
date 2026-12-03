@@ -41,8 +41,13 @@ class DataFeedRegistry(BaseOutputRegistry):
             └── diag/<run_id>_feed.png
 
     The sidecar's ``parents.inputs.feed.id`` carries the upstream
-    input-feed-id (e.g. ``"baci"``); :meth:`latest_by_input_feed_id`
+    input-feed-id (e.g. ``"feed_a"``); :meth:`latest_by_input_feed_id`
     follows that link to look a run up by its input feed id.
+
+    Parameters
+    ----------
+    odir : str, default "data/proc/feed/registry"
+        The storage directory.
     """
 
     STAGE = "feed"
@@ -54,6 +59,8 @@ class DataFeedRegistry(BaseOutputRegistry):
     # ── overridden lifecycle: rebuild reverse index ───────────────────
 
     def load_index(self) -> None:
+        """Load the index and rebuild the index by input feed id.
+        """
         super().load_index()
         self._rebuild_input_feed_index()
 
@@ -95,25 +102,39 @@ class DataFeedRegistry(BaseOutputRegistry):
     ) -> RegistryEntry:
         """Persist a Stage-1 run and append it to the index.
 
+        The method does not save the index: call ``save`` after a batch of
+        registrations.
+
         Parameters
         ----------
-        feed
-            Duck-typed object with ``.save(path=...)``.
-        metadata
-            ``DataFeedMetadata``; ``fill_computed(result)`` is invoked
-            if *result* is provided.
-        parents
-            Required.  Must look like
-            ``{"inputs": {"acc": {"id": ..., "version": ...},
-                          "feed": {"id": ..., "version": ...}},
-               "upstream": {}}``.
-        label
-            If omitted, falls back to ``metadata.feed_name``.
-        result, F_src, stage_config, stage_summary
-            All optional sidecar / artefact extras.
+        feed : object
+            Any object with a ``save(path=...)`` method.
+        metadata : DataFeedMetadata
+            The feed's metadata; ``fill_computed(result)`` runs when ``result`` is
+            given.
+        parents : dict
+            Required. ``{"inputs": {"acc": {"id": ..., "version": ...},
+            "feed": {"id": ..., "version": ...}}, "upstream": {}}``.
+        result : object, optional
+            The propagation result; its arrays go to ``result.npz``.
+        F_src : numpy.ndarray, optional
+            The source flow vector, saved as ``F_src.npy``.
+        label : str, optional
+            The human label; ``metadata.feed_name`` when omitted.
+        stage_config : dict, optional
+            Settings for the sidecar.
+        stage_summary : dict, optional
+            Summary for the sidecar.
 
-        ``save()`` is not called automatically — flush after batch
-        registrations with :meth:`save`.
+        Returns
+        -------
+        RegistryEntry
+            The index entry of the new run.
+
+        Raises
+        ------
+        ValueError
+            If ``parents`` has no ``inputs`` block.
         """
         if "inputs" not in parents:
             raise ValueError("parents must contain an 'inputs' block")
@@ -175,8 +196,23 @@ class DataFeedRegistry(BaseOutputRegistry):
     # ── lookup ────────────────────────────────────────────────────────
 
     def latest_by_input_feed_id(self, input_feed_id: str) -> RegistryEntry:
-        """Return the most recently registered run whose
-        ``parents.inputs.feed.id`` equals *input_feed_id*."""
+        """Return the latest run whose ``parents.inputs.feed.id`` matches an id.
+
+        Parameters
+        ----------
+        input_feed_id : str
+            The input feed id.
+
+        Returns
+        -------
+        RegistryEntry
+            The most recently created matching run.
+
+        Raises
+        ------
+        KeyError
+            If no registered run has this input feed id.
+        """
         run_ids = self._input_feed_idx.get(input_feed_id, [])
         if not run_ids:
             raise KeyError(f"No registered run for input feed_id '{input_feed_id}'. "
@@ -184,7 +220,13 @@ class DataFeedRegistry(BaseOutputRegistry):
         return self._index[run_ids[-1]]
 
     def input_feed_ids(self) -> List[str]:
-        """Distinct input-feed-ids referenced by registered runs."""
+        """Return the distinct input feed ids that registered runs reference.
+
+        Returns
+        -------
+        list of str
+            The ids, sorted.
+        """
         return sorted(self._input_feed_idx.keys())
 
     def __contains__(self, key: str) -> bool:
@@ -193,7 +235,23 @@ class DataFeedRegistry(BaseOutputRegistry):
         return key in self._input_feed_idx
 
     def resolve(self, key: str) -> RegistryEntry:
-        """Resolve *key* (run-id, or input-feed-id → latest run)."""
+        """Resolve a run id, or an input feed id to its latest run.
+
+        Parameters
+        ----------
+        key : str
+            A run id or an input feed id.
+
+        Returns
+        -------
+        RegistryEntry
+            The run.
+
+        Raises
+        ------
+        KeyError
+            If the key is neither a run id nor an input feed id.
+        """
         if key in self._index:
             return self._index[key]
         return self.latest_by_input_feed_id(key)
@@ -201,6 +259,23 @@ class DataFeedRegistry(BaseOutputRegistry):
     # ── lazy loaders ──────────────────────────────────────────────────
 
     def load_metadata(self, key: str) -> DataFeedMetadata:
+        """Return the feed metadata of a run.
+
+        Parameters
+        ----------
+        key : str
+            A run id or an input feed id.
+
+        Returns
+        -------
+        DataFeedMetadata
+            The metadata block of the run's sidecar.
+
+        Raises
+        ------
+        KeyError
+            If the sidecar has no ``feed_metadata`` block.
+        """
         entry = self.resolve(key)
         sidecar = self._read_sidecar(entry.run_id)
         feed_meta_dict = sidecar.get("feed_metadata")
@@ -211,10 +286,39 @@ class DataFeedRegistry(BaseOutputRegistry):
         return DataFeedMetadata.from_dict(feed_meta_dict)
 
     def load_sidecar(self, key: str) -> dict:
+        """Return the sidecar of a run.
+
+        Parameters
+        ----------
+        key : str
+            A run id or an input feed id.
+
+        Returns
+        -------
+        dict
+            The run's ``metadata.json``.
+        """
         entry = self.resolve(key)
         return self._read_sidecar(entry.run_id)
 
     def load_result(self, key: str) -> Dict[str, np.ndarray]:
+        """Return the arrays of a run's ``result.npz``.
+
+        Parameters
+        ----------
+        key : str
+            A run id or an input feed id.
+
+        Returns
+        -------
+        dict
+            The array of each name in the file.
+
+        Raises
+        ------
+        FileNotFoundError
+            If the run has no ``result.npz``.
+        """
         entry = self.resolve(key)
         npz_path = os.path.join(entry.run_dir, "result.npz")
         if not os.path.exists(npz_path):
@@ -226,6 +330,22 @@ class DataFeedRegistry(BaseOutputRegistry):
         return {k: z[k] for k in z.files}
 
     def load_feed(self, key: str, feed_cls: Any, acc_struct: Any) -> Any:
+        """Load the feed object of a run.
+
+        Parameters
+        ----------
+        key : str
+            A run id or an input feed id.
+        feed_cls : type
+            The feed class; its ``load`` reads the pickle.
+        acc_struct : pysuto.acc.AccountingStructure
+            The accounting structure of the feed.
+
+        Returns
+        -------
+        object
+            The feed that ``feed_cls.load`` returns.
+        """
         entry = self.resolve(key)
         pkl = os.path.join(entry.run_dir, "feed.pkl")
         sidecar = self._read_sidecar(entry.run_id)
@@ -238,7 +358,14 @@ class DataFeedRegistry(BaseOutputRegistry):
     # ── summary ───────────────────────────────────────────────────────
 
     def summary_df(self) -> pd.DataFrame:
-        """One row per registered run, joining index + sidecar fields."""
+        """Summarise the registered runs, one row per run.
+
+        Returns
+        -------
+        pandas.DataFrame
+            The index fields joined with the sidecar's feed fields, indexed by
+            ``run_id``. A run with an unreadable sidecar keeps its index fields only.
+        """
         if not self._index:
             return pd.DataFrame(columns=["run_id"]).set_index("run_id")
 

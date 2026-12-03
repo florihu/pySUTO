@@ -32,15 +32,20 @@ def pre_block_error(stage: str, run_id: str, missing: str) -> ValueError:
 class BaseOutputRegistry:
     """Shared scaffolding for the output registries.
 
-    Owns:
-      * the harmonized run-id format (``{stage}_{ts}_{code}``),
-      * the trimmed top-level ``registry.json`` (4 fields per entry),
-      * the per-run ``metadata.json`` sidecar IO,
-      * the container protocol (``[]``, ``in``, ``len``, iter).
+    The class owns the run-id format (``{stage}_{ts}_{code}``), the trimmed top-level
+    ``registry.json`` (four fields per entry), the per-run ``metadata.json`` sidecar
+    IO and the container protocol (``[]``, ``in``, ``len``, iteration). A concrete
+    subclass sets ``STAGE`` and provides its own ``register`` and ``load`` methods.
 
-    Concrete subclasses set :attr:`STAGE` and provide stage-specific
-    ``register()`` / ``load_*`` logic that calls
-    :meth:`_persist_run_dir` / :meth:`_write_sidecar` underneath.
+    Parameters
+    ----------
+    storage_dir : str
+        The directory that holds ``registry.json`` and one directory per run.
+
+    Raises
+    ------
+    NotImplementedError
+        If the class sets no ``STAGE``.
     """
 
     STAGE: str = ""
@@ -59,7 +64,7 @@ class BaseOutputRegistry:
     def load_index(self) -> None:
         """Load the trimmed index from ``{storage_dir}/registry.json``.
 
-        Missing file is a no-op (fresh registry).
+        A missing file gives an empty index.
         """
         if not os.path.exists(self._index_path):
             self._index = {}
@@ -98,7 +103,23 @@ class BaseOutputRegistry:
         return json_load(os.path.join(run_dir, self.SIDECAR_FILENAME))
 
     def load_sidecar(self, run_id: str) -> dict:
-        """The run's ``metadata.json``; ``KeyError`` for an id not in the index."""
+        """Return the run's ``metadata.json``.
+
+        Parameters
+        ----------
+        run_id : str
+            The run id.
+
+        Returns
+        -------
+        dict
+            The sidecar payload.
+
+        Raises
+        ------
+        KeyError
+            If the id is not in the index.
+        """
         if run_id not in self._index:
             raise KeyError(f"{self.STAGE} run '{run_id}' not in registry")
         return self._read_sidecar(run_id)
@@ -113,12 +134,33 @@ class BaseOutputRegistry:
     ) -> str:
         """Register a sidecar-only run and return its run id.
 
-        Makes the run dir, writes the sidecar (:func:`build_sidecar`, stage
-        :attr:`STAGE`), adds the index entry and saves the index. The run's files
-        go into ``self[run_id].run_dir``. ``stage_config`` is empty: it does not
-        hold the keys a stage's ``register`` derives from a result. A feed run
-        needs an explicit ``run_id`` (``feed_<id>_...``). ``ValueError`` for a run
-        id already in the index."""
+        The method makes the run directory, writes the sidecar, adds the index entry
+        and saves the index. The run's files go into ``self[run_id].run_dir``. The
+        sidecar's ``stage_config`` is empty: it lacks the keys that a stage's
+        ``register`` derives from a result.
+
+        Parameters
+        ----------
+        parents : dict
+            ``{"inputs": {...}, "upstream": {...}}``.
+        run_id : str, optional
+            The run id; minted when omitted. A feed run needs an explicit
+            ``feed_<id>_...`` id.
+        label : str, default ""
+            The human label of the run.
+        created_at : str, optional
+            The creation time as an ISO string; now when omitted.
+
+        Returns
+        -------
+        str
+            The run id.
+
+        Raises
+        ------
+        ValueError
+            If the run id is already in the index.
+        """
         run_id = run_id or self._new_run_id()
         if run_id in self._index:
             raise ValueError(f"{self.STAGE} run '{run_id}' is already registered")
@@ -162,9 +204,33 @@ class BaseOutputRegistry:
         return iter(self._index)
 
     def run_ids(self) -> List[str]:
+        """Return the run ids in the index, in insertion order.
+
+        Returns
+        -------
+        list of str
+            The run ids.
+        """
         return list(self._index.keys())
 
     def latest_by_label(self, label: str) -> RegistryEntry:
+        """Return the most recently created run with a given label.
+
+        Parameters
+        ----------
+        label : str
+            The label to match exactly.
+
+        Returns
+        -------
+        RegistryEntry
+            The run with the latest ``created_at``.
+
+        Raises
+        ------
+        KeyError
+            If no run has the label.
+        """
         runs = [e for e in self._index.values() if e.label == label]
         if not runs:
             raise KeyError(f"No registered run for label '{label}'")

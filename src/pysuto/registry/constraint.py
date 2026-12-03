@@ -43,10 +43,15 @@ class ConstraintRunRegistry(BaseOutputRegistry):
             └── timesteps/
                 └── t_{label}.npz
 
-    Lives in :mod:`pysuto.registry` (not :mod:`pysuto.constraints`) so all
+    Lives in ``pysuto.registry`` (not ``pysuto.constraints``) so all
     output registries share one home; the cycle with ``ConstraintRun``
-    (defined in :mod:`pysuto.constraints`) is broken via ``TYPE_CHECKING``
+    (defined in ``pysuto.constraints``) is broken via ``TYPE_CHECKING``
     + a lazy import inside :meth:`load`.
+
+    Parameters
+    ----------
+    storage_dir : str, default "data/proc/const"
+        The storage directory; created if missing, and its index is loaded.
     """
 
     STAGE = "const"
@@ -64,11 +69,21 @@ class ConstraintRunRegistry(BaseOutputRegistry):
         stage_config:  Optional[dict] = None,
         stage_summary: Optional[dict] = None,
     ) -> None:
-        """Persist *run* and append its 4-field entry to the index.
+        """Persist a run and append its four-field entry to the index.
 
-        ``parents`` defaults to ``{"inputs": {"acc": {"id": run.acc_id, ...}},
-        "upstream": {"imp_run_id": run.agg_id}}`` when omitted, so existing
-        call sites keep working while still emitting a harmonized sidecar.
+        Parameters
+        ----------
+        run : ConstraintRun
+            The run to persist.
+        parents : dict, optional
+            ``{"inputs": {...}, "upstream": {...}}``. When omitted, it is
+            ``{"inputs": {"acc": {"id": run.acc_id}}, "upstream": {"imp_run_id":
+            run.agg_id}}``.
+        stage_config : dict, optional
+            Settings for the sidecar; the registry adds the Lp exponent ``p``.
+        stage_summary : dict, optional
+            Summary for the sidecar; the registry adds the row and edge counts and
+            the periods.
         """
         run_dir     = self._make_run_dir(run.run_id)
         ts_dir      = os.path.join(run_dir, "timesteps")
@@ -126,6 +141,25 @@ class ConstraintRunRegistry(BaseOutputRegistry):
         self.save()
 
     def load(self, run_id: str) -> "ConstraintRun":
+        """Reconstruct a ``ConstraintRun`` from its files and sidecar.
+
+        Parameters
+        ----------
+        run_id : str
+            The run id.
+
+        Returns
+        -------
+        ConstraintRun
+            The run.
+
+        Raises
+        ------
+        KeyError
+            If the run is not in the registry, or its sidecar records no ``p``.
+        ValueError
+            If the run is stored in the format before the year-local blocks.
+        """
         from pysuto.constraints import ConstraintRun   # lazy: break cycle
         if run_id not in self._index:
             raise KeyError(f"Run '{run_id}' not in registry")
@@ -193,6 +227,14 @@ class ConstraintRunRegistry(BaseOutputRegistry):
         )
 
     def summary_df(self) -> pd.DataFrame:
+        """Summarise the registered runs, one row per run.
+
+        Returns
+        -------
+        pandas.DataFrame
+            The index fields with each run's parents, sizes, periods and ``p``;
+            empty for an empty registry.
+        """
         if not self._index:
             return pd.DataFrame()
         rows = []

@@ -14,6 +14,7 @@ Stage 5 now also stores each year's `lower_bound` and `keep` (#256). The check c
 the milestone are in `docs/rep/` (the architecture-fixes check REP).
 
 ### Added
+- The public names of the input layer carry numpy docstrings for any case, and `docs/site/api_exclusions/input-layer.txt` is empty: the API pages of the unit come under the scope check (#326).
 - CI builds the documentation site strictly on every push (the `docs` job), and
   `.readthedocs.yaml` builds it on Read the Docs with the same command. `[project.urls]`,
   README.md and README_PYPI.md link the site (#322).

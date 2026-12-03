@@ -49,8 +49,15 @@ def step_A_read_metadata(excel_path: str) -> DataFeedMetadata:
     """
     Parse the Excel sidecar that describes this dataset.
 
-    Returns a DataFeedMetadata with all identification, pedigree,
-    and provenance fields populated.
+    Parameters
+    ----------
+    excel_path : str
+        Path of the metadata workbook.
+
+    Returns
+    -------
+    DataFeedMetadata
+        Identification, pedigree and provenance fields populated.
     """
     _log.info("A  reading metadata: %s", excel_path)
     meta = DataFeedMetadata.from_excel(excel_path)
@@ -67,8 +74,16 @@ def step_C_build_weight_matrix(ct: ConcordanceTable) -> WeightMatrix:
     """
     Assemble the sparse W[src_edge, root_edge] matrix from the concordance.
 
-    The weight matrix is stored internally as a scipy.sparse.csr_matrix.
-    Returns a WeightMatrix whose .apply_with_uncertainty() method is ready.
+    Parameters
+    ----------
+    ct : ConcordanceTable
+        The built concordance.
+
+    Returns
+    -------
+    WeightMatrix
+        Holds the weights as a ``scipy.sparse.csr_matrix``; its
+        ``apply_with_uncertainty`` method is ready.
     """
     _log.info("C  building weight matrix")
     wm = WeightMatrix(concordance=ct, id=ct.id)
@@ -89,21 +104,32 @@ def step_D_apply_and_propagate(
     unit:     str = "kt",
 ) -> PropagationResult:
     """
-    1.  Derive PedigreeScores from metadata and attach to the weight matrix.
-    2.  Store F_src on the weight matrix.
-    3.  Run the combined apply + Lp uncertainty propagation (scipy.sparse).
+    Propagate the pedigree uncertainty of a feed through its weight matrix.
 
-    Propagation formula (CV-invariant power-mean, ``UncertaintyMixin.apply_with_uncertainty``):
-        F_root      = W.T @ F_src
-        ω_ij        = |W_ij · f_i| / Σ_k |W_kj · f_k|
-        σ_root[j]   = CV · |F_root[j]| · ( Σ_i ω_ij^p )^(1/p)
-        cv_root     = σ_root / |F_root|
+    The step derives the pedigree scores from ``metadata``, attaches them and
+    ``F_src`` to ``wm``, and runs ``UncertaintyMixin.apply_with_uncertainty``
+    (CV-invariant power-mean: ``F_root = W.T @ F_src`` and
+    ``σ_root[j] = CV · |F_root[j]| · (Σ_i ω_ij^p)^(1/p)``).
 
-    ``unit`` names the feed's valuation in the log (``ConcordanceTable.unit``).
+    Parameters
+    ----------
+    wm : WeightMatrix
+        The weight matrix; the step sets its pedigree and ``F_src``.
+    F_src : numpy.ndarray, shape (N_src,)
+        Source flow vector, aligned to the src edges of the concordance.
+    metadata : DataFeedMetadata
+        Supplies the pedigree scores.
+    p : float, default ``P_DEFAULT``
+        Power-mean exponent.
+    cv_root_scale : numpy.ndarray, shape (N_root,), optional
+        Per-root-edge multiplier of the CV.
+    unit : str, default "kt"
+        Valuation label of the feed in the log (``ConcordanceTable.unit``).
 
     Returns
     -------
-    PropagationResult with F_root, sigma_root, cv_root, cv_src.
+    PropagationResult
+        ``F_root``, ``sigma_root``, ``cv_root`` and ``cv_src``.
     """
     _log.info("D  propagating uncertainty  F_src_nnz=%d  F_src_sum=%.1f %s",
               int(np.count_nonzero(F_src)), float(F_src.sum()), unit)
@@ -161,13 +187,35 @@ def assert_mass_conserved(projected_total: float, raw_total: float, *,
 
 def build_F_src(raw_df: pd.DataFrame, ct: ConcordanceTable, *,
                 label: str = "feed", value_col: str = "Value") -> np.ndarray:
-    """Aggregate raw values to the src-edge level aligned to ``ct.src_edges``.
+    """
+    Aggregate raw values to the src-edge level, aligned to ``ct.src_edges``.
 
     Dedup on ``(raw_id, src edge)`` so a single raw row fanning across N root
     edges (Mapping 2 fan-out — ``ct.tab`` holds one row per src×root pair) is
     counted **once**, while distinct raw rows that resolve to the *same* src
     edge (Mapping 1 raw-row aggregation) are **summed**. Then assert mass
     conservation. See ADR 0002 and GLOSSARY.md "Two mapping levels".
+
+    Parameters
+    ----------
+    raw_df : pandas.DataFrame
+        The feed's raw rows; its index matches ``raw_id`` of ``ct.tab``.
+    ct : ConcordanceTable
+        The built concordance.
+    label : str, default "feed"
+        Name of the feed in the error message.
+    value_col : str, default "Value"
+        Column of ``raw_df`` that holds the values.
+
+    Returns
+    -------
+    numpy.ndarray, shape (N_src,)
+        Source flow vector.
+
+    Raises
+    ------
+    ValueError
+        If the projected mass deviates from the matched raw mass by more than 1 %.
     """
     src_raw = ct.tab[["raw_id"] + list(ConcordanceTable.SRC_COLS)].drop_duplicates()
     merged = src_raw.merge(
@@ -207,15 +255,38 @@ def register_feed(
     stage_summary: Optional[dict] = None,
 ):
     """
-    Persist the weight matrix, metadata sidecar, result arrays and the
-    source flow vector under a freshly minted ``run_id``, then flush
-    the registry index to disk.
+    Persist a feed run under a freshly minted run id and flush the registry index.
 
-    ``parents`` follows the harmonized sidecar schema:
-    ``{"inputs": {"acc": {"id", "version"},
-                  "feed": {"id", "version"}}, "upstream": {}}``.
+    The run holds the weight matrix, the metadata sidecar, the result arrays and the
+    source flow vector.
 
-    Returns the registry entry (with ``.run_dir`` and ``.run_id``).
+    Parameters
+    ----------
+    wm : WeightMatrix
+        The weight matrix of the feed.
+    metadata : DataFeedMetadata
+        The feed's metadata; the registry fills its derived fields.
+    result : PropagationResult
+        The propagated result.
+    registry : DataFeedRegistry
+        The feed-run registry to write to.
+    parents : dict
+        Sidecar provenance:
+        ``{"inputs": {"acc": {"id", "version"}, "feed": {"id", "version"}},
+        "upstream": {}}``.
+    F_src : numpy.ndarray, optional
+        The source flow vector to store.
+    label : str, optional
+        Free-text label of the run.
+    stage_config : dict, optional
+        Configuration recorded in the sidecar.
+    stage_summary : dict, optional
+        Summary recorded in the sidecar.
+
+    Returns
+    -------
+    RegistryEntry
+        The registry entry, with ``run_dir`` and ``run_id``.
     """
     _log.info("E  registering feed '%s'", metadata.feed_name)
     entry = registry.register(
@@ -299,7 +370,7 @@ def _build_row_penalty_scale(acc_struct, metadata, row_region=None):
     worst geographical pedigree score (``geographical_correlation = 4``).
 
     A root edge is ROW-touching iff its from- or to-node region is ``row_region``,
-    the case's label for its ROW region (copper: ``ROW``; #119). It must
+    the case's label for its ROW region. It must
     be one of the structure's regions when the feed opts into the penalty.
     The region is decoded inline from ``acc_struct`` (a downward dependency) —
     the same node-index join used in ``acc.py`` / ``masks.py`` — so feedpipe
@@ -345,7 +416,8 @@ def propagate_with_row_penalty(wm, F_src, metadata, acc_struct,
                                p: float = FEED_P,
                                cv_root_scale_extra=None, row_region=None,
                                unit: str = "kt"):
-    """Run step-D propagation and apply the optional ROW pedigree penalty.
+    """
+    Run step-D propagation and apply the optional ROW pedigree penalty.
 
     Wraps :func:`step_D_apply_and_propagate` so the penalty is wired identically
     in every :func:`run_feed` build and the per-feed open-coded scripts. When the
@@ -356,16 +428,35 @@ def propagate_with_row_penalty(wm, F_src, metadata, acc_struct,
 
     ``cv_root_scale_extra`` is a second per-root-edge CV multiplier the caller
     may supply, combined multiplicatively with the ROW ratio. It exists for
-    feeds whose rows are part observation and part inference: ADR 0027's
-    re-export re-attribution prices the inferred component through it. ``None``
-    (the default) leaves every caller's behaviour bit-identical.
+    feeds whose rows are part observation and part inference: the inferred
+    component is priced through it. ``None`` leaves the CV unchanged.
 
-    ``row_region`` is the case's ROW region label, required when the feed
-    opts into the penalty (see :func:`_build_row_penalty_scale`). ``unit`` is the
-    feed's valuation label for the log (``ConcordanceTable.unit``).
+    Parameters
+    ----------
+    wm : WeightMatrix
+        The weight matrix of the feed.
+    F_src : numpy.ndarray, shape (N_src,)
+        Source flow vector.
+    metadata : DataFeedMetadata
+        Supplies the pedigree scores and the ``row_penalty`` opt-in.
+    acc_struct : AccountingStructure
+        Supplies the region of each root edge.
+    p : float, default ``FEED_P``
+        Power-mean exponent.
+    cv_root_scale_extra : numpy.ndarray, shape (N_root,), optional
+        Second per-root-edge CV multiplier, combined with the ROW ratio.
+    row_region : str, optional
+        The case's label of its ROW region; required when the feed opts into the
+        penalty, and one of the regions of ``acc_struct``.
+    unit : str, default "kt"
+        Valuation label of the feed in the log (``ConcordanceTable.unit``).
 
-    Returns ``(result, stage_summary)`` where ``stage_summary`` is the
-    row_penalty summary dict (or ``None`` when the penalty is off).
+    Returns
+    -------
+    result : PropagationResult
+        The propagated result; ``row_penalized`` is set when the penalty applies.
+    stage_summary : dict or None
+        The ``row_penalty`` summary, or ``None`` when the penalty is off.
     """
     cv_root_scale, row_summary, row_mask = _build_row_penalty_scale(acc_struct, metadata,
                                                                      row_region)
@@ -392,15 +483,35 @@ def propagate_with_row_penalty(wm, F_src, metadata, acc_struct,
 
 def log_concordance_start(feed_id: str, raw_df: pd.DataFrame,
                           user_weights_df: Optional[pd.DataFrame] = None) -> None:
-    """Log step B's inputs: the feed, its raw rows and its user weights."""
+    """
+    Log the inputs of step B: the feed, its raw rows and its user weights.
+
+    Parameters
+    ----------
+    feed_id : str
+        Id of the feed.
+    raw_df : pandas.DataFrame
+        The feed's raw rows.
+    user_weights_df : pandas.DataFrame, optional
+        The user weights; logged when given and not empty.
+    """
     _log.info("B  building concordance  feed='%s'  raw_rows=%d", feed_id, len(raw_df))
     if user_weights_df is not None and not user_weights_df.empty:
         _log.info("   user_weights: %d entries", len(user_weights_df))
 
 
 def log_concordance_summary(ct: ConcordanceTable) -> None:
-    """Log step B's result: the edge counts, and a warning for the raw rows the
-    concordance leaves unmatched or undistributed (ADR 0008)."""
+    """
+    Log the result of step B: the edge counts and the rows left out.
+
+    A warning names the raw rows that the concordance leaves unmatched or
+    undistributed (ADR 0008).
+
+    Parameters
+    ----------
+    ct : ConcordanceTable
+        The built concordance.
+    """
     unmatched     = getattr(ct, "unmatched_raw_rows", [])
     undistributed = getattr(ct, "undistributed_raw_rows", [])
     _log.info("   src_edges=%d  root_edges=%d  conc_rows=%d  unmatched=%d  undistributed=%d",
@@ -418,10 +529,21 @@ def log_concordance_summary(ct: ConcordanceTable) -> None:
 
 @dataclass(frozen=True)
 class WeightsContext:
-    """What a ``FeedSpec.user_weights`` hook reads: the accounting structure, the feed's
-    input directory, the input registries and the feed-run registry directory
-    (``<data_dir>/proc/feed/registry``), where the hook finds the runs of the feeds built
-    before it."""
+    """
+    What a ``FeedSpec.user_weights`` hook reads.
+
+    Parameters
+    ----------
+    acc : AccountingStructure
+        The accounting structure of the build.
+    feed_dir : str
+        The feed's input directory.
+    inputs : InputRegistries
+        The input registries.
+    registry_dir : str
+        The feed-run registry directory (``<data_dir>/proc/feed/registry``), where
+        the hook finds the runs of the feeds built before it.
+    """
     acc:          object
     feed_dir:     str
     inputs:       InputRegistries
@@ -430,8 +552,26 @@ class WeightsContext:
 
 @dataclass(frozen=True)
 class PropagatedContext:
-    """What a ``FeedSpec.post_propagate`` hook reads: the feed's inputs, its concordance,
-    source vector and propagated ``result``, and the input registry root."""
+    """
+    What a ``FeedSpec.post_propagate`` hook reads.
+
+    Parameters
+    ----------
+    acc : AccountingStructure
+        The accounting structure of the build.
+    raw_df : pandas.DataFrame
+        The feed's raw rows.
+    tables : dict
+        The concordance tables of ``FeedSpec.load_tables``.
+    ct : ConcordanceTable
+        The feed's concordance.
+    F_src : numpy.ndarray
+        The source flow vector.
+    result : PropagationResult
+        The propagated result.
+    input_root : str
+        Root of the input registries.
+    """
     acc:        object
     raw_df:     pd.DataFrame
     tables:     dict
@@ -443,9 +583,10 @@ class PropagatedContext:
 
 @dataclass(frozen=True)
 class FeedSpec:
-    """One feed's policy for :func:`run_feed` (GLOSSARY.md "Case").
+    """
+    One feed's policy for :func:`run_feed` (GLOSSARY.md "Case").
 
-    Attributes
+    Parameters
     ----------
     feed_id : str
         The input registry's feed id, the label of the run and of its diagnostics.
@@ -455,10 +596,10 @@ class FeedSpec:
         ``load_tables(conc_xlsx_path) -> dict`` with ``sector_map``, ``region_map``,
         ``time_map``, ``valuation_map`` and ``var_map``.
     row_region : str or None
-        The case's ROW region, for the ROW pedigree penalty (#119).
-    aux_col, aux_sides :
+        The case's ROW region, for the ROW pedigree penalty.
+    aux_col, aux_sides : str or None, dict or None
         The raw column that tells supply rows from use rows and its vocabulary.
-    allow_unmatched_edges, drop_unweighted_fans :
+    allow_unmatched_edges, drop_unweighted_fans : bool
         The fan policy (ADR 0008), passed to ``ConcordanceTable.from_raw``: unmatched rows
         are collected, and fans without weights are not distributed.
     edge_scope : bool
@@ -473,12 +614,12 @@ class FeedSpec:
         ``cv_scale(acc, feed_dir) -> ndarray or None``: a per-root-edge CV multiplier.
     post_propagate : callable or None
         ``post_propagate(ctx: PropagatedContext) -> (result, {parents.inputs key: registry
-        entry})``: returns the result after its edit (σ hooks such as ICSG's observed
+        entry})``: returns the result after its edit (a σ edit such as observed
         zeros) and the inputs the edit read. The hook may mutate ``ctx.result`` in place;
         :func:`run_feed` stores the result the hook returns and records the inputs.
     knobs : dict or None
         The module constants the hooks read, ``{name: value}`` (JSON-serialisable): the
-        feed run's sidecar records them in ``stage_config["knobs"]`` (#210).
+        feed run's sidecar records them in ``stage_config["knobs"]``.
     """
     feed_id:               str
     load_raw:              Callable
@@ -497,7 +638,16 @@ class FeedSpec:
 
 
 def check_file(path: str, label: str) -> None:
-    """Raise ``FileNotFoundError`` naming the missing input file ``path``."""
+    """
+    Raise ``FileNotFoundError`` naming a missing input file.
+
+    Parameters
+    ----------
+    path : str
+        Path of the input file.
+    label : str
+        Name of the file in the error message.
+    """
     if not os.path.isfile(path):
         raise FileNotFoundError(
             f"\nMissing {label}:\n  {path}\n"
@@ -539,16 +689,18 @@ def load_acc_structure(acc_id: str, acc_dir: str) -> AccountingStructure:
 @stage_timer()
 def run_feed(spec: FeedSpec, *, acc_id: str, data_dir: str = "data",
              run_log: Optional[str] = None, diag: bool = True):
-    """Build, propagate and register one feed run (Stage 1) from ``spec``.
+    """
+    Build, propagate and register one feed run (Stage 1) from ``spec``.
 
-    Steps A → F of the three copper drivers, once: the registered accounting structure,
-    the feed's raw rows, concordance workbook and metadata sidecar, the concordance and
-    weight matrix, the source vector and its propagated root values, the registered
-    run, and (``diag``) its diagnostics.
+    The build reads the registered accounting structure, the feed's raw rows,
+    concordance workbook and metadata sidecar. It then builds the concordance and
+    weight matrix, the source vector and its propagated root values, registers the
+    run, and (``diag``) renders its diagnostics.
 
     Parameters
     ----------
     spec : FeedSpec
+        The feed's policy.
     acc_id : str
         The accounting structure, registered under ``<data_dir>/proc/acc``. Required: the
         caller names it; no config file is read.
@@ -563,7 +715,7 @@ def run_feed(spec: FeedSpec, *, acc_id: str, data_dir: str = "data",
 
     Returns
     -------
-    entry
+    RegistryEntry
         The feed run's registry entry (``.run_id``, ``.run_dir``).
     """
     root = logging.getLogger()
@@ -580,7 +732,7 @@ def run_feed(spec: FeedSpec, *, acc_id: str, data_dir: str = "data",
 
 
 def _feed_stage_config(spec: FeedSpec) -> dict:
-    """What the feed run's sidecar records of its configuration (#210): the Lp exponent
+    """What the feed run's sidecar records of its configuration: the Lp exponent
     ``p`` it propagated with, the spec's policy fields, each hook's qualified name and
     the spec's ``knobs``."""
     hooks = {f.name: f"{getattr(spec, f.name).__module__}."

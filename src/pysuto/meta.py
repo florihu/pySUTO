@@ -19,27 +19,75 @@ from pysuto.unc import PedigreeScores, SENSITIVITY_PARAMS
 
 @dataclass
 class DataFeedMetadata:
-    """
-    All metadata for one DataFeed, mirroring the layout of its Excel sidecar:
+    """All metadata of one ``DataFeed``, in the layout of its Excel sidecar.
 
-    Grouping               Field                     Excel column
-    ──────────────────────────────────────────────────────────────
-    Identification         feed_name                 Feed_name
-                           iedc_type                 IEDC_type
-    Unc (pedigree)         reliability               Reliability
-                           completeness              Completeness
-                           temporal_correlation      Temporal_correlation
-                           geographical_correlation  Geographical_correlation
-                           other_correlation         Other_correlation
-                           <indicator>_sensitivity   <Indicator>_sensitivity (optional)
-    Submission / review    version                   Version
-                           date_of_assessment        Date_of_assessment
-                           person                    Person
-                           dataset_link              Dataset_link
-    Computed outputs       cv_total                  (derived)
-                           F_root_sum                (derived)
-                           sigma_root_mean           (derived)
-                           computation_timestamp     (derived)
+    The fields map to the sidecar's columns as follows::
+
+        Grouping               Field                     Excel column
+        ──────────────────────────────────────────────────────────────
+        Identification         feed_name                 Feed_name
+                               iedc_type                 IEDC_type
+        Unc (pedigree)         reliability               Reliability
+                               completeness              Completeness
+                               temporal_correlation      Temporal_correlation
+                               geographical_correlation  Geographical_correlation
+                               other_correlation         Other_correlation
+                               <indicator>_sensitivity   <Indicator>_sensitivity (opt.)
+        Submission / review    version                   Version
+                               date_of_assessment        Date_of_assessment
+                               person                    Person
+                               dataset_link              Dataset_link
+        Computed outputs       cv_total                  (derived)
+                               F_root_sum                (derived)
+                               sigma_root_mean           (derived)
+                               computation_timestamp     (derived)
+
+    Parameters
+    ----------
+    feed_name : str
+        Name of the feed.
+    iedc_type : str
+        Type label of the feed.
+    reliability : int
+        Pedigree score of reliability (1 best, 4 worst).
+    completeness : int
+        Pedigree score of completeness.
+    temporal_correlation : int
+        Pedigree score of temporal correlation.
+    geographical_correlation : int
+        Pedigree score of geographical correlation.
+    other_correlation : int
+        Pedigree score of other correlation.
+    completeness_sensitivity : str
+        Sensitivity level of completeness, a key of ``unc.SENSITIVITY_PARAMS``.
+    temporal_sensitivity : str
+        Sensitivity level of temporal correlation.
+    geographical_sensitivity : str
+        Sensitivity level of geographical correlation.
+    other_sensitivity : str
+        Sensitivity level of other correlation.
+    version : Any
+        Version of the submission.
+    date_of_assessment : str
+        Date of the pedigree assessment.
+    person : str
+        Person who assessed the feed.
+    dataset_link : str
+        Link to the dataset.
+    edge_scope_mask : str
+        Name of a mask in the accounting structure. The feed build drops concordance
+        rows whose resolved root edge lies outside it; "" disables the filter.
+    row_penalty : bool
+        If True, edges that touch ROW propagate with the geographical-correlation
+        score at its worst (4), which inflates their σ.
+    cv_total : float, optional
+        Total CV of the pedigree; set by ``fill_computed``.
+    F_root_sum : float, optional
+        Sum of the root flows; set by ``fill_computed``.
+    sigma_root_mean : float, optional
+        Mean σ across the root edges; set by ``fill_computed``.
+    computation_timestamp : str
+        UTC time of ``fill_computed``; "" before.
     """
 
     # --- Identification -----------------------------------------------
@@ -94,19 +142,26 @@ class DataFeedMetadata:
         name_col:      str = "Meta_name",
         value_col:     str = "Value",
     ) -> "DataFeedMetadata":
-        """
-        Parse the Excel metadata table of a feed's sidecar:
+        """Parse the Excel metadata table of a feed's sidecar.
 
-            Grouping | Meta_name                  | Value   | Required
-            ─────────────────────────────────────────────────────────
-            Ident.   | Feed_name                  | icsg    | True
-            Unc      | Reliability                | 1       | True
-            …
+        The table has the columns ``Grouping``, ``Meta_name``, ``Value`` and
+        ``Required``, one row per field. A ``<Indicator>_sensitivity`` row sets that
+        indicator's sensitivity level (default ``medium_sensitive``).
 
-        ``name_col`` and ``value_col`` name the columns read; the defaults match the
-        registered sidecars. A
-        ``<Indicator>_sensitivity`` row sets that indicator's sensitivity level
-        (default ``medium_sensitive``).
+        Parameters
+        ----------
+        path : str
+            Path to the Excel file.
+        sheet_name : int or str, default 0
+            The sheet to read.
+        name_col, value_col : str
+            The columns that hold the field names and the values; the defaults match
+            the registered sidecars.
+
+        Returns
+        -------
+        DataFeedMetadata
+            The parsed metadata.
 
         Raises
         ------
@@ -180,15 +235,40 @@ class DataFeedMetadata:
 
     @classmethod
     def from_dict(cls, d: dict) -> "DataFeedMetadata":
-        """Build from a flat dict (a sidecar's ``to_dict``); unknown keys are ignored."""
+        """Build the metadata from a flat dict; unknown keys are ignored.
+
+        Parameters
+        ----------
+        d : dict
+            A sidecar's ``to_dict`` output.
+
+        Returns
+        -------
+        DataFeedMetadata
+            The metadata with the fields of *d*.
+        """
         valid = {f.name for f in dataclasses.fields(cls)}
         return cls(**{k: v for k, v in d.items() if k in valid})
 
     def to_dict(self) -> dict:
+        """Return the fields as a flat dict.
+
+        Returns
+        -------
+        dict
+            The field names and values, as ``dataclasses.asdict`` gives them.
+        """
         return dataclasses.asdict(self)
 
     def to_pedigree_scores(self):
-        """Return a PedigreeScores object built from the pedigree fields."""
+        """
+        Build the pedigree scores of this feed.
+
+        Returns
+        -------
+        PedigreeScores
+            Scores and sensitivities taken from the pedigree fields.
+        """
         return PedigreeScores(
             reliability              = self.reliability,
             completeness             = self.completeness,
@@ -202,7 +282,14 @@ class DataFeedMetadata:
         )
 
     def fill_computed(self, result) -> None:
-        """Populate derived fields from a PropagationResult."""
+        """
+        Populate the derived fields from a propagation result.
+
+        Parameters
+        ----------
+        result : PropagationResult
+            Result of ``UncertaintyMixin.apply_with_uncertainty``.
+        """
         self.cv_total            = float(result.cv_src)
         self.F_root_sum          = float(np.nansum(result.F_root))
         self.sigma_root_mean     = float(np.nanmean(result.sigma_root))

@@ -1,16 +1,16 @@
 """
 lock.py
 =======
-The advisory lock every stage driver takes on ``data/proc`` (#101).
+The advisory lock every stage step takes on ``data/proc``.
 
-The output registries have no locking of their own: two drivers writing one checkout
-lose index entries, and a lost const entry orphans its 0.85 GB run directory. A driver
+The output registries have no locking of their own: two steps writing one checkout
+lose index entries, and a lost run entry orphans its run directory. A step
 wraps its ``main()`` in :func:`stage_lock`; a stage function wears :func:`stage_locked`,
-so the lock is part of its interface. A second driver started meanwhile fails fast with
+so the lock is part of its interface. A second step started meanwhile fails fast with
 :class:`LockHeld`, naming the holder. The thread that holds the lock enters it again
 without refusal, so a chain in one process and a stage that calls another nest. A lock
 left behind by a process that no longer exists is stale and taken over with a warning. A
-lock file that names no holder is a driver between creating and writing it, so it counts
+lock file that names no holder is a step between creating and writing it, so it counts
 as held; one left empty by a crash in that instant has to be removed by hand.
 """
 
@@ -34,7 +34,7 @@ _log = get_logger("pysuto.registry.lock")
 LOCK_NAME = ".stage.lock"
 
 # The holder of the lock exports its pid in this variable to the processes it starts (a
-# stage function, through :func:`children_join`, to the feed hook's builder scripts); a
+# stage function, through ``children_join``, to the feed hook's builder scripts); a
 # :func:`stage_lock` there finds that pid in the lock file and joins the hold instead of
 # refusing it.
 HOLDER_ENV = "PYSUTO_STAGE_LOCK_PID"
@@ -164,7 +164,7 @@ def _take_over(path: str, dead_pid: int, driver: str) -> None:
     Takers serialise on a guard file created with ``O_EXCL``; the one that holds it
     re-reads the lock and, only if it still names *dead_pid*, removes it and creates its
     own. A taker that lost the guard, or finds another holder in the lock, raises
-    :class:`LockHeld` and removes nothing, so a fresh lock is never deleted (#279). A
+    :class:`LockHeld` and removes nothing, so a fresh lock is never deleted. A
     guard left by a crash inside these few lines has to be removed by hand."""
     guard = path + ".takeover"
     fd = _open_new(guard)
@@ -188,7 +188,7 @@ def _take_over(path: str, dead_pid: int, driver: str) -> None:
 @contextlib.contextmanager
 def children_join(path: str) -> Iterator[None]:
     """Let the processes started inside the block join the hold of the lock at ``path``
-    that this process owns, by exporting :data:`HOLDER_ENV` for them; a hold this
+    that this process owns, by exporting ``HOLDER_ENV`` for them; a hold this
     process only joined is left as the environment already names it.
 
     A stage step run by hand holds the lock itself, and the builder scripts its Stage 1
@@ -216,21 +216,28 @@ def children_join(path: str) -> Iterator[None]:
 def stage_lock(driver: str, root: str = os.path.join("data", "proc")) -> Iterator[str]:
     """Hold ``<root>/.stage.lock`` for the duration of the block.
 
+    A process that the holder started (``HOLDER_ENV`` names a pid that is not this
+    process's) joins that hold: it neither takes nor removes the lock. So does a nested
+    call in the thread that holds it, while the lock file still names this process. A
+    lock removed or taken over underneath is no hold, and the call takes it afresh.
+
     Parameters
     ----------
-    driver : the driver's name, written into the lock for the refusal message.
-        A process started by the holder of this lock (:data:`HOLDER_ENV` names a pid
-        that is not this process's) joins that hold: it neither takes nor removes the
-        lock. So does a nested call in the thread that holds it: it is on this thread's
-        stack of held locks and the lock file still names this process; a lock removed
-        or taken over underneath is no hold, and the call takes the lock afresh.
-    root : the ``data/proc`` directory the driver writes (created if missing).
+    driver : str
+        The step's name, written into the lock for the refusal message.
+    root : str, default "data/proc"
+        The ``data/proc`` directory the step writes; created if missing.
+
+    Yields
+    ------
+    str
+        The path of the lock file.
 
     Raises
     ------
     LockHeld
-        Another thread or process holds the lock, or a lock file names no holder yet;
-        the message names the driver, pid and start of the holder.
+        If another thread or process holds the lock, or a lock file names no holder yet;
+        the message names the step, pid and start of the holder.
     """
     os.makedirs(root, exist_ok=True)
     path = os.path.join(root, LOCK_NAME)
@@ -268,19 +275,26 @@ def stage_lock(driver: str, root: str = os.path.join("data", "proc")) -> Iterato
 
 
 def stage_locked(driver: str, proc_of: Callable[[dict], str]):
-    """Decorator: the wrapped stage function holds ``<proc>/.stage.lock`` for its call.
+    """Make a decorator that holds ``<proc>/.stage.lock`` for each call of a function.
 
     The lock is part of the function's interface: a notebook, a chain in one process and
-    ``python -m pysuto <step>`` all get it, and a second live process is refused with
-    :class:`LockHeld` before the body runs; another thread is refused too. The
-    processes the body starts (copper's Stage 1 builders) join the hold through
-    :func:`children_join`; a call nested in a holder of the same thread re-enters it.
+    ``python -m pysuto <step>`` all get it. A second live process is refused with
+    :class:`LockHeld` before the body runs, and so is another thread. The processes
+    that the body starts join the hold through ``children_join``. A call nested in
+    a holder of the same thread re-enters it.
 
     Parameters
     ----------
-    driver : the name written into the lock.
-    proc_of : maps the call's bound arguments (defaults applied, by name) to the
-        ``data/proc`` directory it writes.
+    driver : str
+        The name written into the lock.
+    proc_of : callable
+        Maps the call's bound arguments (defaults applied, as a dictionary by name) to
+        the ``data/proc`` directory that the function writes.
+
+    Returns
+    -------
+    callable
+        The decorator.
     """
     def decorate(fn):
         sig = inspect.signature(fn)

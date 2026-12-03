@@ -9,16 +9,16 @@ Acc spec
 --------
 An accounting structure is declared by one dict, the **acc spec** (ADR 0046)::
 
-    {"sectors":    [{"name": "Mining", "entity": "Process"},
-                    {"name": "Scrap",  "entity": "SB", "sub": "SEM",       # sub optional
+    {"sectors":    [{"name": "Make",   "entity": "Process"},
+                    {"name": "Scrap",  "entity": "SB", "sub": "S1",        # sub optional
                      "role": "secondary"}, ...],                          # SB only
-     "regions":    ["Chile", ...],                  # nodes = sectors × regions
+     "regions":    ["R1", ...],                     # nodes = sectors × regions
      "valuations": [{"name": "Mass", "role": "gross"},
-                    {"name": "CC",   "role": "content"}],
+                    {"name": "Metal","role": "content"}],
      "times":      ["1995", ...],                   # every label a str
-     "supply":     {"Mining": ["Ore", "WR"], ...},  # adjacency lists
-     "use":        {"Ore": ["MF", "SXEW"], ...},
-     "tradable":   ["Concentrate", ...],
+     "supply":     {"Make": ["F1", "F2"], ...},    # adjacency lists
+     "use":        {"F1": ["P2", "P3"], ...},
+     "tradable":   ["F1", ...],
      "accounting": [{"from": "Flow", "to": "Process", "same_region": False}, ...],
      "bounds":     [...],    # optional: records with the bounds file's column names
      "masks":      [...]}    # optional: records with the masks.csv column names
@@ -147,14 +147,31 @@ from .masks import MaskRuleSet, coerce_mask, match_selector, read_masks_csv
 # =============================================================================
 
 class BoundaryRole(str, Enum):
-    """The framework role of an ``SB`` sector (GLOSSARY "Role")."""
+    """The framework role of an ``SB`` sector (GLOSSARY "Role").
+
+    A string enum: ``NATURE`` (``"nature"``), ``SECONDARY`` (``"secondary"``) and
+    ``FINAL_DEMAND`` (``"final_demand"``).
+
+    Parameters
+    ----------
+    *values
+        The role's string value; the call returns the member of that value.
+    """
     NATURE       = "nature"
     SECONDARY    = "secondary"
     FINAL_DEMAND = "final_demand"
 
 
 class ValuationRole(str, Enum):
-    """The framework role of a valuation: contained metal or gross product mass."""
+    """The framework role of a valuation: contained content or gross mass.
+
+    A string enum: ``CONTENT`` (``"content"``) and ``GROSS`` (``"gross"``).
+
+    Parameters
+    ----------
+    *values
+        The role's string value; the call returns the member of that value.
+    """
     CONTENT = "content"
     GROSS   = "gross"
 
@@ -220,15 +237,15 @@ def _bind_roles(sectors: list, valuations: list) -> tuple:
     Returns
     -------
     tuple
-        ``{SB sector label: BoundaryRole}`` and a :class:`ValuationRoles`.
+        ``{SB sector label: BoundaryRole}`` and a ``ValuationRoles`` value.
 
     Raises
     ------
     ValueError
-        A sector declared twice (sector → entity is 1:1), an ``SB`` sector without a
-        boundary role, a role on a ``Process`` or ``Flow`` sector, an unknown role name,
-        a valuation without a role, or not exactly one ``content`` and one ``gross``
-        valuation.
+        If a sector is declared twice (sector → entity is 1:1), an ``SB`` sector has no
+        boundary role, a ``Process`` or ``Flow`` sector has a role, a role name is
+        unknown, a valuation has no role, or the valuations are not exactly one
+        ``content`` and one ``gross``.
     """
     entities: dict = {}
     for s in sectors:
@@ -475,7 +492,7 @@ def read_acc_spec_ods(root_path:   str,
                       rules_path:  str,
                       bounds_path: Optional[str] = None,
                       masks_path:  Optional[str] = None) -> dict:
-    """Read an acc spec from the ODS/CSV files of the copper case.
+    """Read an acc spec from the ODS/CSV files of a case.
 
     Parameters
     ----------
@@ -500,20 +517,43 @@ def read_acc_spec_ods(root_path:   str,
 
 
 def read_acc_spec_json(path: str) -> dict:
-    """Read an acc spec from one ``acc.json``: the document is the spec dict itself."""
+    """Read an acc spec from one ``acc.json``: the document is the spec dict itself.
+
+    Parameters
+    ----------
+    path : str
+        Path of the JSON file.
+
+    Returns
+    -------
+    dict
+        The acc spec (keys in the module docstring).
+    """
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 
 
 def read_acc_spec_dir(path) -> dict:
-    """Read the acc spec one directory declares (an input registry's ``current/`` or
-    ``vN/``): from ``acc.json`` when it holds one, else from ``root.ods`` + ``rules.ods``
-    with ``bounds.ods`` and ``masks.csv`` where present.
+    """Read the acc spec one directory declares.
+
+    The directory is an input registry's ``current/`` or ``vN/``. The spec comes from
+    ``acc.json`` when it holds one, else from ``root.ods`` + ``rules.ods`` with
+    ``bounds.ods`` and ``masks.csv`` where present.
+
+    Parameters
+    ----------
+    path : str or path-like
+        The directory.
+
+    Returns
+    -------
+    dict
+        The acc spec (keys in the module docstring).
 
     Raises
     ------
     ValueError
-        *path* holds ``acc.json`` and any file of the ODS/CSV format: one of the two
+        If *path* holds ``acc.json`` and a file of the ODS/CSV format: one of the two
         would be ignored (ADR 0046).
     """
     path = Path(path)
@@ -549,7 +589,7 @@ def _validate_spec(spec: dict) -> None:
     """Raise on a missing or unknown key, a value of the wrong type, an empty sector,
     region, valuation or time axis, a duplicated region, valuation or time, or a rule
     naming a sector or entity the spec does not declare. Nothing is coerced; the roles
-    are validated when the root is set (:func:`_bind_roles`)."""
+    are validated when the root is set (``_bind_roles``)."""
     _check_keys(spec, _SPEC_REQUIRED + _SPEC_OPTIONAL, _SPEC_OPTIONAL, "the top level")
     for i, sector in enumerate(spec["sectors"]):
         _check_keys(sector, _SECTOR_KEYS, _SECTOR_OPTIONAL, f"sectors[{i}]")
@@ -630,7 +670,7 @@ _LEGACY_VALUATION_ROLES = {"Mass": "gross", "CC": "content"}
 
 def _declared_roles(spec: dict) -> list:
     """``(kind, label, role)`` of every SB sector and valuation of a spec, sorted. A
-    label with no role takes the copper binding; any other raises, a role is never
+    label with no role takes the legacy binding; any other raises, a role is never
     guessed."""
     out = []
     for s in spec["sectors"]:
@@ -681,38 +721,46 @@ def acc_spec_differences(a: dict, b: dict, keys) -> list:
     Raises
     ------
     ValueError
-        ``"role"`` is in *keys* and a spec declares no role for a label that is not one
-        of the copper case's.
+        If ``"role"`` is in *keys* and a spec declares no role for a label that the
+        legacy binding does not know.
     """
     return [key for key in keys if _canonical(a, key) != _canonical(b, key)]
 
 
 def require_compatible_acc(acc_registry, acc_id: str, version_a: int, version_b: int,
                            keys, *, context: str = "", remedy: str = "") -> None:
-    """Raise unless versions *version_a* and *version_b* of acc *acc_id* agree on *keys*;
-    log at info level every other key they differ in.
+    """Raise unless two versions of an acc agree on the spec keys a consumer reads.
+
+    Versions *version_a* and *version_b* of acc *acc_id* must agree on *keys*; every
+    other key they differ in is logged at info level.
 
     Both specs are read from the input registry's snapshots (``acc_registry.resolve``,
     then :func:`read_acc_spec_dir`), so the format of a version (ODS files or
     ``acc.json``) does not count. ``"role"`` is a key like the others: where a consumer
     reads roles it is compared, and a version that declares none (v4 and older) is
-    compared through the copper binding.
+    compared through the default role binding.
 
     Parameters
     ----------
-    acc_registry
+    acc_registry : InputRegistry
         The ``acc`` :class:`~pysuto.input_registry.InputRegistry`.
-    keys
-        The keys the consumer reads: :data:`EDGE_UNIVERSE_KEYS` (Stage 2 against its
-        feed runs), :data:`EDGE_UNIVERSE_ROLE_KEYS` (Stages 4 and 6 against the built
-        acc) or :data:`ALL_SPEC_KEYS` (Stages 2 and 3 against the built acc).
-    context, remedy
-        The start and the end of the message: what was compared, what to do.
+    acc_id : str
+        The acc id.
+    version_a, version_b : int
+        The two versions to compare.
+    keys : iterable of str
+        The keys the consumer reads: ``EDGE_UNIVERSE_KEYS`` (Stage 2 against its
+        feed runs), ``EDGE_UNIVERSE_ROLE_KEYS`` (Stages 4 and 6 against the built
+        acc) or ``ALL_SPEC_KEYS`` (Stages 2 and 3 against the built acc).
+    context : str, optional
+        The start of the message: what was compared.
+    remedy : str, optional
+        The end of the message: what to do.
 
     Raises
     ------
     ValueError
-        The two specs differ in a key of *keys*; the message names those keys.
+        If the two specs differ in a key of *keys*; the message names those keys.
     """
     if version_a == version_b:
         return
@@ -737,27 +785,29 @@ def require_compatible_acc(acc_registry, acc_id: str, version_a: int, version_b:
 
 def check_feed_accs(feed_sidecars: dict, acc_registry: InputRegistry,
                     acc_entry: dict) -> None:
-    """Check that every feed run was built on an acc compatible with Stage 2's acc
-    input entry (#53, #119).
-
-    Parameters
-    ----------
-    feed_sidecars : ``{feed_run_id: sidecar}`` of the selected feed runs.
-    acc_registry : the acc registry, whose ``vN/`` snapshots hold the specs compared.
-    acc_entry : Stage 2's own acc input entry ``{id, version, ...}``.
+    """Check that every feed run was built on an acc compatible with Stage 2's acc entry.
 
     A feed built on another version of the acc passes when the two versions' specs
-    agree on the keys that define the edge universe (:data:`EDGE_UNIVERSE_KEYS`:
+    agree on the keys that define the edge universe (``EDGE_UNIVERSE_KEYS``:
     sectors, regions, valuations, times, supply, use, tradable, accounting). A feed
     reads no bound, mask or role, so a difference there is logged at info level, and
     the format of a version (ODS files or acc.json) does not count.
 
+    Parameters
+    ----------
+    feed_sidecars : dict
+        ``{feed_run_id: sidecar}`` of the selected feed runs.
+    acc_registry : InputRegistry
+        The acc registry, whose ``vN/`` snapshots hold the specs compared.
+    acc_entry : dict
+        Stage 2's own acc input entry ``{id, version, ...}``.
+
     Raises
     ------
     KeyError
-        A feed sidecar records no ``parents.inputs.acc``.
+        If a feed sidecar records no ``parents.inputs.acc``.
     ValueError
-        A feed was built on another acc id, or on a version whose spec differs in an
+        If a feed was built on another acc id, or on a version whose spec differs in an
         edge-universe key; the message names the feed run, both versions and the keys.
     """
     own = (acc_entry["id"], acc_entry["version"])
@@ -784,21 +834,28 @@ def check_feed_accs(feed_sidecars: dict, acc_registry: InputRegistry,
 # =============================================================================
 
 class RuleSet:
-    """
-    The four admissibility tables. ``RuleSet(path)`` reads them from the rules ODS file;
-    :meth:`from_tables` takes them in memory (the acc-spec path).
+    """The four admissibility tables of an accounting structure.
+
+    ``RuleSet(path)`` reads them from the rules ODS file; :meth:`from_tables` takes them
+    in memory (the acc-spec path).
+
+    Parameters
+    ----------
+    rules_file_path : str
+        Path to the rules ODS file (sheets: Supply, Use, Trade, Accounting).
 
     Attributes
     ----------
-    supply_pairs : set of (sector_from, sector_to)
-        Valid Process/SB → Flow/SB sector pairs.
-    use_pairs : set of (sector_from, sector_to)
-        Valid Flow/SB → Process sector pairs.
+    supply_pairs : set of tuple of str
+        Valid Process/SB → Flow/SB sector pairs, as ``(sector_from, sector_to)``.
+    use_pairs : set of tuple of str
+        Valid Flow/SB → Process sector pairs, as ``(sector_from, sector_to)``.
     tradable_flows : set of str
         Sector names that are internationally tradable.
-    accounting : dict mapping (entity_from, entity_to) → same_region (bool)
-        Whether the entity-pair requires same-region placement.
-    all_pairs : set of (sector_from, sector_to)
+    accounting : dict
+        Maps ``(entity_from, entity_to)`` to ``same_region`` (bool): whether the
+        entity pair requires same-region placement.
+    all_pairs : set of tuple of str
         Union of supply_pairs and use_pairs.
     """
 
@@ -811,8 +868,22 @@ class RuleSet:
                     use_pairs:    set,
                     tradable:     set,
                     accounting:   dict) -> "RuleSet":
-        """Build from the four tables: ``(sector_from, sector_to)`` supply and use pairs,
-        the tradable flow sectors, and ``(entity_from, entity_to) → same_region``."""
+        """Build a rule set from its four tables in memory.
+
+        Parameters
+        ----------
+        supply_pairs, use_pairs : set of tuple of str
+            ``(sector_from, sector_to)`` pairs of the supply and the use table.
+        tradable : set of str
+            The tradable flow sectors.
+        accounting : dict
+            Maps ``(entity_from, entity_to)`` to ``same_region`` (bool).
+
+        Returns
+        -------
+        RuleSet
+            The rule set with these tables.
+        """
         obj = cls.__new__(cls)
         obj._set_tables(supply_pairs, use_pairs, tradable, accounting)
         return obj
@@ -827,7 +898,18 @@ class RuleSet:
     # ------------------------------------------------------------------
 
     def is_sector_pair_admissible(self, sector_from: str, sector_to: str) -> bool:
-        """Whether the sector pair is in the supply or the use table."""
+        """Whether the sector pair is in the supply or the use table.
+
+        Parameters
+        ----------
+        sector_from, sector_to : str
+            The sector of the origin and of the target node.
+
+        Returns
+        -------
+        bool
+            True when the pair is in ``all_pairs``.
+        """
         return (sector_from, sector_to) in self.all_pairs
 
     def requires_same_region(
@@ -837,14 +919,23 @@ class RuleSet:
         entity_from:  str,
         entity_to:    str,
     ) -> bool:
-        """
-        Returns True if this edge must be same-region.
+        """Whether an edge between these sectors and entities must be same-region.
 
-        Logic:
-          1. If the entity-pair Accounting row explicitly says Same_reg=1 → True.
-          2. If this is a Use edge (Flow/SB → Process) AND the from-sector
-             is a tradable flow → False (cross-region OK).
-          3. Otherwise → True (same-region by default).
+        The rule: an entity pair whose accounting row requires the same region is
+        same-region; else a use edge (Flow/SB to Process) whose from-sector is a
+        tradable flow may cross regions; every other edge is same-region.
+
+        Parameters
+        ----------
+        sector_from, sector_to : str
+            The sector of the origin and of the target node.
+        entity_from, entity_to : str
+            The entity of the origin and of the target node.
+
+        Returns
+        -------
+        bool
+            True when the edge must be same-region.
         """
         acc_same = self.accounting.get((entity_from, entity_to), True)
         if acc_same:
@@ -858,6 +949,13 @@ class RuleSet:
         return True  # supply edges and non-tradable use edges stay same-region
 
     def summary(self) -> str:
+        """Return the sizes of the four tables as one line.
+
+        Returns
+        -------
+        str
+            The line, with the counts of pairs, tradable flows and accounting rules.
+        """
         return (
             f"RuleSet: {len(self.supply_pairs)} supply pairs, "
             f"{len(self.use_pairs)} use pairs, "
@@ -1016,12 +1114,11 @@ class EdgeBounds:
 # =============================================================================
 
 class AccountingStructure:
-    """
-    Defines the admissible node/edge space for a physical accounting system
-    and holds per-edge lower/upper bounds for the linear optimiser.
+    """The admissible node and edge space of a physical accounting system.
 
-    Initialisation modes
-    --------------------
+    The structure also holds the per-edge lower and upper bounds for the optimiser.
+    Three ways build one.
+
     A) From an acc spec (see the module docstring)::
 
         acc = AccountingStructure.from_spec(spec, "toy", storage_dir="data/proc/acc")
@@ -1029,40 +1126,38 @@ class AccountingStructure:
     A') From ODS/Excel files — read into an acc spec, then built as A::
 
         acc = AccountingStructure(
-            id             = "copper",
+            id             = "toy",
             root_file_path = "data/root.ods",
             rules_file_path= "data/rules.ods",
             bounds_file_path= "data/bounds.ods",  # optional
             storage_dir    = "data/proc/acc",      # optional
         )
 
-    B) From a previously saved directory (:mod:`pysuto.acc_store`)::
+    B) From a previously saved directory (``pysuto.acc_store``)::
 
-        acc = acc_store.load("copper", storage_dir="data/proc/acc")
+        acc = acc_store.load("toy", storage_dir="data/proc/acc")
+
+    Parameters
+    ----------
+    id : str
+        Unique identifier for this structure.
+    **kwargs
+        ``root_file_path`` (str): path to the root ODS file (sheets: Sector_Entity,
+        Region, Valuation, Time); ``rules_file_path`` (str): path to the rules ODS file
+        (sheets: Supply, Use, Trade, Accounting); ``bounds_file_path`` (str, optional):
+        path to the bounds ODS file; ``masks_file_path`` (str, optional): path to the
+        masks CSV (default: ``masks.csv`` next to the root file); ``storage_dir``
+        (str): directory for saving and loading the structure (default
+        ``"data/proc/acc"``).
 
     Attributes
     ----------
     boundary_roles : dict
         ``{SB sector label: BoundaryRole}``.
-    valuation_roles : ValuationRoles
+    valuation_roles : object
         The labels bound to the ``content`` and ``gross`` roles.
     valuation : list of str
         The valuation axis, in edge order.
-
-    Parameters
-    ----------
-    id                : str
-        Unique identifier for this structure.
-    root_file_path    : str
-        Path to the root ODS file (sheets: Sector_Entity, Region, Valuation, Time).
-    rules_file_path   : str
-        Path to the rules ODS file (sheets: Supply, Use, Trade, Accounting).
-    bounds_file_path  : str, optional
-        Path to the bounds ODS file.
-    masks_file_path   : str, optional
-        Path to the masks CSV (default: ``masks.csv`` next to the root file).
-    storage_dir       : str
-        Directory for saving/loading the structure (default: "data/proc/acc").
     """
 
     def __init__(self, id, **kwargs):
@@ -1114,15 +1209,15 @@ class AccountingStructure:
         Raises
         ------
         KeyError
-            A required key is missing, at the top level or in an entry (the message
+            If a required key is missing, at the top level or in an entry (the message
             names it).
         ValueError
-            An unknown key, a rule naming a sector or entity no sector entry declares,
-            an empty axis, a duplicated region, valuation or time, or a role binding
-            that breaks ADR 0034 (see :func:`_bind_roles`).
+            If a key is unknown, a rule names a sector or entity that no sector entry
+            declares, an axis is empty, a region, valuation or time is duplicated, or a
+            role binding breaks ADR 0034 (see ``_bind_roles``).
         TypeError
-            A label that is not a string, an entry that is not a dict, or a
-            ``same_region`` that is not a bool.
+            If a label is not a string, an entry is not a dict, or a ``same_region``
+            is not a bool.
         """
         obj = cls.__new__(cls)
         obj._set_identity(id, storage_dir)
@@ -1180,7 +1275,7 @@ class AccountingStructure:
 
     def _set_root(self, spec: dict) -> None:
         """Node universe = the spec's ``sectors`` × ``regions``; time and valuation axes;
-        the role bindings (validated, see :func:`_bind_roles`)."""
+        the role bindings (validated, see ``_bind_roles``)."""
         sectors, regions = spec["sectors"], spec["regions"]
         self.boundary_roles, self.valuation_roles = _bind_roles(sectors, spec["valuations"])
         self.root_nodes = pd.DataFrame(
@@ -1275,9 +1370,14 @@ class AccountingStructure:
     def register_mask(self, name: str, mask) -> None:
         """Add or overwrite a named mask. Public API: the way to add a mask in code.
 
-        ``mask`` may be a boolean ``np.ndarray`` of shape ``(n_edges,)`` or a
-        callable receiving the expanded edge index (with ``sector_from``,
-        ``region_from``, etc. columns) and returning a boolean array.
+        Parameters
+        ----------
+        name : str
+            The mask name.
+        mask : numpy.ndarray or callable
+            A boolean array of shape ``(n_edges,)``, or a callable receiving the
+            expanded edge index (with ``sector_from``, ``region_from``, etc. columns)
+            and returning a boolean array.
         """
         arr = coerce_mask(name, mask, self.edge_index, self.node_index, self.n_edges)
         if name in self.masks:
@@ -1287,12 +1387,24 @@ class AccountingStructure:
                          name, int(arr.sum()), self.n_edges)
 
     def apply_mask_overlay(self, csv_path: str) -> None:
-        """Load a masks CSV and merge it into ``self.masks``. Public API: the way to
-        apply a mask of the separate ``mask`` input kind to a built structure.
+        """Load a masks CSV and merge it into ``self.masks``.
+
+        Public API: the way to apply a mask of the separate ``mask`` input kind to a
+        built structure.
 
         Existing entries with the same name are overwritten (separate-kind
         overlay beats acc-local definitions). Used to apply a mask from the
         separate ``mask`` input kind on top of acc-local masks.
+
+        Parameters
+        ----------
+        csv_path : str
+            Path of the masks CSV.
+
+        Raises
+        ------
+        FileNotFoundError
+            If *csv_path* does not exist.
         """
         if not os.path.exists(csv_path):
             raise FileNotFoundError(f"Mask overlay file not found: {csv_path!r}")
@@ -1333,10 +1445,24 @@ class AccountingStructure:
 
     @property
     def l(self) -> np.ndarray:
+        """Return the lower bound of every edge.
+
+        Returns
+        -------
+        numpy.ndarray
+            The lower bounds, one per edge, in ``edge_index`` order.
+        """
         return self.bounds.l
 
     @property
     def u(self) -> np.ndarray:
+        """Return the upper bound of every edge.
+
+        Returns
+        -------
+        numpy.ndarray
+            The upper bounds, one per edge, in ``edge_index`` order.
+        """
         return self.bounds.u
 
     # ------------------------------------------------------------------
@@ -1381,6 +1507,18 @@ class AccountingStructure:
     # ------------------------------------------------------------------
 
     def decode_node(self, node_id: int):
+        """Return the node of an id.
+
+        Parameters
+        ----------
+        node_id : int
+            The node id.
+
+        Returns
+        -------
+        object
+            The node, as the key of ``node_to_id``.
+        """
         return self.id_to_node[node_id]
 
     @cached_property
@@ -1400,9 +1538,17 @@ class AccountingStructure:
         return pd.concat([ei, ni_from, ni_to], axis=1)
 
     def edge_labels(self) -> pd.Series:
-        """Readable label of every edge, indexed by ``edge_id``:
-        ``Sector|Region → Sector|Region (Valuation)``. The year is left out, so one
-        label names the edge in every period; read ``time`` from :attr:`edge_meta`."""
+        """Readable label of every edge, indexed by ``edge_id``.
+
+        The label reads ``Sector|Region → Sector|Region (Valuation)``. The year is left
+        out, so one label names the edge in every period; read ``time`` from
+        :attr:`edge_meta`.
+
+        Returns
+        -------
+        pandas.Series
+            The labels, indexed by ``edge_id``.
+        """
         em = self.edge_meta
         return pd.Series(
             (em["from_sector"] + "|" + em["from_region"] + " → " + em["to_sector"]
@@ -1411,8 +1557,9 @@ class AccountingStructure:
 
     @cached_property
     def edge_template_code(self) -> np.ndarray:
-        """Time-invariant template id per global edge — length ``E``, aligned to
-        ``edge_index`` order.
+        """Return the time-invariant template id of every global edge.
+
+        The array has length ``E`` and follows ``edge_index`` order.
 
         Two edges that differ **only** in ``time`` share one code: the template
         key is ``(from_id, to_id, valuation)`` (the node ids are time-independent
@@ -1431,16 +1578,24 @@ class AccountingStructure:
 
     def warm_start_gather(self, cols_prev: np.ndarray,
                           cols_cur: np.ndarray) -> np.ndarray:
-        """Gather index aligning a previous period's values onto the current
-        period's edges **by template**.
+        """Return the gather index that carries the previous period's values forward.
 
-        Returns ``g`` (length ``len(cols_cur)``) such that
-        ``value_cur[i] := value_prev[g[i]]`` carries the same
-        ``(from_id, to_id, valuation)`` template forward. ``g[i] == -1`` marks a
+        The alignment is by template: ``value_cur[i] := value_prev[g[i]]`` carries the
+        same ``(from_id, to_id, valuation)`` template forward. ``g[i] == -1`` marks a
         current-period template with no counterpart in ``cols_prev`` (a new edge),
         for which the caller must fall back to the cold prior. When the two
-        periods share an identical template order (the copper case), ``g`` is the
-        identity ``arange`` — the carry-forward is positional.
+        periods share an identical template order, ``g`` is the identity ``arange``:
+        the carry-forward is positional.
+
+        Parameters
+        ----------
+        cols_prev, cols_cur : numpy.ndarray
+            The global edge ids of the previous and of the current period.
+
+        Returns
+        -------
+        numpy.ndarray
+            ``g``, an int64 array of length ``len(cols_cur)``.
         """
         code = self.edge_template_code
         prev_pos = {int(c): i for i, c in enumerate(code[np.asarray(cols_prev)])}
