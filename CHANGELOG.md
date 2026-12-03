@@ -35,12 +35,13 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   The build never runs a notebook (`nb_execution_mode = "off"`) and does not edit one
   (`tools/docs_notebook.py`, #324). MathJax is served from the site's own files, and the build
   fails when a page loads a script or style sheet from another host (#324).
-- Each tutorial chapter that can run in a browser has a "Run in the browser" button that
-  opens it in JupyterLite. The site serves Pyodide 314.0.8, its packages, the wheel of the
-  build's commit and the JupyterLite app from its own files; the build fails when the app
-  would load Pyodide from another host or fall back to PyPI, and it removes the Google Fonts
-  style sheet that `jupyterlite-sphinx` adds. A chapter that cannot run shows a note with its
-  reason and has no button (`tools/docs_lite.py`, `docs/site/conf.py`, #332).
+- Each tutorial chapter that can run in a browser has a "Run in the browser" button that opens
+  it in JupyterLite, with the run order beside it. The site serves Pyodide 314.0.8, its
+  packages, the wheel of the build's commit and the app from its own files, and the Pyodide
+  kernel may not fall back to PyPI. The build checks the pinned downloads by sha256. It fails
+  when a `jupyter-lite.json` or an HTML page of the app points to another host, and it drops
+  the Google Fonts style sheet that `jupyterlite-sphinx` adds. A chapter that cannot run shows
+  a note with its reason and has no button (`tools/docs_lite.py`, `docs/site/conf.py`, #332).
 - `pysuto.steps`: one `Step` table drives `python -m pysuto run`, `compare` and the CLI.
   The subcommands `feed`, `imp`, `const`, `opt`, `uncprop` and `psut` take `--case`,
   `--data-dir` and `--set KNOB=VALUE`, and print their run id (#244).
@@ -164,15 +165,15 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
 
 ### Fixed
 - A runtime without threads (Pyodide, the browser) solves each year of Stage 4 in a fresh
-  Clarabel call, as the threaded solve does, and takes `n_workers` as 1. The serial solve
-  keeps its reuse of the KKT factorisation where threads exist, so no run there changes.
-  Before, the browser's `a*` moved up to 3e-2 kt from the stored outputs (#332).
-- A stage writes its sidecar where `resource` has no `getrusage` (Pyodide): the peak memory is
-  `null` (#332).
-- The registries write their parquet files from bytes in memory in the browser, where
-  `to_parquet(path)` left a file of 0 bytes (`write_parquet`), and `emit` counts its rows with
-  `intp`, which `np.repeat` needs where `intp` is 32 bits (wasm32). On every other platform
-  the files and arrays are the same as before (#332).
+  Clarabel call, as the threaded solve does, and takes `n_workers` as 1. Where threads exist,
+  the serial solve still reuses the KKT factorisation, so no run there changes. Before, the
+  browser's `a*` moved by up to 3e-2 kt from the stored outputs (`pysuto._platform`, #332).
+- A stage writes its sidecar where `resource` has no `getrusage` (Pyodide). The peak memory is
+  then `null` (#332).
+- In the browser the registries write parquet files from bytes in memory, because
+  `to_parquet(path)` left a file of 0 bytes there (`write_parquet`). `emit` counts its rows
+  with `intp`, which `np.repeat` needs where `intp` has 32 bits (wasm32). On other platforms
+  the files and arrays stay the same (#332).
 - On Windows, the taker of a stale stage lock, and a holder releasing its lock, retry the
   removal for about a second while another process reads the lock file. Before, they
   failed with `PermissionError` (WinError 32) instead of taking or releasing it (#279).

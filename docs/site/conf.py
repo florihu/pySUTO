@@ -8,7 +8,6 @@ the link rewrite and the scope check are the plain functions of ``tools/docs_sit
 from __future__ import annotations
 
 import inspect
-import json
 import os
 import posixpath
 import re
@@ -159,16 +158,8 @@ def _add_download_link(app, doctree):
         refexplicit=True)
     section = doctree.next_node(nodes.section)
     section.insert(1, nodes.paragraph("", "", link))
-    chapter = target
-    if chapter in LITE_UNAVAILABLE:
-        section.insert(2, nodes.note("", nodes.paragraph(
-            "", f"This chapter does not run in the browser. {LITE_UNAVAILABLE[chapter]}")))
-    else:
-        href = "../" * docname.count("/") + f"{JUPYTERLITE_SUBDIR}/" + docs_lite.lite_target(
-            chapter)
-        section.insert(2, nodes.paragraph("", "", nodes.raw(
-            "", f'<a class="reference external" href="{href}" target="_blank" '
-                f'rel="noopener">Run in the browser</a>', format="html")))
+    section.insert(2, nodes.raw("", docs_lite.launch_markup(
+        target, LITE_UNAVAILABLE, docname.count("/")), format="html"))
 
 
 # ── Browser launch: a chapter opens in JupyterLite on the site's own Pyodide ──
@@ -201,15 +192,19 @@ def _prepare_lite(app):
             os.path.join(REPO_ROOT, TUTORIAL))
 
 
-def _check_lite_config(app, exception):
-    """Fail the build when the built app would load Pyodide or a package from elsewhere."""
+def _check_lite(app, exception):
+    """Fail the build when the built app would load anything from another host."""
     if exception is not None or app.builder.format != "html":
         return
-    path = os.path.join(app.outdir, JUPYTERLITE_SUBDIR, "jupyter-lite.json")
-    with open(path, encoding="utf-8") as fh:
-        problems = docs_lite.lite_config_problems(json.load(fh))
+    problems = docs_lite.lite_tree_problems(os.path.join(app.outdir, JUPYTERLITE_SUBDIR))
     if problems:
-        raise ExtensionError("JupyterLite loads from another host: " + "; ".join(problems))
+        raise ExtensionError(f"{len(problems)} loads from another host in JupyterLite "
+                             "(first 10): " + "; ".join(problems[:10]))
+
+
+def _drop_offsite_css(app, pagename, templatename, context, doctree):
+    """Drop the Google Fonts style sheet that jupyterlite-sphinx adds to every page."""
+    context["css_files"] = docs_lite.without_offsite_css(context["css_files"])
 
 
 def _plotly_script(app, pagename, templatename, context, doctree):
@@ -382,10 +377,6 @@ def _check_scope(app, doctree, docname):
 
 
 def setup(app):
-    # jupyterlite-sphinx loads a Google Fonts style sheet on every page; the site loads
-    # nothing from another host.
-    app.registry.css_files[:] = [css for css in app.registry.css_files
-                                 if "fonts.googleapis.com" not in css[0]]
     app.connect("builder-inited", _warn_ref_fallback)
     app.connect("builder-inited", _write_api_pages)
     app.connect("autodoc-process-docstring", _show_excluded_docstring_as_text,
@@ -397,7 +388,8 @@ def setup(app):
     app.connect("html-page-context", _plotly_script)
     app.connect("build-finished", _copy_plotly_js)
     app.connect("builder-inited", _prepare_lite)
-    app.connect("build-finished", _check_lite_config)
+    app.connect("html-page-context", _drop_offsite_css)
+    app.connect("build-finished", _check_lite, priority=900)  # after the lite build
     app.connect("build-finished", _check_no_external_load)
     app.connect("doctree-resolved", _check_scope)
     return {"parallel_read_safe": True}
