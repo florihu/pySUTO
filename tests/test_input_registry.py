@@ -577,3 +577,21 @@ def test_an_unreadable_feed_label_source_warns_and_falls_back(
                             feed_load_bearing={"src": ["data.csv"]}).initialize()
     assert reg.entry("src")["label"] == "src"
     assert "no label from" in caplog.text
+
+
+def test_the_feed_label_is_read_from_meta_xlsx_and_not_from_the_concordance(
+        tmp_path: Path, caplog) -> None:
+    import logging
+    import pandas as pd
+    _feed_id(tmp_path, "src", {"data.csv": "a\n1\n"})
+    folder = tmp_path / "feed" / "src" / "current"
+    pd.DataFrame({"src_sector": ["a"], "root_sector": ["A"]}).to_excel(
+        folder / "conc.xlsx", index=False)
+    pd.DataFrame({"Grouping": "Unc", "Meta_name": ["Reliability", "Completeness", "Temporal_correlation",
+                                "Geographical_correlation", "Other_correlation", "Feed_name"],
+                  "Value": [1, 1, 1, 1, 1, "Named"]}).to_excel(folder / "meta.xlsx", index=False)
+    with caplog.at_level(logging.WARNING, logger="pysuto.input_registry"):
+        reg = InputRegistry("feed", root=tmp_path,
+                            feed_load_bearing={"src": ["data.csv"]}).initialize()
+    assert reg.entry("src")["label"] == "Named"
+    assert "no label from" not in caplog.text

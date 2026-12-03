@@ -182,9 +182,9 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   names of GLOSSARY.md "Stock-change leg" and "Defect". No alias stays (#347).
 
 ### Removed
-- `toy_ext.params_from_template`, `toy_ext.register_feeds`, `toy_ext.run_case` and
-  `toy_ext.check_10_1` (the check is `toy_score.check_10_1` now): chapter 10 builds its params file with pandas, registers its feeds
-  in its own `stage1` hook and runs the command as a cell (#209).
+- Three helpers of `toy_ext`: `params_from_template`, `register_feeds` and `run_case`.
+  Chapter 10 now does their work with pandas, its own `stage1` hook and a `!` cell.
+  The check `check_10_1` moves to `toy_score` (#209).
 - The `--primary` flag of `python -m pysuto psut` and the `primary` parameter of
   `stages.run_psut`: `--set PRIMARY=VALUATION` is the one way to set the valuation the
   views default to, and `timesteps` moves up to the fourth positional parameter of
@@ -201,6 +201,8 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   `yearbook_common.py` (#265).
 
 ### Fixed
+- The input registry reads the label of a feed from `meta.xlsx` first. It no longer tries
+  `conc.xlsx`, which has no `Meta_name` column, so a registered feed logs no warning (#209).
 - A runtime without threads (Pyodide, the browser) solves each year of Stage 4 in a fresh
   Clarabel call, as the threaded solve does, and takes `n_workers` as 1. Where threads exist,
   the serial solve still reuses the KKT factorisation, so no run there changes. Before, the

@@ -437,7 +437,8 @@ class InputRegistry:
     def _feed_meta_label(current: Path) -> Optional[str]:
         if not current.is_dir():
             return None
-        for p in sorted(current.iterdir()):
+        # meta.xlsx is the metadata workbook a feed run reads; conc.xlsx holds the maps
+        for p in sorted(current.iterdir(), key=lambda q: (q.name != "meta.xlsx", q.name)):
             if p.suffix.lower() == ".xlsx":
                 try:
                     meta = DataFeedMetadata.from_excel(str(p))
