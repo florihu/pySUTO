@@ -167,6 +167,12 @@ def test_check_0_2_explains_every_option_and_rejects_a_wrong_one():
         toy_score.check_0_2("z")
 
 
+def test_every_check_has_a_reference_under_the_key_its_name_gives():
+    checks = [n for n in dir(toy_score) if n.startswith("check_")]
+    keys = {n[len("check_"):].replace("_", ".") for n in checks}
+    assert keys == set(toy_score._REFERENCES)
+
+
 def test_the_truth_and_the_feeds_are_reproducible_from_the_seed():
     pd.testing.assert_frame_equal(toy_world.truth(), toy_world.truth())
     a, b = (toy_world.make_feeds(toy_world.truth()),

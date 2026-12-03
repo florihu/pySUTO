@@ -11,21 +11,22 @@ The main text speaks to a researcher in industrial ecology or material flow anal
 Every chapter opens with one markdown cell. It holds, in this order:
 
 1. The title: `# NN · Name`.
-2. One plain sentence, before any "Stage N takes ...". It says what the chapter is for, in words a newcomer knows. **(test)**
+2. One plain sentence that says what the chapter is for, in words a newcomer knows. It comes before any "Stage N takes ..." sentence. **(test)**
 3. Learning goals, as the list "After this chapter you can:" with two to four items. **(test)**
 4. A time estimate: "**Time:** About N minutes." **(test)**
 5. A breadcrumb of six items joined by arrows, with the chapter's own item in bold: `You are here: Stage 3 of 6: feeds → prior → **rows** → QP → posterior → PSUT`. Chapter 00 writes "before the pipeline" and bolds `the world`. **(test)**
-6. The "takes ... and returns ..." sentence, as the first sentence of the chapter's content.
+6. The sentence "Stage N takes ... and returns ..." closes the header cell.
 
 The pipeline figure of chapter 00 (`pipeline.svg`, drawn by `tools/draw_pipeline.py`) shows the same six items. Do not draw a second figure.
 
 ## References
 
 - Define a term inline where it is first used, and link it to `GLOSSARY.md`. No second glossary ships.
+- Use one word for one thing: a *source* is an agency, a *feed* is a source after Stage 1, a *row* is a constraint row. Call a line of a table an *entry*.
 - Every link to the repository points to the `main` branch on GitHub: `https://github.com/florihu/pySUTO/blob/main/...`. **(test)**
 - The main text carries no bare ADR number, copper run id or issue number. At most it carries a link. **(test)**
 - ADR numbers, copper run ids and issue numbers go inside a "Going deeper" box, written as `<details><summary>Going deeper: ...</summary>`.
-- Cite an assumption by its number (A1 to A12) only after chapter 00 has explained it in plain words.
+- Cite an assumption as "assumption N", with the number of the README list [What the framework assumes](https://github.com/florihu/pySUTO/blob/main/README.md#what-the-framework-assumes). Do not write "A3": the manuscript uses A1 to B3 for the answers to its research questions. **(test)** Chapter 00 explains the twelve assumptions in plain words, and no chapter cites one before it.
 
 ## The exercise form
 

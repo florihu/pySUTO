@@ -35,8 +35,11 @@ GOALS = re.compile(r"After this chapter you can")
 TIME_ESTIMATE = re.compile(r"\bAbout \d+ minutes?\b")
 OPENS_ON_STAGE = re.compile(r"^(Stage \d+|Chapter \d+) takes")
 LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]*)\)")
-BARE_REFERENCE = re.compile(r"\bADRs? \d{4}|\b(?:opt|const|imp|feed)_\d{8}_\d{6}_[0-9a-f]{8}"
-                            r"|(?<![\w&])#\d+\b")
+ADR_NUMBER = r"\bADRs?\s*\d+"                                 # ADR 0019, ADR19, ADRs 5
+RUN_ID = r"\b(?:opt|const|imp|feed|uncprop|psut|sweep)_\d{8}_\d{6}_[0-9a-f]{8}"
+ISSUE = r"(?:^|[\s(\[])#\d{1,4}\b(?![0-9A-Fa-f])"           # #123, never a hex colour
+BARE_REFERENCE = re.compile("|".join((ADR_NUMBER, RUN_ID, ISSUE)), re.MULTILINE)
+ASSUMPTION_LABEL = re.compile(r"\bA(?:[1-9]|1[0-2])\b")   # the manuscript's A1-B3 own it
 REPO_URL = "https://github.com/florihu/pySUTO/"
 
 
@@ -75,7 +78,7 @@ def _breadcrumb(text: str) -> bool:
 
 
 def _first_prose(text: str) -> str:
-    """The first line after the title that is neither a list, a quote nor a header part."""
+    """The first line after the title that is no list, quote or header part."""
     for ln in text.splitlines()[1:]:
         if (ln.strip() and not ln.startswith(("*", "-", ">", "#")) and "→" not in ln
                 and not TIME_ESTIMATE.search(ln)):
@@ -84,15 +87,15 @@ def _first_prose(text: str) -> str:
 
 
 def _outside_boxes(text: str) -> str:
-    """``text`` without a "Going deeper" box and without links: a link is the one
+    """``text`` without its "Going deeper" boxes and without links: a link is the one
     reference that the main text may carry."""
-    if "<summary>Going deeper" in text:
-        return ""
+    text = re.sub(r"<details><summary>Going deeper.*?</details>", "", text,
+                  flags=re.DOTALL)
     return LINK.sub("", text)
 
 
 def _is_skeleton(tree) -> bool:
-    """Whether a cell assigns ``...`` (or a tuple of them) to the names the reader fills."""
+    """Whether a cell assigns ``...`` (or a tuple of them) to the reader's names."""
     for node in ast.walk(tree) if tree is not None else []:
         if isinstance(node, ast.Assign):
             items = node.value.elts if isinstance(node.value, ast.Tuple) else [node.value]
@@ -119,8 +122,13 @@ def convention_violations(cells: list) -> list:
             if re.search(r"\bsolution\(", text):
                 found.append(f"cell {i}: a code cell prints the solution")
             continue
-        for hit in BARE_REFERENCE.findall(_outside_boxes(text)):
-            found.append(f"cell {i}: {hit!r} outside a 'Going deeper' box")
+        main_text = _outside_boxes(text)
+        for hit in BARE_REFERENCE.finditer(main_text):
+            found.append(f"cell {i}: {hit.group().strip()!r} outside a 'Going deeper' "
+                         f"box")
+        for hit in ASSUMPTION_LABEL.findall(main_text):
+            found.append(f"cell {i}: the label {hit!r}; write 'assumption N' as the "
+                         f"README does")
         for _, url in LINK.findall(text):
             if url.startswith(REPO_URL) and not re.match(
                     re.escape(REPO_URL) + r"(blob|tree)/main/", url):
@@ -358,33 +366,47 @@ def test_a_converted_chapter_missing_a_header_part_fails(tmp_path):
         found = _convention_edit(tmp_path, cut(pattern))
         assert any(word in v for v in found), (word, found)
 
-    def stage_takes(nb):
-        nb["cells"][0]["source"] += "\n\nStage 3 takes the prior and returns rows."
-
     def opener(nb):
-        text = _source(nb["cells"][0]).splitlines()
-        keep = [ln for ln in text if ln.startswith("#") or "→" in ln
-                or "After this" in ln or ln.startswith("*") or "About" in ln or not ln]
-        nb["cells"][0]["source"] = "\n".join(keep) + "\n\nStage 3 takes the prior."
+        text = _source(nb["cells"][0])
+        nb["cells"][0]["source"] = text.replace(_first_prose(text),
+                                                "Stage 3 takes the prior.")
 
     assert any("plain language" in v for v in _convention_edit(tmp_path, opener))
 
 
-def test_a_bare_reference_outside_a_going_deeper_box_fails_and_inside_one_passes(tmp_path):
-    def bare(text):
-        def edit(nb):
-            nb["cells"].insert(1, {"cell_type": "markdown", "metadata": {}, "source": text})
-        return edit
+def _with_cell(text):
+    def edit(nb):
+        nb["cells"].insert(1, {"cell_type": "markdown", "metadata": {}, "source": text})
+    return edit
 
-    for text in ("The rule is ADR 0019.", "Run opt_20261201_123946_7fe497fc.", "See #123."):
-        assert any("outside a 'Going deeper'" in v
-                   for v in _convention_edit(tmp_path, bare(text))), text
-    boxed = "<details><summary>Going deeper: x</summary>\n\nADR 0019, #123.\n</details>"
-    linked = "See [ADR 0019](https://github.com/florihu/pySUTO/blob/main/docs/adr/0019.md)."
-    assert _convention_edit(tmp_path, bare(boxed)) == []
-    assert _convention_edit(tmp_path, bare(linked)) == []
-    elsewhere = "See [ADR 0019](https://github.com/florihu/pySUTO/blob/dev/docs/adr/0019.md)."
-    assert any("main" in v for v in _convention_edit(tmp_path, bare(elsewhere)))
+
+MAIN = "https://github.com/florihu/pySUTO/blob/main/docs/adr/0019.md"
+
+
+@pytest.mark.parametrize("text", ["The rule is ADR 0019.", "The rule is ADR0019.",
+                                  "The rule is ADR 19.",
+                                  "Run opt_20261201_123946_7fe497fc.",
+                                  "See #123.", "(#123)",
+                                  "<details><summary>Going deeper: x</summary>\nok\n"
+                                  "</details>\n\nBut ADR 0019 stays bare here."])
+def test_a_bare_reference_outside_a_going_deeper_box_fails(tmp_path, text):
+    found = _convention_edit(tmp_path, _with_cell(text))
+    assert any("outside a 'Going deeper'" in v for v in found), found
+
+
+@pytest.mark.parametrize("text", ["<details><summary>Going deeper: x</summary>\n\n"
+                                  "ADR 0019, #123.\n</details>",
+                                  f"See [ADR 0019]({MAIN}).",
+                                  'The colour #0072B2 and #555555 are no issues.'])
+def test_a_reference_in_a_box_a_link_or_a_colour_passes(tmp_path, text):
+    assert _convention_edit(tmp_path, _with_cell(text)) == []
+
+
+def test_a_link_to_another_branch_and_an_a_prefixed_assumption_fail(tmp_path):
+    other = f"See [ADR 0019]({MAIN.replace('/main/', '/dev/')})."
+    assert any("main" in v for v in _convention_edit(tmp_path, _with_cell(other)))
+    found = _convention_edit(tmp_path, _with_cell("This is assumption A3."))
+    assert any("assumption N" in v for v in found), found
 
 
 def test_an_exercise_in_the_old_form_fails(tmp_path):

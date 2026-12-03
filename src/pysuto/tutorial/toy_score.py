@@ -181,9 +181,10 @@ def scoreboard(run: ToyRun, run_ids: dict, seed: Optional[int] = None) -> TruthD
 # the reference function, for the notebook to print.
 
 def _skeleton_aware(check):
-    """Make ``check_<chapter>_<n>`` accept the exercise skeleton: when any argument is
-    ``...``, the reader has not filled it in, and the check returns a "not attempted"
-    line, raising nothing, so *Run All* and the shipped outputs stay clean."""
+    """Make ``check_<chapter>_<n>`` accept the exercise skeleton: when any argument,
+    positional or keyword, is ``...``, the reader has not filled it in, and the check
+    returns a "not attempted" line, raising nothing, so *Run All* and the shipped
+    outputs stay clean. One ``...`` among several arguments counts as not attempted."""
     key = ".".join(check.__name__.split("_")[1:])
 
     @functools.wraps(check)
@@ -399,14 +400,15 @@ def _ref_0_2() -> str:
 def check_0_2(answer: str) -> str:
     """Exercise 0.2 (multiple choice): which value the reconciled flow follows."""
     if answer not in _OPTIONS_0_2:
-        raise ValueError(f"{answer!r} is not an option: pick one of {sorted(_OPTIONS_0_2)}")
+        raise ValueError(f"{answer!r} is not an option: pick one of "
+                         f"{sorted(_OPTIONS_0_2)}")
     if answer != _ref_0_2():
         raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_0_2[answer]}")
     return f"✓ 0.2  option {answer!r}. {_OPTIONS_0_2[answer]}"
 
 
-_REFERENCES = {"0.1": _ref_0_1, "0.2": _ref_0_2, "1.1": _ref_1_1, "2.1": _ref_2_1, "3.1": _ref_3_1,
-               "4.1": _ref_4_1, "5.1": _ref_5_1, "6.1": _ref_6_1}
+_REFERENCES = {"0.1": _ref_0_1, "0.2": _ref_0_2, "1.1": _ref_1_1, "2.1": _ref_2_1,
+               "3.1": _ref_3_1, "4.1": _ref_4_1, "5.1": _ref_5_1, "6.1": _ref_6_1}
 
 
 def solution(key: str) -> str:
