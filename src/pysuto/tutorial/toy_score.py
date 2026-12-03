@@ -349,36 +349,34 @@ def check_2_1(run_root: PathLike, region_years) -> str:
     return f"✓ 2.1  the time imputer filled {sorted(expected)}"
 
 
-# Exercise 2.2 is multiple choice (predict): where the pooled σ of two sources lies.
+# Exercise 2.2 is multiple choice (predict): which feed gets the larger weight Ω.
 _OPTIONS_2_2 = {
-    "a": "Above the larger input σ. Not so: a second source never makes an edge less "
-         "certain, and no pooled σ exceeds the largest input.",
-    "b": "Between the two input σ. Not so: at p = 1.3 the pooled σ is a power mean of "
-         "weighted contributions, and the weights are below 1, so it falls below the "
-         "smaller input.",
-    "c": "Below the smaller input σ. A second source adds information, so the edge "
-         "ends more certain than its best source.",
+    "a": "The Survey. Not so: Ω = σ⁻² / Σσ⁻², so a weight grows as σ falls, and the "
+         "Survey states the larger σ of the two.",
+    "b": "The Bureau. Its σ is the smaller of the two, and Ω goes with 1/σ²: a source "
+         "that states less doubt counts more.",
+    "c": "Both the same. Not so: Ω depends on the σ of each observation, and the two σ "
+         "differ.",
 }
 
 
 def _ref_2_2(run_root, region="Isla", year="2003") -> str:
-    """The option for the pooled σ of the edge ``Deposit → Mining`` (``Gross``) that two
-    feeds report: ``"c"`` below the smaller input σ, ``"a"`` above the larger one,
-    ``"b"`` between."""
+    """The option for the feed with the larger Ω on the edge ``Deposit → Mining``
+    (``Gross``) that two feeds report: ``"a"`` the Survey, ``"b"`` the Bureau, ``"c"``
+    equal weights."""
     acc = acc_store.load(ACC_ID, storage_dir=str(run_tree(run_root)["acc"]))
     imp = ImputationRunRegistry(storage_dir=str(run_tree(run_root)["imp"]))
     agg = imp.load(latest_run_id(imp))
     j   = edge_id(acc, "Deposit", region, "Mining", region, year, "Gross")
-    sigma = agg.Sigma[:, j][np.isfinite(agg.Sigma[:, j])]
-    if len(sigma) < 2:
-        raise ValueError(f"fewer than two feeds observe Deposit → Mining, {region} {year}")
-    pooled = float(agg.sigma_agg[j])
-    return "c" if pooled < sigma.min() else "a" if pooled > sigma.max() else "b"
+    omega = dict(zip(agg.feed_ids, agg.Omega[:, j]))
+    if omega["survey"] == omega["bureau"]:
+        return "c"
+    return "a" if omega["survey"] > omega["bureau"] else "b"
 
 
 @_skeleton_aware
 def check_2_2(run_root: PathLike, answer: str) -> str:
-    """Exercise 2.2 (multiple choice): where the pooled σ lies against its inputs."""
+    """Exercise 2.2 (multiple choice): which feed gets the larger weight Ω."""
     if answer not in _OPTIONS_2_2:
         raise ValueError(f"{answer!r} is not an option: pick one of "
                          f"{sorted(_OPTIONS_2_2)}")

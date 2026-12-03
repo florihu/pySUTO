@@ -49,7 +49,7 @@ def test_an_untouched_skeleton_shows_not_attempted(key):
 
 def test_the_references_are_the_options_the_run_tree_gives(root):
     assert toy_score._ref_1_2(root) == "b"      # only the Bureau pools two source edges
-    assert toy_score._ref_2_2(root) == "c"      # the pooled σ lies below both inputs
+    assert toy_score._ref_2_2(root) == "b"      # the Bureau states the smaller σ: larger Ω
     assert toy_score._ref_3_2(root) == "c"      # the prior breaks most hard rows
 
 
