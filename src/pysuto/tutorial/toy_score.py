@@ -433,8 +433,103 @@ def check_0_2(answer: str) -> str:
     return f"✓ 0.2  option {answer!r}. {_OPTIONS_0_2[answer]}"
 
 
+# Exercise 9.1 is multiple choice: a row that links two years, and the reader says which
+# seam takes it. ``tests/test_toy_ext.py`` checks that the partition of the constraint
+# matrix into years still refuses such a row (assumption 4).
+_OPTIONS_9_1 = {
+    "a": "A constraint builder (seam 2). A builder returns rows, but the engine puts "
+         "each row in one year and refuses a row with a nonzero in two years. Assumption 4 "
+         "says that each year is its own problem, and a builder cannot change that.",
+    "b": "An imputer (seam 1). An imputer writes a prior value for an edge, once. It does "
+         "not add a row, and the QP of each year still has no link to the other years.",
+    "c": "None of the three seams. A link between two years is a change of the "
+         "framework, a new stage. Assumption 4 is one of the things that a new case "
+         "cannot change by data, parameters or code in a seam.",
+}
+
+
+def _ref_9_1() -> str:
+    """The option for a row that links two years: no seam takes it. The engine puts each
+    row in one year and refuses a row with a nonzero in two (assumption 4)."""
+    return "c"
+
+
+@_skeleton_aware
+def check_9_1(answer: str) -> str:
+    """Exercise 9.1 (multiple choice): which seam takes a row that links two years."""
+    if answer not in _OPTIONS_9_1:
+        raise ValueError(f"{answer!r} is not an option: pick one of "
+                         f"{sorted(_OPTIONS_9_1)}")
+    if answer != _ref_9_1():
+        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_9_1[answer]}")
+    return f"✓ 9.1  option {answer!r}. {_OPTIONS_9_1[answer]}"
+
+
+# Exercise 10.1 is multiple choice: two sources disagree about the Mill's output in 2002,
+# and the reader says which edge gives way. The reference reads the solved QP of the
+# reader's own case: the edge whose posterior differs most from its prior, in relative
+# terms.
+_EDGES_10_1 = {("Deposit", "Mill"): "a", ("Mill", "Concentrate"): "b",
+               ("Mill", "Tailings"): "c", ("Concentrate", "Use"): "d"}
+_OPTIONS_10_1 = {
+    "a": "Deposit → Mill is the gauge's reading. The gauge has the better pedigree, so "
+         "its σ is small, the QP pays a lot for each move of this edge, and it hardly moves.",
+    "b": "Mill → Concentrate has no source of its own. Its prior is the gauge's reading "
+         "times the efficiency, so it inherits the gauge's small σ and stays near it.",
+    "c": "Mill → Tailings has no source either, and its rows tie it to the gauge's "
+         "reading. The meter reports the shipment, not the tailings, so this edge stays "
+         "near its prior.",
+    "d": "Concentrate → Use is the meter's reading. The meter has the worse pedigree, so "
+         "its σ is the largest of the four, and moving this edge costs the QP the least.",
+}
+
+
+def _shifts_10_1(run_root, opt_run_id: str, year: str = "2002",
+                 acc_id: str = "mycase") -> pd.Series:
+    """The relative change ``a* / prior − 1`` of each content edge of ``year`` of a case
+    of one's own, indexed by ``(from_sector, to_sector)``."""
+    tree    = run_tree(run_root)
+    acc     = acc_store.load(acc_id, str(tree["acc"]))
+    opt     = OptimRunRegistry(str(tree["opt"]))
+    const   = ConstraintRunRegistry(str(tree["const"])).load(
+        upstream_run_id(opt.load_sidecar(opt_run_id), "const_run_id"))
+    a_star  = global_vector(opt.load(opt_run_id), "F_opt", acc.n_edges)
+    em      = acc.edge_meta
+    hit     = ((em["time"] == year) & (em["valuation"] == acc.valuation_roles.content)
+               ).to_numpy()
+    index   = pd.MultiIndex.from_frame(em.loc[hit, ["from_sector", "to_sector"]])
+    return pd.Series(a_star[hit] / const.a_prior_global[hit] - 1.0, index=index)
+
+
+def _ref_10_1(run_root, opt_run_id: str, year: str = "2002",
+              acc_id: str = "mycase") -> str:
+    """The option for the content edge of ``year`` whose posterior differs most from its
+    prior, in relative terms."""
+    shifts = _shifts_10_1(run_root, opt_run_id, year, acc_id)
+    return _EDGES_10_1[shifts.abs().idxmax()]
+
+
+@_skeleton_aware
+def check_10_1(run_root: PathLike, opt_run_id: str, answer: str, year: str = "2002",
+               acc_id: str = "mycase") -> str:
+    """Exercise 10.1 (multiple choice): which edge of a case of one's own gives way when
+    two sources disagree. ``run_root`` is its data dir and ``opt_run_id`` its optimiser
+    run."""
+    if answer not in _OPTIONS_10_1:
+        raise ValueError(f"{answer!r} is not an option: pick one of "
+                         f"{sorted(_OPTIONS_10_1)}")
+    shifts = _shifts_10_1(run_root, opt_run_id, year, acc_id)
+    right  = _EDGES_10_1[shifts.abs().idxmax()]
+    if answer != right:
+        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_10_1[answer]}")
+    top = shifts.abs().idxmax()
+    return (f"✓ 10.1  option {answer!r}. {_OPTIONS_10_1[answer]} In {year}, "
+            f"{top[0]} → {top[1]} moved {shifts[top]:+.1%} against its prior.")
+
+
 _REFERENCES = {"0.1": _ref_0_1, "0.2": _ref_0_2, "1.1": _ref_1_1, "2.1": _ref_2_1,
-               "3.1": _ref_3_1, "4.1": _ref_4_1, "5.1": _ref_5_1, "6.1": _ref_6_1}
+               "3.1": _ref_3_1, "4.1": _ref_4_1, "5.1": _ref_5_1, "6.1": _ref_6_1,
+               "9.1": _ref_9_1, "10.1": _ref_10_1}
 
 
 def solution(key: str) -> str:
