@@ -74,13 +74,26 @@ _MODES = ("transfer", "seed")
 class StockChangeLeg:
     """One stock-change indicator of the account.
 
-    sector  The stock sector the net edge points to (``net[2]``); the key of the p95
-            table and, lower-cased, of the log's ``share_<sector>_<region>`` tags.
-    mode    ``"transfer"`` (share of a base carried across years) or ``"seed"``
-            (zero-mean, σ priced on the co-located base).
-    net     ``(sector_from, entity_from, sector_to, entity_to)`` of the net edge.
-    base    The base selectors, same layout: any number for ``"transfer"`` (summed,
-            intra-region), exactly one for ``"seed"`` (co-located by region pair).
+    The stock sector the net edge points to (``net[2]``, the ``sector`` property) is
+    the key of the p95 table and, lower-cased, of the log's ``share_<sector>_<region>``
+    tags.
+
+    Parameters
+    ----------
+    mode : str
+        ``"transfer"`` (share of a base carried across years) or ``"seed"``
+        (zero-mean, σ priced on the co-located base).
+    net : tuple
+        ``(sector_from, entity_from, sector_to, entity_to)`` of the net edge.
+    base : tuple
+        The base selectors, same layout: any number for ``"transfer"`` (summed,
+        intra-region), exactly one for ``"seed"`` (co-located by region pair).
+
+    Raises
+    ------
+    ValueError
+        If ``mode`` is unknown, a selector is not a 4-tuple or a seed leg has not
+        exactly one base selector.
     """
 
     mode: str
@@ -104,17 +117,31 @@ class StockChangeLeg:
 
 
 class ShareImputer(BaseImputer):
-    """Impute Δstock edges, per declared ``StockChangeLeg``, as share×base (transfer) or a
-    zero-mean throughput-scaled seed (seed). Runs late in the cascade (after time
-    interpolation, before the flat-prior fallback) so the base flows are already
-    covered.
+    """Impute net stock-change edges as a share of a base flow, or as a seeded zero.
+
+    Each declared ``StockChangeLeg`` is imputed as share×base (transfer) or as a
+    zero-mean throughput-scaled seed (seed). The imputer runs late in the cascade
+    (after time interpolation, before the flat-prior fallback) so the base flows are
+    already covered.
 
     Parameters
     ----------
     p95 : dict
-        `(stock sector, region_to)` -> p95, read by the transfer legs.
+        ``(stock sector, region_to)`` -> p95, read by the transfer legs.
     legs : sequence of StockChangeLeg
-        The stock-change indicators, imputed in this order."""
+        The stock-change indicators, imputed in this order.
+    scale_abs_floor : float
+        The floor of the base in the σ of a transfer leg, in the unit of the leg's
+        valuation (kt for gross mass, kt CC for content).
+    p : float, optional
+        The Lp exponent of the σ combination. The default is ``P_DEFAULT``.
+    id : str or None, default None
+        The provenance id; ``"share"`` when ``None``.
+    seed_cv : float
+        The relative σ of a seed leg on its co-located base flow.
+    seed_abs_floor : float
+        The absolute floor of the σ of a seed leg, in kt.
+    """
 
     def __init__(
         self,
@@ -143,12 +170,36 @@ class ShareImputer(BaseImputer):
         p: float = P_DEFAULT, id: Optional[str] = None,
         *, seed_cv: float, seed_abs_floor: float,
     ) -> "ShareImputer":
-        """Read the per-(stock sector, region) p95 (value_max) from the stock_bounds
-        params CSV — the same file that defines the Part-A soft bounds, so the
-        imputed transfer band and the constraint band are the same number. A row
-        belongs to the leg whose sector is its ``b_sector_to`` selector; rows of any
-        other sector are skipped. The seed legs do not use p95 (see ``seed_cv`` /
-        ``seed_abs_floor``)."""
+        """Build the imputer with the p95 read from a stock-bounds params CSV.
+
+        The p95 is the per-(stock sector, region) ``value_max`` of the same file that
+        defines the soft stock bounds, so the imputed transfer band and the constraint
+        band are the same number. A row belongs to the leg whose sector is its
+        ``b_sector_to`` selector; rows of any other sector are skipped. The seed legs
+        do not use p95 (see ``seed_cv`` / ``seed_abs_floor``).
+
+        Parameters
+        ----------
+        path : str
+            The stock-bounds params CSV.
+        legs : sequence of StockChangeLeg
+            The stock-change indicators.
+        scale_abs_floor : float
+            See the class.
+        p : float, optional
+            See the class. The default is ``P_DEFAULT``.
+        id : str or None, default None
+            See the class.
+        seed_cv : float
+            See the class.
+        seed_abs_floor : float
+            See the class.
+
+        Returns
+        -------
+        ShareImputer
+            The imputer.
+        """
         sectors = {leg.sector for leg in legs}
         p95: dict = {}
         for row in read_params(path, ACCEPTS):
@@ -170,7 +221,18 @@ class ShareImputer(BaseImputer):
 
     # ------------------------------------------------------------------
     def writer_scope(self, acc) -> np.ndarray:
-        """The stock-change legs: every declared net-change edge."""
+        """Declare every net-change edge of the declared legs.
+
+        Parameters
+        ----------
+        acc : AccountingStructure
+            The structure the imputer runs on.
+
+        Returns
+        -------
+        numpy.ndarray
+            Bool, shape ``(n_edges,)``.
+        """
         ei = edge_catalog(acc).frame
         scope = np.zeros(acc.n_edges, dtype=bool)
         for leg in self.legs:

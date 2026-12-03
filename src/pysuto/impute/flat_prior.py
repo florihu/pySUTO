@@ -42,19 +42,19 @@ def _build_group_ids(keys: list[tuple]) -> tuple[np.ndarray, int]:
 
 
 class FlatPriorImputer(BaseImputer):
-    """
-    Final-fallback imputer with two modes:
+    """Fill every residual-NaN edge with a flat prior, the final fallback.
+
+    Two modes:
 
     ``mode='magnitude_aware'`` (default)
         Fills any residual-NaN edges with a flat prior sized by an
-        accounting-mask CV × group scale (two refinements introduced
-        after ``docs/rep/analysis_optim_const_copper_20260513_091054_65b9133e_20260513_112419.md``)::
+        accounting-mask CV × group scale::
 
             f_j     = 0
             σ_j     = CV(j) · scale(j)
 
-        See the ``_resolve_cv`` and ``_resolve_scale`` docstrings for the
-        coverage-aware CV interpolation and the 3-level scale cascade.
+        The CV is interpolated by the coverage of the neighbourhood and the scale
+        comes from a 3-level cascade of edge groups.
 
     ``mode='noisy_zero'`` (test mode for the scale-collapse hypothesis)
         Fills every residual-NaN edge with ``f_j = 0, σ_j = sigma_high``
@@ -66,6 +66,52 @@ class FlatPriorImputer(BaseImputer):
 
     Register LAST in the cascade; ``ConstraintEngine.run()`` will refuse a
     NaN-bearing agg_result without it.
+
+    Parameters
+    ----------
+    acc_struct : AccountingStructure
+        Provides ``acc_struct.masks`` (named bool arrays) and the edge /
+        node index DataFrames for group-key construction. Required in
+        both modes (the engine asserts ``n_edges`` matches at fill time).
+    cv_by_mask : dict of str to tuple of float, or None, default None
+        ``magnitude_aware`` only — required there. Mapping
+        ``mask_name → (cv_lo, cv_hi)``. Insertion order encodes priority
+        (first-matching mask wins). A scalar ``cv`` is accepted and treated as
+        ``(cv, cv)`` (no density modulation). Each name must be resolvable either in
+        ``masks`` (caller-supplied overlay) or ``acc_struct.masks``. Every
+        ``cv_hi`` must be ``<= 1.0``. Ignored in ``noisy_zero`` mode.
+    default_cv : float or None, default None
+        ``magnitude_aware`` only — required there. CV applied to edges
+        that match no listed mask. Used as a single value, no density
+        modulation. Must be ``<= 1.0``. Ignored in ``noisy_zero`` mode.
+    p : float, optional
+        Lp exponent for downstream uncertainty propagation (recorded
+        in ``config()``; not used inside this imputer directly). The default is
+        ``P_DEFAULT``.
+    masks : dict of str to numpy.ndarray, or None, default None
+        ``magnitude_aware`` only. Optional overlay of caller-supplied
+        boolean masks (shape ``(n_edges,)``). Looked up before
+        ``acc_struct.masks`` when resolving names in ``cv_by_mask``.
+        Use to inject masks not registered on the accounting structure
+        (e.g. row-specific sub-masks computed in the init script).
+        Ignored in ``noisy_zero`` mode.
+    mode : str, default "magnitude_aware"
+        ``"magnitude_aware"`` (``σ = CV(j) · scale(j)``) or ``"noisy_zero"``
+        (test mode: ``σ = sigma_high`` constant).
+    sigma_high : float or None, default None
+        ``noisy_zero`` only — required there. The single σ value
+        written for every filled edge. Must be strictly positive.
+    id : str or None, default None
+        The provenance id; the class name when ``None``.
+
+    Raises
+    ------
+    ValueError
+        If ``mode`` is unknown, a required argument of the mode is missing, a CV
+        exceeds 1.0 or ``acc_struct.n_edges`` disagrees with its edge index.
+    KeyError
+        If a mask name of ``cv_by_mask`` resolves in neither ``masks`` nor
+        ``acc_struct.masks``.
     """
 
     def __init__(
@@ -79,43 +125,6 @@ class FlatPriorImputer(BaseImputer):
         sigma_high: Optional[float] = None,
         id: Optional[str] = None,
     ) -> None:
-        """
-        Parameters
-        ----------
-        acc_struct : AccountingStructure
-            Provides ``acc_struct.masks`` (named bool arrays) and the edge /
-            node index DataFrames for group-key construction. Required in
-            both modes (the engine asserts ``n_edges`` matches at fill time).
-        cv_by_mask : dict[str, tuple[float, float]] | None
-            ``magnitude_aware`` only — required there. Mapping
-            ``mask_name → (cv_lo, cv_hi)``. Insertion order encodes priority
-            (first-matching mask wins). For backward compatibility a scalar
-            ``cv`` is accepted and treated as ``(cv, cv)`` (no density
-            modulation). Each name must be resolvable either in ``masks``
-            (caller-supplied overlay) or ``acc_struct.masks``. Every
-            ``cv_hi`` must be ``<= 1.0``. Ignored in ``noisy_zero`` mode.
-        default_cv : float | None
-            ``magnitude_aware`` only — required there. CV applied to edges
-            that match no listed mask. Used as a single value, no density
-            modulation. Must be ``<= 1.0``. Ignored in ``noisy_zero`` mode.
-        p : float
-            Lp exponent for downstream uncertainty propagation (recorded
-            in ``config()``; not used inside this imputer directly).
-        masks : dict[str, np.ndarray] | None
-            ``magnitude_aware`` only. Optional overlay of caller-supplied
-            boolean masks (shape ``(n_edges,)``). Looked up before
-            ``acc_struct.masks`` when resolving names in ``cv_by_mask``.
-            Use to inject masks not registered on the accounting structure
-            (e.g. row-specific sub-masks computed in the init script).
-            Ignored in ``noisy_zero`` mode.
-        mode : str
-            ``"magnitude_aware"`` (default):
-            ``σ = CV(j) · scale(j)``.
-            ``"noisy_zero"`` — test mode: ``σ = sigma_high`` constant.
-        sigma_high : float | None
-            ``noisy_zero`` only — required there. The single σ value
-            written for every filled edge. Must be strictly positive.
-        """
         self.id = id or type(self).__name__
         self.mode = str(mode)
         if self.mode not in ("magnitude_aware", "noisy_zero"):
@@ -214,11 +223,21 @@ class FlatPriorImputer(BaseImputer):
         )
 
     def attach(self, agg_result) -> None:
-        """
-        Receive a reference to the current `AggregationResult` so the
-        imputer can read per-edge ``coverage`` for density-aware CV.
+        """Receive the current aggregation result for density-aware CV.
 
-        Called by ``ImputationEngine.run`` before each step.
+        The imputer reads the per-edge ``coverage``. ``ImputationEngine.run`` calls
+        this before each step.
+
+        Parameters
+        ----------
+        agg_result : AggregationResult
+            The Stage-2 aggregation; it must carry a ``coverage`` of shape
+            ``(n_edges,)``.
+
+        Raises
+        ------
+        ValueError
+            If ``agg_result`` carries no coverage, or one of the wrong shape.
         """
         cov = getattr(agg_result, "coverage", None)
         if cov is None:
@@ -340,7 +359,18 @@ class FlatPriorImputer(BaseImputer):
         return scale
 
     def writer_scope(self, acc) -> np.ndarray:
-        """Every edge: the final fallback may fill whatever is still missing."""
+        """Declare every edge: the final fallback may fill whatever is still missing.
+
+        Parameters
+        ----------
+        acc : AccountingStructure
+            The structure the imputer runs on.
+
+        Returns
+        -------
+        numpy.ndarray
+            Bool, shape ``(n_edges,)``, all True.
+        """
         return np.ones(acc.n_edges, dtype=bool)
 
     def impute(self, ledger, step: int, acc_struct) -> None:

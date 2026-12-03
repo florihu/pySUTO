@@ -60,7 +60,7 @@ CONC_ACCEPTS = frozenset({"concentration"})
 
 
 def conc_nominal_lookup(*paths, gross: str) -> dict:
-    """``(sector, region) -> concentration nominal`` from conc-family params CSVs.
+    """Read the ``(sector, region) -> concentration nominal`` lookup of params CSVs.
 
     Reads the **supply** rows — those pinning a concrete ``a_sector_from`` on the
     gross-mass side (``a_valuation == gross``, the label the acc binds to the
@@ -71,13 +71,26 @@ def conc_nominal_lookup(*paths, gross: str) -> dict:
     The key is the region the commodity came *from*, because a traded
     commodity's concentration is a property of what the exporter produced, not
     of where it lands: every leg leaving a region's Flow node carries that
-    region's own value. Today every row is region-wildcarded, so the lookup
+    region's own value. When every row is region-wildcarded, the lookup
     resolves to one value per sector and the region axis is inert; it exists so
     that a region-resolved family can be added without a caller silently
     collapsing it (a dict keyed on sector alone would keep one arbitrary row).
 
     Later paths win over earlier ones for the same key, so a derived
     region-resolved family can be layered over the hand-maintained defaults.
+
+    Parameters
+    ----------
+    *paths : str or pathlib.Path or None
+        Params CSVs of the concentration family; a ``None`` is skipped.
+    gross : str
+        The valuation label that the accounting structure binds to the ``gross``
+        role.
+
+    Returns
+    -------
+    dict
+        ``{(sector, region): nominal}``; ``region`` is ``"*"`` for a wildcarded row.
     """
     out: dict = {}
     for path in paths:
@@ -119,13 +132,27 @@ def conc_for(lookup: dict, sectors, regions) -> np.ndarray:
 
 
 def conc_twin_map(path, resolver, into: dict | None = None) -> dict:
-    """Resolve a conc-style CSV (A=Mass, B=CC) into ``CC -> (Mass_edge, conc, σ)``.
+    """Resolve a concentration CSV (A=Mass, B=CC) into ``CC -> (Mass_edge, conc, σ)``.
 
     The twin-map builder of ``NetworkImputer`` (CC→Mass twin emission); the trade fill
-    reads the same twins through ``ParamSource.from_params(..., twin=True)``. Keyed by the CC (B-side)
-    edge, keeping the most specific row per edge. Pass ``into`` to overlay onto an
-    existing map — a later call's rows overwrite earlier ones for shared CC edges
-    (used to overlay ore_grade onto conc); omit it for a fresh map. Returns the map.
+    reads the same twins through ``ParamSource.from_params(..., twin=True)``. Keyed by
+    the CC (B-side) edge, keeping the most specific row per edge; rows with a
+    non-positive nominal are dropped.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        A params CSV of the concentration family.
+    resolver : ParamRelationResolver
+        The resolver of the accounting structure.
+    into : dict or None, default None
+        An existing map to overlay onto: a later call's rows overwrite earlier ones for
+        shared CC edges. ``None`` starts a fresh map.
+
+    Returns
+    -------
+    dict
+        ``{cc_edge_id: (mass_edge_id, conc, sigma)}``; ``into`` itself when given.
     """
     into = {} if into is None else into
     best: dict[int, tuple] = {}  # cc_edge -> (mass_edge, conc, σ, specificity)
@@ -208,15 +235,19 @@ def _resolve_b_ids(row: ParamRow, a_key: EdgeKey, cat) -> list:
 
 @dataclass(frozen=True)
 class ResolvedRelation:
-    """
-    One (a_edge, b_edge) match produced by ParamRelationResolver.
+    """One (a_edge, b_edge) match produced by ParamRelationResolver.
 
-    a_edge_id    Edge id matched by the row's A-selector.
-    b_edge_id    Edge id matched by the row's B-selector under that A.
-    specificity  Count of non-wildcard A-fields on the originating row.
-                 Constant across all yields from a single row.
-    row          The originating ParamRow. Adapters project to their own
-                 record format from here.
+    Parameters
+    ----------
+    a_edge_id : int
+        Edge id matched by the row's A-selector.
+    b_edge_id : int
+        Edge id matched by the row's B-selector under that A.
+    specificity : int
+        Count of non-wildcard A-fields on the originating row; constant across all
+        yields from a single row.
+    row : ParamRow
+        The originating row. Adapters project to their own record format from here.
     """
     a_edge_id:   int
     b_edge_id:   int
@@ -236,6 +267,11 @@ class ParamRelationResolver:
     For consumers that only need the A-side (e.g. SumConstraintBuilder,
     which sums coefficients over an A-matched edge set without any
     paired B edge), call `match_a_edges(row)` directly.
+
+    Parameters
+    ----------
+    acc_struct : AccountingStructure
+        The structure whose edge index the rows are resolved against.
     """
 
     def __init__(self, acc_struct) -> None:
@@ -281,11 +317,20 @@ class ParamRelationResolver:
         ]
 
     def match_a_edges(self, row: ParamRow) -> list[int]:
-        """
-        Return the list of A edge_ids matching this row's A-selector.
+        """Return the A edge ids that match a row's A-selector.
 
         Used by adapters that only need A-side matching (no paired B edge),
         e.g. SumConstraintBuilder summing coefficients over a matched set.
+
+        Parameters
+        ----------
+        row : ParamRow
+            The params row to match.
+
+        Returns
+        -------
+        list of int
+            The edge ids matched by the A-selector.
         """
         return [aid for aid, _ in self._match_a(row)]
 

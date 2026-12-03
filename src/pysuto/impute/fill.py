@@ -32,7 +32,36 @@ SIGMA_RULES = ("parametric", "trade")
 
 
 class FillImputer(BaseImputer):
-    """Run one :class:`~pysuto.relation.sources.Fill` with a σ rule (module docstring)."""
+    """Run one ``Fill`` of the params relation source with a σ rule.
+
+    A pair relation ``b − r·a = 0`` is filled where one side is known and the other is
+    not: ``forward`` writes ``b = r·a``, ``backward`` writes ``a = b/r``. The σ of the
+    filled edge follows the rule: ``"parametric"`` for concentration, grade and
+    efficiency pairs (every term in the flow units of the filled edge), ``"trade"`` for
+    the forward fill of a cross-region content leg from its mass twin (no ε term). Each
+    method name gains ``_capped`` when the cv cap binds.
+
+    Parameters
+    ----------
+    fill : object
+        The ``Fill`` (source, direction and scope) to run.
+    sigma_rule : str, default "parametric"
+        ``"parametric"`` or ``"trade"``; ``"trade"`` needs a forward fill.
+    p : float, optional
+        The Lp exponent of the σ combination. The default is ``P_DEFAULT``.
+    q : float, default 3.0
+        The knee sharpness of the bounded sensitivity of an inverted coefficient.
+    alpha_min : float, default 0.05
+        The knee position of that sensitivity.
+    cv_cap : float, optional
+        The cap on σ as a multiple of ``|f|``; a non-positive or infinite value
+        disables it. The default is infinite.
+
+    Raises
+    ------
+    ValueError
+        If ``sigma_rule`` is unknown, or ``"trade"`` is given with a non-forward fill.
+    """
 
     def __init__(self, fill: Fill, sigma_rule: str = "parametric", p: float = P_DEFAULT,
                  q: float = 3.0, alpha_min: float = 0.05,

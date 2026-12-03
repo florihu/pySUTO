@@ -104,29 +104,66 @@ class BaseImputer(ABC):
     id: str = ""
 
     def prepare(self, acc) -> None:
-        """Resolve everything that depends on the accounting structure; once."""
+        """Resolve everything that depends on the accounting structure; once.
+
+        Parameters
+        ----------
+        acc : AccountingStructure
+            The structure the imputer will run on.
+        """
 
     def attach(self, agg_result) -> None:
-        """Receive the (read-only) aggregation result before each step."""
+        """Receive the (read-only) aggregation result before each step.
+
+        Parameters
+        ----------
+        agg_result : AggregationResult
+            The Stage-2 aggregation; the imputer must not change it.
+        """
 
     @abstractmethod
     def writer_scope(self, acc) -> np.ndarray:
-        """Bool ``(n_edges,)``: the edges this imputer is permitted to write."""
+        """Declare the edges this imputer may write.
+
+        Parameters
+        ----------
+        acc : AccountingStructure
+            The structure the imputer runs on.
+
+        Returns
+        -------
+        numpy.ndarray
+            Bool, shape ``(n_edges,)``; True on each edge the imputer may write.
+        """
 
     @abstractmethod
     def impute(self, ledger, step: int, acc_struct) -> None:
-        """Fill edges through ``ledger`` (its ``f`` and ``sigma`` are the prior)."""
+        """Fill edges through ``ledger`` (its ``f`` and ``sigma`` are the prior).
+
+        Parameters
+        ----------
+        ledger : PriorLedger
+            The one write path of the prior.
+        step : int
+            The step number, logged on each entry.
+        acc_struct : AccountingStructure
+            The structure the imputer runs on.
+        """
 
     @property
     def source_paths(self) -> list[str]:
         return []
 
     def config(self) -> dict:
-        """
-        Return a JSON-serialisable snapshot of this imputer's configuration.
+        """Return a JSON-serialisable snapshot of this imputer's configuration.
 
         Default impl: every public attribute (no leading underscore) whose
         value is JSON-able. Subclasses can override for richer detail.
+
+        Returns
+        -------
+        dict
+            The configuration; a value that is not JSON-able appears as its ``repr``.
         """
         out: dict = {}
         for k, v in self.__dict__.items():

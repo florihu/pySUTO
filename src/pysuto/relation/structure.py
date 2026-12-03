@@ -50,9 +50,20 @@ def _per_acc(acc) -> dict:
 class ProcessRecipe:
     """One Process node's content supply-use skeleton (edge ids, no parameters).
 
-    inputs    use-side content edge ids into the process (any region; incl. Scrap).
-    products  supply content edge ids to Flow nodes (usually one; empty if none).
-    wastes    supply content edge ids to SB nodes of boundary role ``secondary``.
+    Parameters
+    ----------
+    process : str
+        The Process sector.
+    region : str
+        The region of the process.
+    time : str
+        The time label.
+    inputs : tuple of int
+        Use-side content edge ids into the process (any region; incl. Scrap).
+    products : tuple of int
+        Supply content edge ids to Flow nodes (usually one; empty if none).
+    wastes : tuple of int
+        Supply content edge ids to SB nodes of boundary role ``secondary``.
     """
 
     process: str
@@ -65,7 +76,21 @@ class ProcessRecipe:
 
 @dataclass(frozen=True)
 class NodeBalance:
-    """Content edges into (``incoming``) and out of (``outgoing``) one node-period."""
+    """Content edges into (``incoming``) and out of (``outgoing``) one node-period.
+
+    Parameters
+    ----------
+    node_id : int
+        The node id.
+    entity : str
+        The entity of the node (``Flow`` or ``Process``).
+    time : str
+        The time label.
+    incoming : tuple of int
+        Edge ids into the node.
+    outgoing : tuple of int
+        Edge ids out of the node.
+    """
 
     node_id: int
     entity: str
@@ -75,10 +100,20 @@ class NodeBalance:
 
 
 def process_recipes(acc) -> tuple[ProcessRecipe, ...]:
-    """Process recipes of ``acc``, one per ``(process, region, time)`` with a supply edge.
+    """Derive the process recipes of an accounting structure.
 
     Reads ``edge_meta``, the ``supply``/``use`` masks, the content valuation and the
     boundary roles — all of which survive the save/load round-trip. Cached per acc.
+
+    Parameters
+    ----------
+    acc : AccountingStructure
+        The structure to read.
+
+    Returns
+    -------
+    tuple of ProcessRecipe
+        One recipe per ``(process, region, time)`` with a supply edge.
     """
     cache = _per_acc(acc)
     if "recipes" not in cache:
@@ -120,13 +155,26 @@ def _derive_recipes(acc) -> list[ProcessRecipe]:
 
 
 def node_balances(acc, valuation: str) -> tuple[NodeBalance, ...]:
-    """Per **(node, period)** of every Flow and Process node: incoming, outgoing edges.
+    """Derive the incoming and outgoing edges per node and period.
 
-    Only edges of ``valuation`` count, and only node-periods with both an incoming and an
-    outgoing edge appear. Keyed by ``(node_id, time)``: ``node_index`` has no time axis,
-    so grouping on the bare node id would pool all years onto one node. Sorted by
-    ``(node_id, time)`` — a set iterates in string-hash order, which changes with every
-    process. Cached per acc and valuation.
+    Covers every Flow and Process node. Only edges of ``valuation`` count, and only
+    node-periods with both an incoming and an outgoing edge appear. Keyed by
+    ``(node_id, time)``: ``node_index`` has no time axis, so grouping on the bare node
+    id would pool all years onto one node. Sorted by ``(node_id, time)`` — a set
+    iterates in string-hash order, which changes with every process. Cached per acc
+    and valuation.
+
+    Parameters
+    ----------
+    acc : AccountingStructure
+        The structure to read.
+    valuation : str
+        The valuation whose edges count.
+
+    Returns
+    -------
+    tuple of NodeBalance
+        One balance per node-period, sorted by ``(node_id, time)``.
     """
     cache = _per_acc(acc)
     key = ("balances", valuation)

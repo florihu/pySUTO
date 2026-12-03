@@ -31,7 +31,23 @@ SERIES_KEY = ("from_id", "to_id", "valuation")
 
 
 def expand_edge_index(edge_index: pd.DataFrame, node_index: pd.DataFrame) -> pd.DataFrame:
-    """Return a copy of edge_index with decoded sector/entity/region columns added."""
+    """Decode the endpoints of every edge into sector, entity and region columns.
+
+    Parameters
+    ----------
+    edge_index : pandas.DataFrame
+        The edge index, with ``from_id`` and ``to_id`` columns.
+    node_index : pandas.DataFrame
+        The node index, with ``sector``, ``entity`` and ``region`` columns, indexed
+        by node id.
+
+    Returns
+    -------
+    pandas.DataFrame
+        A copy of ``edge_index`` with the index reset and the columns
+        ``sector_from``, ``entity_from``, ``region_from``, ``sector_to``,
+        ``entity_to`` and ``region_to`` added.
+    """
     ei = edge_index.copy().reset_index(drop=True)
     from_vals = node_index.loc[ei["from_id"].values]
     to_vals   = node_index.loc[ei["to_id"].values]
@@ -45,7 +61,19 @@ def expand_edge_index(edge_index: pd.DataFrame, node_index: pd.DataFrame) -> pd.
 
 
 class EdgeKey(NamedTuple):
-    """The eight fields that name an edge, in the column order of ``A_FIELDS``."""
+    """The eight fields that name an edge, in the column order of ``A_FIELDS``.
+
+    Parameters
+    ----------
+    sector_from, entity_from, region_from : str
+        The source node of the edge.
+    sector_to, entity_to, region_to : str
+        The target node of the edge.
+    time : str
+        The time label.
+    valuation : str
+        The valuation of the edge.
+    """
     sector_from: str
     entity_from: str
     region_from: str
@@ -63,11 +91,18 @@ _KEY_COLS = list(EdgeKey._fields)
 class EdgeSeries:
     """The edges of one series key, ordered by time.
 
-    by        The columns that name the series.
-    key       The values of the ``by`` columns (read one by name with :meth:`value`).
-    edge_ids  Edge ids, int64, ordered by ``ranks`` (ties keep the input order).
-    ranks     Global time rank of each edge (position in :attr:`EdgeCatalog.times`).
-    times     Time label of each edge.
+    Parameters
+    ----------
+    by : tuple
+        The columns that name the series.
+    key : tuple
+        The values of the ``by`` columns (read one by name with :meth:`value`).
+    edge_ids : numpy.ndarray
+        Edge ids, int64, ordered by ``ranks`` (ties keep the input order).
+    ranks : numpy.ndarray
+        Global time rank of each edge (position in :attr:`EdgeCatalog.times`).
+    times : numpy.ndarray
+        Time label of each edge.
     """
     by:       tuple
     key:      tuple
@@ -76,12 +111,29 @@ class EdgeSeries:
     times:    np.ndarray
 
     def value(self, column: str):
-        """The key value of one ``by`` column."""
+        """Return the key value of one ``by`` column.
+
+        Parameters
+        ----------
+        column : str
+            A name of ``by``.
+
+        Returns
+        -------
+        object
+            The value of ``key`` at the position of ``column`` in ``by``.
+        """
         return self.key[self.by.index(column)]
 
     def by_time(self) -> dict:
-        """``{str(time): [edge ids]}`` in time order; several edges at one time keep
-        the input order."""
+        """Map each time label to the edge ids at that time.
+
+        Returns
+        -------
+        dict
+            ``{str(time): [edge ids]}`` in time order; several edges at one time keep
+            the input order.
+        """
         out: dict = {}
         for t, e in zip(self.times.tolist(), self.edge_ids.tolist()):
             out.setdefault(str(t), []).append(e)
@@ -91,12 +143,22 @@ class EdgeSeries:
 class EdgeCatalog:
     """Every edge of one accounting structure, by name and by series.
 
+    Parameters
+    ----------
+    edge_index : pandas.DataFrame
+        The edge index of the structure.
+    node_index : pandas.DataFrame
+        The node index of the structure.
+
     Attributes
     ----------
-    frame     The edge index with decoded sector/entity/region columns
-              (:func:`expand_edge_index`); read-only by contract.
-    edge_ids  ``frame["edge_id"]`` as int64, in frame order.
-    times     Every time label, sorted (numeric labels by value, the rest by text).
+    frame : pandas.DataFrame
+        The edge index with decoded sector/entity/region columns
+        (:func:`expand_edge_index`); read-only by contract.
+    edge_ids : numpy.ndarray
+        ``frame["edge_id"]`` as int64, in frame order.
+    times : list
+        Every time label, sorted (numeric labels by value, the rest by text).
     """
 
     def __init__(self, edge_index: pd.DataFrame, node_index: pd.DataFrame) -> None:
@@ -124,11 +186,33 @@ class EdgeCatalog:
         return {tuple(row): int(eid) for row, eid in zip(self._key_arr, self.edge_ids)}
 
     def key_of(self, edge_id: int) -> EdgeKey:
-        """The :class:`EdgeKey` of an edge."""
+        """Return the name of an edge.
+
+        Parameters
+        ----------
+        edge_id : int
+            An edge id of the catalog.
+
+        Returns
+        -------
+        EdgeKey
+            The eight fields that name the edge.
+        """
         return EdgeKey(*self._key_arr[self._pos.get_loc(int(edge_id))])
 
     def edge_id(self, key) -> int | None:
-        """The edge named by an :class:`EdgeKey` or an 8-tuple; None for no such edge."""
+        """Return the edge that an :class:`EdgeKey` names.
+
+        Parameters
+        ----------
+        key : EdgeKey or tuple
+            An ``EdgeKey`` or an 8-tuple in its field order.
+
+        Returns
+        -------
+        int or None
+            The edge id; ``None`` for no such edge.
+        """
         return self._lookup.get(tuple(key))
 
     # ---- selector support (the params resolver) ---------------------------
@@ -139,7 +223,18 @@ class EdgeCatalog:
                 for col in _KEY_COLS}
 
     def field_values(self, col: str) -> list:
-        """The sorted distinct values of one key column."""
+        """Return the sorted distinct values of one key column.
+
+        Parameters
+        ----------
+        col : str
+            A field of :class:`EdgeKey`.
+
+        Returns
+        -------
+        list of str
+            The distinct values of the column, as text, sorted.
+        """
         return self._field_values[col]
 
     @cached_property
@@ -152,13 +247,40 @@ class EdgeCatalog:
         return cache
 
     def value_mask(self, col: str, value: str):
-        """The bool mask (frame order) of ``frame[col] == value``; None for a value no
-        edge carries."""
+        """Return the mask of the edges that carry a value in a key column.
+
+        Parameters
+        ----------
+        col : str
+            A field of :class:`EdgeKey`.
+        value : str
+            The value to match.
+
+        Returns
+        -------
+        numpy.ndarray or None
+            The bool mask (frame order) of ``frame[col] == value``; ``None`` for a
+            value no edge carries.
+        """
         return self._masks.get((col, value))
 
     def same_mask(self, col: str, counterpart: str) -> np.ndarray:
-        """The bool mask (frame order) of ``frame[col] == frame[counterpart]``, built
-        once per column pair."""
+        """Return the mask of the edges whose two key columns agree.
+
+        Built once per column pair.
+
+        Parameters
+        ----------
+        col : str
+            A field of :class:`EdgeKey`.
+        counterpart : str
+            The field to compare it with.
+
+        Returns
+        -------
+        numpy.ndarray
+            The bool mask (frame order) of ``frame[col] == frame[counterpart]``.
+        """
         key = (col, counterpart)
         if key not in self._same:
             self._same[key] = (self.frame[col].to_numpy(dtype=str)
@@ -206,6 +328,25 @@ class EdgeCatalog:
         key order with ``sort_keys``); the edges of a series are ordered by global time
         rank. The default key is one ``(from_id, to_id, valuation)`` flow over the
         periods.
+
+        Parameters
+        ----------
+        edge_ids : array_like
+            The edge ids to group; each must be in the catalog.
+        by : tuple of str, optional
+            The columns that name a series. The default is ``SERIES_KEY``.
+        sort_keys : bool, default False
+            Order the series by sorted key instead of by first appearance.
+
+        Returns
+        -------
+        list of EdgeSeries
+            One series per distinct key; empty for no edge ids.
+
+        Raises
+        ------
+        KeyError
+            If an edge id is not in the catalog.
         """
         pos = self._positions(edge_ids)
         if pos.size == 0:
@@ -227,8 +368,26 @@ class EdgeCatalog:
         ]
 
     def group(self, edge_ids, by) -> dict:
-        """``{key tuple: edge ids}`` of ``edge_ids`` grouped by the ``by`` columns as
-        text, keys in sorted order and edges in the input order."""
+        """Group edges by the text of the ``by`` columns.
+
+        Parameters
+        ----------
+        edge_ids : array_like
+            The edge ids to group; each must be in the catalog.
+        by : sequence of str
+            The columns to group by.
+
+        Returns
+        -------
+        dict
+            ``{key tuple: edge ids}`` with the keys in sorted order and the edges in
+            the input order.
+
+        Raises
+        ------
+        KeyError
+            If an edge id is not in the catalog.
+        """
         pos = self._positions(edge_ids)
         if pos.size == 0:
             return {}
@@ -242,9 +401,19 @@ class EdgeCatalog:
         }
 
     def series_any(self, flag_by_edge_id) -> np.ndarray:
-        """Bool mask by edge id (length ``max(edge_id) + 1``): True for every edge whose
-        ``(from_id, to_id, valuation)`` series holds at least one flagged edge.
-        ``flag_by_edge_id`` is a bool array indexed by edge id."""
+        """Flag every edge whose series holds at least one flagged edge.
+
+        Parameters
+        ----------
+        flag_by_edge_id : array_like
+            A bool array indexed by edge id.
+
+        Returns
+        -------
+        numpy.ndarray
+            A bool mask by edge id (length ``max(edge_id) + 1``): True for every edge
+            whose ``(from_id, to_id, valuation)`` series holds a flagged edge.
+        """
         n = int(self.edge_ids.max()) + 1 if self.edge_ids.size else 0
         mask = np.zeros(n, dtype=bool)
         if not self.edge_ids.size:
@@ -265,8 +434,21 @@ def _time_sort_key(t):
 
 
 def edge_catalog(acc) -> EdgeCatalog:
-    """The catalog of ``acc``, built on first use and kept on the acc object, so its
-    lifetime is the acc's. A replaced ``edge_index`` or ``node_index`` rebuilds it."""
+    """Return the edge catalog of an accounting structure.
+
+    The catalog is built on first use and kept on the acc object, so its lifetime is
+    the acc's. A replaced ``edge_index`` or ``node_index`` rebuilds it.
+
+    Parameters
+    ----------
+    acc : AccountingStructure
+        The structure whose edges the catalog names.
+
+    Returns
+    -------
+    EdgeCatalog
+        The catalog of ``acc``.
+    """
     cat = getattr(acc, "_edge_catalog", None)
     if (cat is None or cat._edge_index is not acc.edge_index
             or cat._node_index is not acc.node_index):

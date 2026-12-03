@@ -23,8 +23,7 @@ _log = get_logger(__name__)
 
 
 class FlowBoundsBuilder(BaseConstraintBuilder):
-    """
-    Hard lower bounds from the accounting structure (ADR 0039).
+    """Build the hard lower bounds from the accounting structure (ADR 0039).
 
     Emits one hard ``le`` row ``−a_i ≤ −l_i`` for every edge whose
     structural lower bound ``acc_struct.bounds.l`` is 0 — non-negativity of every
@@ -35,6 +34,11 @@ class FlowBoundsBuilder(BaseConstraintBuilder):
     keeps the zero pin out of the QP and leaves no-data stock changes signed.
 
     ``enforce_lower=False`` restores the pre-ADR-0039 no-op (bounds stored only).
+
+    Parameters
+    ----------
+    enforce_lower : bool, default True
+        Emit the rows; ``False`` emits none.
     """
 
     def __init__(self, enforce_lower: bool = True):

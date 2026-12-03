@@ -108,7 +108,47 @@ class _Stripping:
 # ---------------------------------------------------------------------------
 
 class NetworkImputer(BaseImputer):
-    """Process-recipe traversal imputer (ADR 0004; see module docstring)."""
+    """Fill the content valuation by process-recipe traversal (ADR 0004).
+
+    The imputer closes each process recipe (``product = eff·Σ inputs``, the
+    ``(1−eff)`` complement going to the residual-output node) and each Flow-node
+    balance until nothing more is determinable, then derives the gross-mass twins of
+    the content edges through the concentration coefficient. It writes only
+    process-incident, same-region edges and never a stock-change leg. A relaxed
+    close, at strict convergence, may treat a still-missing pooled primary as an
+    absent parallel route (ADR 0010).
+
+    Parameters
+    ----------
+    eff_csv : str
+        The params CSV of the recovery efficiencies.
+    conc_csv : str
+        The params CSV of the concentrations.
+    ore_grade_csv : str or None, default None
+        A params CSV of grades overlaid onto ``conc_csv``.
+    p : float, optional
+        The Lp exponent of the σ combination. The default is ``P_DEFAULT``.
+    q : float
+        The knee sharpness of the bounded sensitivity of an inverted coefficient.
+    alpha_min : float
+        The knee position of that sensitivity.
+    cv_cap : float
+        The cap on σ as a multiple of ``|f|``; a non-positive or infinite value
+        disables it.
+    id : str or None, default None
+        The provenance id; the class name when ``None``.
+    stock_sectors : tuple of str, default ()
+        The sectors that signed stock-change legs point to; such a leg is counted when
+        known, treated as 0 when missing and never written.
+    stripping_ratio_csv : str or None, default None
+        A params CSV of stripping ratios ``k``: the waste-rock mass of a mining region
+        is written as ``k`` times its ore mass (ADR 0038).
+    stripping_sigma : float, default 1.0e6
+        The flat σ of that waste-rock mass.
+    effless_stock_sigma : float, default 0.0
+        The σ of the exact zero a process with no efficiency row writes on a signed
+        output; 0.0 keeps the pin.
+    """
 
     def __init__(
         self,
@@ -308,7 +348,18 @@ class NetworkImputer(BaseImputer):
                         "network_stripping", [s.ore], [s.k], s.param_id, uncapped=True)
 
     def writer_scope(self, acc) -> np.ndarray:
-        """Same-region edges only, and never a stock-change leg."""
+        """Declare the same-region edges, never a stock-change leg.
+
+        Parameters
+        ----------
+        acc : AccountingStructure
+            The structure the imputer runs on.
+
+        Returns
+        -------
+        numpy.ndarray
+            Bool, shape ``(n_edges,)``.
+        """
         return self._writable_mask
 
     def _writable(self, e: int) -> bool:

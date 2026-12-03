@@ -133,9 +133,21 @@ class Fill:
 
 
 def trade_scope(acc) -> np.ndarray:
-    """Bool ``(n_edges,)``: every cross-region ``Flow→Process`` edge of the content
-    valuation — the trade seed's territory, the complement of the NetworkImputer's
-    same-region one (ADR 0010)."""
+    """Mark every cross-region ``Flow→Process`` edge of the content valuation.
+
+    This is the trade seed's territory, the complement of the NetworkImputer's
+    same-region one (ADR 0010).
+
+    Parameters
+    ----------
+    acc : AccountingStructure
+        The structure whose edges are marked.
+
+    Returns
+    -------
+    numpy.ndarray
+        Bool, shape ``(n_edges,)``.
+    """
     em = acc.edge_meta
     eligible = (
         (em["from_region"].to_numpy() != em["to_region"].to_numpy())

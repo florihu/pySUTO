@@ -23,34 +23,54 @@ logger = get_logger(__name__)
 
 
 class TimeImputer(BaseImputer):
-    """
-    Temporal interpolation / extrapolation for missing edges.
+    """Fill missing edges by temporal interpolation or extrapolation.
 
     Edges are grouped by (from_id, to_id, valuation).  Within each group,
     the sorted time series is scanned for gaps and filled according to method.
-
-    Parameters
-    ----------
-    window          Number of adjacent time steps to search (both directions
-                    for "linear" and "mean"; only backward for "locf";
-                    only forward for "nocb").  Override per-direction with
-                    window_before / window_after.
-    method          "linear"  — two-point linear interpolation.
-                    "locf"    — last observation carried forward.
-                    "nocb"    — next observation carried backward.
-                    "mean"    — unweighted mean within window.
-    min_obs         Minimum non-NaN observations required within window; read by
-                    "mean" only (the other methods need one or two observations
-                    by construction).
-    gap_inflation   σ multiplier per time-step gap (default 1.0 = none); applied by
-                    "linear", "locf" and "nocb", not by "mean" (its σ is the Lp
-                    combination of the window's σ).
-    window_before   Override backward window (default = window).
-    window_after    Override forward window (default = window).
-
     "linear" with an observation on one side only carries the nearest observation
     (LOCF / NOCB) and logs it as ``time_linear``; ``interpolate_only`` forbids that
     carry, so a leading or trailing gap stays unfilled.
+
+    Parameters
+    ----------
+    window : int, default 5
+        Number of adjacent time steps to search (both directions for "linear" and
+        "mean"; only backward for "locf"; only forward for "nocb"). Override
+        per direction with ``window_before`` / ``window_after``.
+    method : {"linear", "locf", "nocb", "mean"}, default "linear"
+        "linear" is two-point linear interpolation, "locf" carries the last
+        observation forward, "nocb" carries the next observation backward and "mean"
+        is the unweighted mean within the window.
+    min_obs : int, default 1
+        Minimum non-NaN observations required within the window; read by "mean" only
+        (the other methods need one or two observations by construction).
+    gap_inflation : float, default 1.0
+        σ multiplier per time-step gap (1.0 = none); applied by "linear", "locf" and
+        "nocb", not by "mean" (its σ is the Lp combination of the window's σ).
+    window_before : int or None, default None
+        Override of the backward window; ``window`` when ``None``.
+    window_after : int or None, default None
+        Override of the forward window; ``window`` when ``None``.
+    interpolate_only : bool, default False
+        Forbid the one-sided carry of "linear".
+    p : float, optional
+        The Lp exponent of the σ combination. The default is ``P_DEFAULT``.
+    scope_edges : numpy.ndarray or None, default None
+        The edges the imputer may fill: a bool mask of length ``n_edges`` or a list of
+        edge ids. At most one of ``scope_edges`` and ``scope_feed_id``.
+    scope_feed_id : str or None, default None
+        Restrict to the series that hold at least one observation of this feed.
+    scope_times : list or None, default None
+        Restrict the filled edges to these time labels.
+    scope_valuations : list or None, default None
+        Restrict the filled edges to these valuations.
+    id : str or None, default None
+        The provenance id; the class name when ``None``.
+
+    Raises
+    ------
+    ValueError
+        If both ``scope_edges`` and ``scope_feed_id`` are given.
     """
 
     def __init__(
@@ -97,13 +117,22 @@ class TimeImputer(BaseImputer):
                 self._scope_mask = arr
 
     def attach(self, agg_result) -> None:
-        """
-        Receive ``agg_result`` so ``scope_feed_id`` can be resolved to a
-        per-edge mask in :meth:`impute` (where ``acc_struct.edge_index`` is
-        available). The mask covers every edge whose (from_id, to_id,
-        valuation) series contains ≥1 finite observation from the named
-        feed — so NaN target slots in those series are still in-scope and
-        can receive LOCF/NOCB fills.
+        """Resolve ``scope_feed_id`` against the aggregation result.
+
+        The mask covers every edge whose (from_id, to_id, valuation) series contains
+        at least one finite observation from the named feed, so NaN target slots in
+        those series are still in scope and can receive LOCF/NOCB fills. It is
+        applied in :meth:`impute`, where ``acc_struct.edge_index`` is available.
+
+        Parameters
+        ----------
+        agg_result : AggregationResult
+            The Stage-2 aggregation, with ``feed_ids`` and ``F``.
+
+        Raises
+        ------
+        ValueError
+            If ``scope_feed_id`` is not among the feeds of ``agg_result``.
         """
         if self._scope_feed_id is None:
             return
@@ -118,9 +147,21 @@ class TimeImputer(BaseImputer):
         )
 
     def writer_scope(self, acc) -> np.ndarray:
-        """The edges the scope options admit: ``scope_edges`` (or the series of
-        ``scope_feed_id``) ∩ ``scope_valuations`` ∩ ``scope_times``; all edges when
-        none is set."""
+        """Declare the edges the scope options admit.
+
+        The scope is ``scope_edges`` (or the series of ``scope_feed_id``) ∩
+        ``scope_valuations`` ∩ ``scope_times``; all edges when none is set.
+
+        Parameters
+        ----------
+        acc : AccountingStructure
+            The structure the imputer runs on.
+
+        Returns
+        -------
+        numpy.ndarray
+            Bool, shape ``(n_edges,)``.
+        """
         cat = edge_catalog(acc)
         ei = cat.frame
         scope = np.ones(acc.n_edges, dtype=bool)
@@ -287,9 +328,27 @@ class TimeImputer(BaseImputer):
 # -----------------------------------------------------------------------------
 
 def time_interp_scope(ei, same_region: bool, stock_sectors, logger):
-    """TimeImputer edge scope: same-region edges only (ADR 0026) when
-    ``same_region``, never a leg into one of ``stock_sectors`` (the case's stock-change
-    sector labels, ADR 0040). ``ei`` is the expanded edge index. None = unscoped."""
+    """Build the edge scope of a ``TimeImputer``.
+
+    The scope is the same-region edges only (ADR 0026) when ``same_region``, and never
+    a leg into one of ``stock_sectors`` (the stock-change sector labels, ADR 0040).
+
+    Parameters
+    ----------
+    ei : pandas.DataFrame
+        The expanded edge index.
+    same_region : bool
+        Restrict to edges whose two regions agree.
+    stock_sectors : sequence of str
+        The stock-change sector labels whose incoming legs are excluded.
+    logger : logging.Logger
+        Receives one info line per restriction.
+
+    Returns
+    -------
+    numpy.ndarray or None
+        A bool mask over the rows of ``ei``; ``None`` for no restriction.
+    """
     scope = None
     if same_region:
         scope = (ei["region_from"].to_numpy() == ei["region_to"].to_numpy())
