@@ -14,12 +14,11 @@ with ``S(t) = G · diag(σ²_a) · Gᵀ + diag(σ²_c(t)) = L(t) · L(t)ᵀ`` an
 ``g_i = col_i(G)``.
 
 Stage 5 runs on the per-year block path only (a const run without ``G_blocks``
-raises), where ``S(t)`` is never formed: ``σ²_{a,i} · g_iᵀ S⁻¹ g_i`` is the leverage of edge i in the whitened
-system ``M = [G_t · diag(σ_a), diag(σ_c)]`` (``S = M Mᵀ``), read off a dense QR
-of ``Mᵀ`` (:class:`PosteriorSystem`), so it lies in [0, 1]. Forming
-``S`` squares ``M``'s condition number; with σ_a spanning 1e-8 … 1e6 kt on
-copper, an LU of ``S`` put the contraction outside [0, 1] on 331 edges of 1995
-and 368 of 2016 in ``uncprop_20261014_140949_fcf53674`` (#27).
+raises), where ``S(t)`` is never formed: ``σ²_{a,i} · g_iᵀ S⁻¹ g_i`` is the leverage
+of edge i in the whitened system ``M = [G_t · diag(σ_a), diag(σ_c)]`` (``S = M Mᵀ``),
+read off a dense QR of ``Mᵀ`` (:class:`PosteriorSystem`), so it lies in [0, 1]. Forming
+``S`` squares ``M``'s condition number; with σ_a spanning many orders of magnitude, an
+LU of ``S`` can put the contraction outside [0, 1] on some edges.
 
 a₀ and σ_a are the pair :meth:`_conditioning.Conditioning.prior_of` gives
 with the same floor / ceiling rules the solver applied, so the posterior
@@ -27,8 +26,9 @@ is mathematically consistent with the ``a*`` the solver returned.
 σ_c on hard rows is forced to exact zero; soft rows receive a numerical
 floor only.
 
-The posterior is the QP's linearisation at its active set at ``a*`` (#27, ADR
-0044), so it depends on ``a*`` through which rows and pins enter ``S(t)``: a hard inequality row (``sense == "le"``) enters ``S(t)`` only where it
+The posterior is the QP's linearisation at its active set at ``a*`` (ADR
+0044), so it depends on ``a*`` through which rows and pins enter ``S(t)``: a hard
+inequality row (``sense == "le"``) enters ``S(t)`` only where it
 binds at ``a*`` (``G·a* − c ≥ −bind_tol``); a binding ADR 0039 lower bound
 pins its edge (``σ_a² → 0``, ``σ_a* = 0``) instead of adding a row; a binding
 band is an equality; slack rows drop out. Rows left without a live edge and
@@ -36,14 +36,14 @@ hard rows linearly dependent on the others (pivoted Cholesky of the scaled
 hard block, ``rank_tol``) are dropped, so ``S(t)`` stays non-singular with
 hard rows at exactly zero σ_c. Intervals clip at the structural zero only
 (edges with a lower-bound row); ``l`` / ``u`` of the ConstraintRun carry the
-prior box and the zero pin, which never reached the QP.
+prior box and the bound ``l = u = 0`` on a no-data edge, which never reached the QP.
 
-``exclude_scale_totals`` (#87, default off) leaves the scale totals and scrap
-level anchors (:data:`SCALE_TOTAL_VARIANTS`) out of ``S(t)``: an ablation that
+``exclude_scale_totals`` (default off) leaves the scale totals and level
+anchors (:data:`SCALE_TOTAL_VARIANTS`) out of ``S(t)``: an ablation that
 measures how much of the contraction comes from the model's own Σ f_agg totals,
 whose information the prior already carries. ``a*`` is untouched.
 
-Aggregates (#81, in memory only). The marginals do not give the σ
+Aggregates (in memory only). The marginals do not give the σ
 of a total ``wᵀa*``: the constraints correlate the edges, so adding their σ_a*
 in quadrature misstates it. With ``u = diag(σ_a)·w`` on the live edges and
 ``v = [u; 0]`` padded over ``Mᵀ``'s soft rows, ``var(wᵀa*) = wᵀΣ_a w −
@@ -51,18 +51,19 @@ in quadrature misstates it. With ``u = diag(σ_a)·w`` on the live edges and
 ``compute(..., aggregates=AggregateSpec)`` returns the K×K prior and posterior
 covariance of K such totals; the years are separate QPs, so their contributions
 add and totals of different years never covary. ``draws`` returns posterior
-deviations ``diag(σ_a)·(I − QQᵀ)ξ`` (edge part, ξ ~ N(0, I) from the caller's
+draws ``diag(σ_a)·(I − QQᵀ)ξ`` (edge part, ξ ~ N(0, I) from the caller's
 generator): they satisfy every kept hard row and pin exactly, and a smooth
 function of a* gets its delta-method σ from them by finite differences.
-``force_pinned`` / ``force_free`` override the slack rule edge by edge, for the
-degenerate bounds #99 found sitting at ``bind_tol``.
+``force_pinned`` / ``force_free`` override the slack rule edge by edge, for
+degenerate bounds that sit at ``bind_tol``.
 
 Derivation and decisions: ADR 0044.
 
 Opt runs solved with ``prior_mode="warm"`` chain the years (``a_prior(t) =
 a*(t−1)``), which this stage does not model: it linearises each year at its own
 ``a*`` with the prior fixed and adds the years without covariance, so on a warm
-run the posterior is conditional on the previous year's optimum. :meth:`KalmanUncProp.compute`
+run the posterior is conditional on the previous year's optimum.
+:meth:`KalmanUncProp.compute`
 logs a warning on such a run and the sidecar records ``prior_mode``.
 
 Public API
@@ -78,7 +79,7 @@ Public API
 - :class:`PeriodDiagnostics` / :class:`UncPropConfig` — the records of a year's
   diagnostics and of what Stage 5 applied (the sidecar's keys, once)
 - :class:`AggregateSpec` / :class:`AggregateMoments` — K linear totals of the
-  edges and their posterior covariance (#81)
+  edges and their posterior covariance
 - :func:`z_alpha` — the interval half-width factor, shared with
   :mod:`pysuto.diag.stats.uncprop`
 """
@@ -208,7 +209,7 @@ class PeriodDiagnostics:
         Raises
         ------
         ValueError
-            A key is missing or unknown.
+            If a key is missing or unknown.
         """
         names = [f.name for f in fields(cls)]
         if set(d) != set(names):
@@ -277,7 +278,7 @@ class UncPropConfig:
         Raises
         ------
         ValueError
-            A key is missing; a run from before the record lacks some.
+            If a key is missing; a run from before the record lacks some.
         """
         floors = Conditioning().as_stage_config()
         names  = [*floors, "bind_tol", "rank_tol", "exclude_scale_totals", "prior_mode"]
@@ -337,13 +338,12 @@ class UncPropTimestep:
 
 @dataclass
 class AggregateSpec:
-    """K named linear totals ``wᵀa`` of the edges (#81): ``W`` is (n_edges × K),
+    """K named linear totals ``wᵀa`` of the edges: ``W`` is (n_edges × K),
     one column per name, over the global edge index; a column may span years.
 
     ``W`` carries no valuation: ``value`` and both covariances are in the unit of
     the edges a column sums, kt for one valuation and a meaningless Mass + CC mix
-    for two. The caller keeps each column to one valuation (the report's Table 3
-    filters ``valuation == "CC"``); nothing here checks it."""
+    for two. The caller keeps each column to one valuation; nothing here checks it."""
     names: list
     W:     sp.spmatrix
 
@@ -374,7 +374,7 @@ class UncPropResult:
     aggregates : ``AggregateMoments``, optional
         The totals asked for, in memory only.
     draws : dict, optional
-        Year to the posterior deviations ``(k, n_t)`` that were drawn.
+        Year to the posterior draws ``(k, n_t)``.
     """
     method:        str
     alpha:         float
@@ -452,9 +452,15 @@ class KalmanUncProp(BaseUncProp):
         The constraint run store.
     uncprop_dir : str, default "data/proc/uncprop"
         The uncprop run store.
-    sigma_a_floor_abs, sigma_a_floor_rel, sigma_a_ceiling_factor, sigma_c_floor : float, optional
-        The σ conditioning. A value overrides; None takes the one that the opt run
-        recorded.
+    sigma_a_floor_abs : float, optional
+        The absolute floor of σ_a; None takes the one that the opt run recorded.
+    sigma_a_floor_rel : float, optional
+        The floor of σ_a relative to ``|a_0|``; None takes the recorded one.
+    sigma_a_ceiling_factor : float, optional
+        The ceiling of σ_a as a factor of the largest finite σ_a; None takes the
+        recorded one.
+    sigma_c_floor : float, optional
+        The floor of σ_c on soft rows; None takes the recorded one.
     bind_tol : float
         The tolerance (kt) below which a hard inequality row binds.
     rank_tol : float
@@ -552,7 +558,7 @@ class KalmanUncProp(BaseUncProp):
             K linear totals; adds their prior and posterior covariance
             (``AggregateMoments``).
         draws : mapping, optional
-            Year to the number of posterior deviation draws over its ``cols_t``; needs
+            Year to the number of posterior draws over its ``cols_t``; needs
             ``rng``.
         rng : numpy.random.Generator, optional
             The generator for ``draws``.
@@ -568,10 +574,11 @@ class KalmanUncProp(BaseUncProp):
         Raises
         ------
         ValueError
-            ``alpha`` outside (0, 1); ``draws`` without ``rng`` or for a year the opt
-            run lacks; a malformed ``aggregates`` or mask; a run without ``G_blocks``.
+            If ``alpha`` is outside (0, 1), ``draws`` has no ``rng`` or names a year the
+            opt run lacks, ``aggregates`` or a mask is malformed, or the run has no
+            ``G_blocks``.
         KeyError
-            The opt sidecar names no const parent.
+            If the opt sidecar names no const parent.
         """
         if not (0.0 < alpha < 1.0):
             raise ValueError(f"alpha must be in (0, 1); got {alpha}")
@@ -866,7 +873,7 @@ class KalmanUncProp(BaseUncProp):
         Raises
         ------
         RuntimeError
-            :meth:`compute` has not run: the σ floors are the recorded ones only after it.
+            If :meth:`compute` has not run, so the floors are not yet the recorded ones.
         """
         if not self._computed:
             raise RuntimeError("persist() before compute(): the sigma conditioning floors "

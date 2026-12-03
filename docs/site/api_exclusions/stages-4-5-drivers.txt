@@ -1,3 +1,1 @@
 # Names of the unit 'Stages 4 and 5 and the drivers' that the docstring check skips; the docstring ticket of the unit deletes these lines.
-pysuto.knobs.STAGE_KNOB_SETS
-pysuto.pipeline.STEP_GB

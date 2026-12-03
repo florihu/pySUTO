@@ -5,7 +5,7 @@ The knobs of every stage: one :class:`KnobSet` per stage and the
 command-line protocol through which a pipeline step overrides them.
 
 A **knob** is an UPPER_CASE field of a stage's :class:`KnobSet` (GLOSSARY.md "Knob"): a
-field of the case's section for Stages 2 and 3 (:mod:`pysuto.case`, #120), a field of
+field of the case's section for Stages 2 and 3 (:mod:`pysuto.case`), a field of
 :class:`OptKnobs`, :class:`UncpropKnobs` or :class:`PsutKnobs` for Stages 4–6, whose
 defaults are the block below. A stage's values are resolved once, by
 :meth:`pysuto.case.CaseSpec.knobs_for`: the defaults, the case's ``driver_knobs``, then
@@ -48,12 +48,12 @@ def parse_overrides(pairs: Iterable[str], namespace: Mapping[str, object]) -> di
     Raises
     ------
     ValueError
-        A pair without ``=``, or a VALUE that is not a Python literal (a bare word is
+        If a pair has no ``=``, or a VALUE is not a Python literal (a bare word is
         accepted for a ``str`` knob and for a knob whose default is ``None``).
     KeyError
-        A name outside ``knobs``.
+        If a name is outside ``knobs``.
     TypeError
-        A value whose type is not the current constant's.
+        If a value does not have the type of the current one.
     """
     knobs = tuple(namespace)
     out: dict = {}
@@ -197,7 +197,7 @@ class KnobSet:
         Raises
         ------
         ValueError
-            A name in ``RECORDS`` is no knob field, or two knobs record under one key.
+            If a name in ``RECORDS`` is no knob field, or two knobs record under one key.
         """
         records: dict = {}
         for cls in reversed(type(self).__mro__):
@@ -241,9 +241,9 @@ class KnobSet:
         Raises
         ------
         KeyError
-            A name is not a knob.
+            If a name is not a knob.
         TypeError
-            A value does not have the type of the knob.
+            If a value does not have the type of the knob.
         """
         knobs = self.knobs()
         bad = [k for k in overrides if k not in knobs]
@@ -279,17 +279,23 @@ class OptKnobs(KnobSet):
     TIMESTEPS : tuple of str, optional
         The periods to solve; None solves all the periods of the run.
     FEASIBILITY_CHECK : {"all", "none"}
-        Which years the probe checks before any solve: ``"all"`` runs a zero-objective QP
-        per year over its hard rows and bounds, ``"none"`` skips it. Each year's QP
-        reports its own status anyway, and a ``failed`` status raises with or without the
-        probe, which only localises it.
+        Which years the probe checks before any solve. ``"all"`` runs a zero-objective QP
+        per year over its hard rows and bounds; ``"none"`` skips it. A ``failed`` status
+        of a year raises with or without the probe, which only localises it.
     MAX_ITER : int
         The iteration cap of Clarabel.
-    TOL_FEAS, TOL_GAP_ABS, TOL_GAP_REL : float
-        The termination tolerances of Clarabel (ADR 0039).
-    REDUCED_TOL_FEAS, REDUCED_TOL_GAP_ABS, REDUCED_TOL_GAP_REL : float
-        The reduced tolerances through which Clarabel accepts the numerical floor as
-        ``AlmostSolved``.
+    TOL_FEAS : float
+        The feasibility tolerance at which Clarabel stops (ADR 0039).
+    TOL_GAP_ABS : float
+        The absolute duality gap at which Clarabel stops.
+    TOL_GAP_REL : float
+        The duality gap, relative to the cost of the backend, at which Clarabel stops.
+    REDUCED_TOL_FEAS : float
+        The feasibility tolerance that accepts the numerical floor as ``AlmostSolved``.
+    REDUCED_TOL_GAP_ABS : float
+        The absolute gap that accepts the numerical floor as ``AlmostSolved``.
+    REDUCED_TOL_GAP_REL : float
+        The relative gap that accepts the numerical floor as ``AlmostSolved``.
     N_WORKERS : int
         The threads that solve cold years concurrently; 1 is the serial loop, the only
         value that ``--prior-mode warm`` accepts.
@@ -409,4 +415,6 @@ class PsutKnobs(KnobSet):
 # END USER CONFIGURATION
 
 # The knob sets of Stages 4–6; Stages 2 and 3 take theirs from the case's sections.
+#: The knob set of each stage with knobs of its own (``opt``, ``uncprop``, ``psut``),
+#: keyed by stage name.
 STAGE_KNOB_SETS = {"opt": OptKnobs, "uncprop": UncpropKnobs, "psut": PsutKnobs}

@@ -15,7 +15,7 @@ status; the orchestrator accepts ``solved`` and ``solved_inaccurate`` and raises
 A feasibility probe precedes the solves: per period, a zero-objective QP over that
 period's hard rows and its edges' bounds ``l ≤ a ≤ u``, solved through the same
 backend. Cold runs probe and solve their periods on a thread pool of ``n_workers``
-(**parallel solve**, #70), each period in its own backend call; warm runs are a chain
+(**parallel solve**), each period in its own backend call; warm runs are a chain
 and run serially, with the backend asked to reuse its factorisation across periods.
 
 Each period's rows, σ conditioning, QP, probe and score live in
@@ -74,7 +74,8 @@ class OptimResult:
     residuals : numpy.ndarray
         ``G @ F_opt − c`` over ``rows_t`` in original row order, shape ``(M,)``.
     objective : float
-        ``J − Σ(a_prior/σ_a)²``, the cost of the flows form, under either ``qp_variables``.
+        ``J − Σ(a_prior/σ_a)²``, the cost of the flows form, whichever
+        ``qp_variables`` solved.
     iterations : int
         The iterations of the backend.
     solve_time_s : float
@@ -168,7 +169,7 @@ class Solver:
     Raises
     ------
     ValueError
-        An unknown ``prior_mode`` or ``qp_variables``, ``n_workers < 1``, or
+        If ``prior_mode`` or ``qp_variables`` is unknown, ``n_workers < 1``, or
         ``n_workers > 1`` with ``prior_mode="warm"``.
 
     Notes
@@ -208,14 +209,15 @@ class Solver:
     or ``sigma_a`` raises ``ValueError`` (NaN is "not covered", never filled), as does a
     soft row whose ``sigma_c`` is NaN or at or below the floor.
 
-    **QP variables.** ``qp_variables="flows"`` solves for ``a``: ``q = −2·Σ_a^{-1}·a_prior``
-    and the cost of the backend is ``J − Σ(a_prior/σ_a)²``. ``"defects"`` solves the same
-    QP for the defect ``d = a − a_prior`` (same P and A, ``q = 0``, ``b = c − G·a_prior``),
-    so its cost is J itself. ``F_opt`` comes back as ``a_prior + d`` and ``objective`` in
-    the flows convention either way; ``convergence`` and ``iter_history`` keep the cost of
-    the backend. ``gap_rel`` is relative to that cost, so the same ``tol_gap_rel`` is
-    tighter in absolute terms under ``"defects"``, where the cost is smaller. The
-    feasibility probe has no σ-weighted cost.
+    **QP variables.** ``qp_variables="flows"`` solves for ``a``:
+    ``q = −2·Σ_a^{-1}·a_prior`` and the cost of the backend is ``J − Σ(a_prior/σ_a)²``.
+    ``"defects"`` solves the same QP for the defect ``d = a − a_prior`` (same P and A,
+    ``q = 0``, ``b = c − G·a_prior``), so its cost is J itself. ``F_opt`` comes back as
+    ``a_prior + d`` and ``objective`` in the flows convention either way;
+    ``convergence`` and ``iter_history`` keep the cost of the backend. ``gap_rel`` is
+    relative to that cost, so the same ``tol_gap_rel`` is tighter in absolute terms
+    under ``"defects"``, where the cost is smaller. The feasibility probe has no
+    σ-weighted cost.
     """
 
     def __init__(
@@ -275,6 +277,18 @@ class Solver:
     # ------------------------------------------------------------------
 
     def load_run(self, run_id: str) -> ConstraintRun:
+        """Load a constraint run from ``const_dir``.
+
+        Parameters
+        ----------
+        run_id : str
+            The constraint run id.
+
+        Returns
+        -------
+        ConstraintRun
+            The persisted run.
+        """
         logger.info("Loading ConstraintRun '%s' from %s", run_id, self.const_dir)
         cr = self._const_registry.load(run_id)
         logger.info(
@@ -291,8 +305,8 @@ class Solver:
         """``{t: fn(t)}`` over ``labels``. One worker: a plain loop, the first
         exception propagates. Several (cold only): a thread pool of ``min(n_workers,
         periods)`` threads — the backends release the GIL in ``solve()`` (8 periods of
-        const_20261012_113828_12c562c7 took 63.3 s on 8 threads vs 549 s serially,
-        bit-identical, #70). The first failed period cancels the periods not yet
+        measured 8 periods at 63.3 s on 8 threads against 549 s serially, bit-identical).
+        The first failed period cancels the periods not yet
         started; the RuntimeError names every period that failed, and nothing is
         returned."""
         if self.n_workers == 1:
@@ -323,8 +337,8 @@ class Solver:
     def feasibility_check(self, period: PeriodQP) -> None:
         """Halt if the hard rows of a period and its edges' flow bounds are infeasible.
 
-        The period's feasibility-only QP (:meth:`pysuto.period.PeriodQP.probe`) is solved through the
-        backend.
+        The period's feasibility-only QP (:meth:`pysuto.period.PeriodQP.probe`) is solved
+        through the backend.
 
         Parameters
         ----------
@@ -334,7 +348,7 @@ class Solver:
         Raises
         ------
         RuntimeError
-            The backend does not report ``solved`` or ``solved_inaccurate``.
+            If the backend does not report ``solved`` or ``solved_inaccurate``.
         """
         res = self.backend.solve(period.probe())
         if res.status not in (SOLVED, SOLVED_INACCURATE):
@@ -368,7 +382,7 @@ class Solver:
         run_id : str
             The constraint run to solve, in ``const_dir``.
         timesteps : list, optional
-            The period labels to solve, in chain order for a warm run; default every
+            The period labels to solve, in chain order for a warm run; None takes every
             period of the run.
         feasibility_check : {"all", "none"}, default "all"
             Which timesteps the probe covers before any solve. ``"all"`` runs one
@@ -385,11 +399,11 @@ class Solver:
         Raises
         ------
         ValueError
-            An unknown ``feasibility_check``, or a run without per-period blocks.
+            If ``feasibility_check`` is unknown, or the run has no per-period blocks.
         KeyError
-            A requested timestep is not in the run.
+            If a requested timestep is not in the run.
         RuntimeError
-            A period is infeasible or a solve fails.
+            If a period is infeasible or a solve fails.
         """
         if feasibility_check not in FEASIBILITY_CHECKS:
             raise ValueError(
@@ -502,18 +516,18 @@ class Solver:
         return results
 
     def _warm_prior_acc(self, run: ConstraintRun):
-        """The built AccountingStructure a warm run aligns each year's prior by
-        (#53): its build record checked against the const run's acc ref (the two acc
+        """The built AccountingStructure a warm run aligns each year's prior by:
+        its build record checked against the const run's acc ref (the two acc
         input versions' edge universes, read from ``input_dir``), then loaded from
         ``acc_dir``.
 
         Raises
         ------
         ValueError
-            The const run names no acc id and version, or the structure was built from
+            If the const run names no acc id and version, or the structure was built from
             an acc input version with another edge universe.
         RuntimeError
-            The structure cannot be loaded from ``acc_dir``.
+            If the structure cannot be loaded from ``acc_dir``.
         """
         check_built_acc(self.acc_dir, run.acc_ref,
                         InputRegistry("acc", root=self.input_dir),
@@ -601,8 +615,8 @@ class Solver:
         F : numpy.ndarray
             The posterior flows over ``run.edge_cols_by_t[t]``.
         a_prior : numpy.ndarray, optional
-            The prior mean; default the cold seed. Pass ``OptimResult.a_prior`` to score
-            under the prior of a warm run.
+            The prior mean; None takes the cold seed. Pass ``OptimResult.a_prior`` to
+            score under the prior of a warm run.
 
         Returns
         -------
@@ -628,10 +642,10 @@ class Solver:
 
         ``stage_config`` records how the solve was configured. The ``prior_mode`` cannot
         be recovered from the artifacts, so it defaults to this solver's own when the
-        caller passes nothing. How the last ``solve_all`` ran is added to it: ``n_workers``
-        (threads used), ``qp_variables``, the ``backend`` and its ``backend_settings``
-        and, from a backend that has them, ``max_threads`` and ``direct_solve_method``.
-        Its wall-clock lands in ``stage_summary.solve_wall_s``.
+        caller passes nothing. How the last ``solve_all`` ran is added to it:
+        ``n_workers`` (threads used), ``qp_variables``, the ``backend`` and its
+        ``backend_settings`` and, from a backend that has them, ``max_threads`` and
+        ``direct_solve_method``. Its wall-clock lands in ``stage_summary.solve_wall_s``.
 
         Parameters
         ----------
@@ -641,13 +655,13 @@ class Solver:
         results : dict
             Period label to :class:`OptimResult`, from :meth:`solve_all`.
         output_dir : str, optional
-            The opt run store; default the solver's own ``opt_dir``.
+            The opt run store; None takes the solver's own ``opt_dir``.
         const_run_id : str, optional
-            The upstream constraint run id; default ``run_id``.
+            The upstream constraint run id; None takes ``run_id``.
         label : str, default ""
             The label of the run in the registry.
         stage_config : dict, optional
-            How the solve was configured; default ``{"prior_mode": <this solver's>}``.
+            How the solve was configured; None takes ``{"prior_mode": <this solver's>}``.
 
         Returns
         -------

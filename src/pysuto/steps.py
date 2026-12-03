@@ -319,7 +319,7 @@ def find_step(name: str) -> Step:
     Raises
     ------
     KeyError
-        The name is no stage; the message lists the stages.
+        If the name is no stage; the message lists the stages.
     """
     for s in STEP_TABLE:
         if s.name == name:

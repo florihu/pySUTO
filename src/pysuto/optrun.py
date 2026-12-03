@@ -148,7 +148,7 @@ def load_opt_run(opt_run_id: str, *, opt_dir: str, const_dir: str) -> OptRun:
     Raises
     ------
     KeyError
-        The run is not in ``opt_dir``, or its sidecar names no const parent.
+        If the run is not in ``opt_dir``, or its sidecar names no const parent.
     """
     opt_reg = OptimRunRegistry(opt_dir)
     if opt_run_id not in opt_reg:

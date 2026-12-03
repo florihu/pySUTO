@@ -359,7 +359,8 @@ def compare_chains(data_dir: str, base, new) -> Report:
     Raises
     ------
     CompareError
-        An unknown run id, two runs of one stage in a chain, or no stage in common.
+        If a run id is unknown, a chain holds two runs of one stage, or the chains
+        share no stage.
     """
     chain_b, chain_n = lineage(data_dir, base), lineage(data_dir, new)
     report = Report()

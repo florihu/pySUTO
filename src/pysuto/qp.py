@@ -75,6 +75,7 @@ class QPProblem:
 
     @property
     def n(self) -> int:
+        """The number of variables, ``n_a + n_eps``."""
         return self.n_a + self.n_eps
 
 
@@ -136,7 +137,27 @@ class QPBackend(Protocol):
     name: str
 
     @property
-    def settings(self) -> dict: ...
+    def settings(self) -> dict:
+        """The settings of the backend, JSON-safe."""
+        ...
 
     def solve(self, problem: QPProblem, reuse: bool = False,
-              verbose: bool = False) -> QPResult: ...
+              verbose: bool = False) -> QPResult:
+        """Solve a QP.
+
+        Parameters
+        ----------
+        problem : QPProblem
+            The QP to solve.
+        reuse : bool, default False
+            Continue from the factorisation of the previous call when the structure
+            matches; for one caller at a time.
+        verbose : bool, default False
+            Ask for the backend's own log of this solve.
+
+        Returns
+        -------
+        QPResult
+            The solution with its neutral and raw status.
+        """
+        ...

@@ -17,7 +17,7 @@ Row layout (solver-neutral, :func:`row_layout`): ``row_meta`` carries only ``sen
 * soft equalities ``G a − ε = c`` — one slack ``ε`` each, a free decision variable;
 * hard equalities (mass balance);
 * hard ``≤`` rows (ratio bounds and flow lower bounds, ADR 0039; the upper bounds and
-  the zero pin reach only the feasibility probe).
+  the bound ``l = u = 0`` of a no-data edge reach only the feasibility probe).
 
 Public API
 ----------
@@ -95,9 +95,9 @@ def row_layout(sense, is_hard) -> RowLayout:
     Raises
     ------
     NotImplementedError
-        A soft ``le`` row (no builder emits one).
+        If a row is a soft ``le`` row (no builder emits one).
     ValueError
-        An unknown ``sense``.
+        If a ``sense`` is unknown.
     """
     sense   = np.asarray(sense)
     is_hard = np.asarray(is_hard).astype(bool)
@@ -335,7 +335,7 @@ class PeriodQP:
         Parameters
         ----------
         a_prior : numpy.ndarray, optional
-            The prior mean over ``cols``; default the cold seed ``a_seed``.
+            The prior mean over ``cols``; None takes the cold seed ``a_seed``.
 
         Returns
         -------
@@ -391,11 +391,11 @@ class PeriodQP:
     def probe(self) -> QPProblem:
         """Return the feasibility-only QP of the period.
 
-        The QP is ``min ½ ‖a‖²`` (``P = _PROBE_DIAG·I``, ``q = 0``) on the period's hard
-        rows and its edges' flow bounds ``a ≤ u``, ``−a ≤ −l``. The probe-only bounds, the
-        zero pin and the prior box, are part of ``u`` and ``l``. The tiny diagonal keeps P
-        strictly positive definite for the backend and does not affect feasibility
-        detection.
+        The objective is ``½·1e-10·‖a‖²`` (``P = 1e-10·I``, ``q = 0``). The constraints
+        are the period's hard rows and its edges' flow bounds ``a ≤ u``, ``−a ≤ −l``.
+        The probe-only bounds are part of ``u`` and ``l``: the prior box and ``l = u = 0``
+        on a no-data edge. The tiny diagonal keeps P strictly positive definite for the
+        backend and does not affect feasibility detection.
 
         Returns
         -------
@@ -460,7 +460,8 @@ class PeriodQP:
         """Score a year-local posterior under this period's QP.
 
         ``total`` is ``J = Σ((F − a_prior)/σ_a)² + Σ_free((G·F − c)/σ_c)²``: the cost of
-        the defects form, and the ``objective`` of the flows form plus ``Σ(a_prior/σ_a)²``.
+        the defects form, and the ``objective`` of the flows form plus
+        ``Σ(a_prior/σ_a)²``.
         A posterior from a QP with other hard rows can breach the hard rows of this
         period; ``J`` is then not a comparison at a feasible point.
 
@@ -469,7 +470,7 @@ class PeriodQP:
         F : numpy.ndarray
             The posterior flows over ``cols``.
         a_prior : numpy.ndarray, optional
-            The prior mean over ``cols``; default the cold seed ``a_seed``.
+            The prior mean over ``cols``; None takes the cold seed ``a_seed``.
 
         Returns
         -------
@@ -483,7 +484,7 @@ class PeriodQP:
         Raises
         ------
         ValueError
-            ``F`` does not have one value per edge of the period.
+            If ``F`` does not have one value per edge of the period.
         """
         F = np.asarray(F, dtype=float)
         if F.shape != self.cols.shape:

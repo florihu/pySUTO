@@ -28,9 +28,9 @@ replaces through ``CaseSpec.driver_knobs``. Every stage resolves its knobs with
 :meth:`pysuto.case.CaseSpec.knobs_for` (ADR 0045: a knob is overridden at the command
 boundary, by ``--set`` or by the ``overrides`` argument, which wins over the case).
 
-The module is driver-level code, like the scripts: it imports ``diag`` at module level,
-which the data layer never does (architecture.md). The guard Stages 4–6 apply to the run they
-read, ``check_case``, lives in :mod:`pysuto.case`.
+The module is orchestration code, like the application's scripts: it imports ``diag``
+at module level, which the data layer never does (architecture.md). The guard Stages 4–6
+apply to the run they read, ``check_case``, lives in :mod:`pysuto.case`.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ from pysuto.uncprop import KalmanUncProp
 
 def _locked(name: str):
     """The stage lock of ``<data_dir>/proc`` for the whole call: registries have no
-    locking of their own, so a second live driver is refused (:class:`LockHeld`) and the
+    locking of their own, so a second live process is refused (:class:`LockHeld`) and the
     processes the stage starts join the hold. Every ``run_*`` wears it, above
     ``stage_timer``: a refused call then times nothing."""
     return stage_locked(name, lambda args: DataLayout(args["data_dir"]).proc)
@@ -119,11 +119,11 @@ def run_imp(case: CaseSpec, feed_ids: list, label: str,
     data_dir : str, default "data"
         The directory that holds ``proc/`` and ``input/``.
     imp_dir : str, optional
-        Where the run is written; default ``<data_dir>/proc/imp``.
+        Where the run is written; None takes ``<data_dir>/proc/imp``.
     pin_inputs_from : str, optional
         An imp run of ``<data_dir>/proc/imp`` whose recorded input versions this run uses.
     logger : logging.Logger, optional
-        The logger of the run; default the module logger.
+        The logger of the run; None takes the module logger.
     strict_scope : bool, default False
         If True, an imputer write outside its writer scope raises
         :class:`~pysuto.impute.ScopeError`; otherwise it is logged and dropped.
@@ -285,11 +285,11 @@ def run_const(case: CaseSpec, imp_run_id: str, label: str,
     data_dir : str, default "data"
         The directory that holds ``proc/`` and ``input/``.
     imp_dir : str, optional
-        Where the imp run is read; default ``<data_dir>/proc/imp``.
+        Where the imp run is read; None takes ``<data_dir>/proc/imp``.
     const_dir : str, optional
-        Where the run is written; default ``<data_dir>/proc/const``.
+        Where the run is written; None takes ``<data_dir>/proc/const``.
     logger : logging.Logger, optional
-        The logger of the run; default the module logger.
+        The logger of the run; None takes the module logger.
 
     Returns
     -------
@@ -435,9 +435,9 @@ def run_opt(case: CaseSpec, const_run_id: str, label: str = "",
     data_dir : str, default "data"
         The directory that holds ``proc/`` and ``input/``.
     const_dir : str, optional
-        Where the constraint run is read; default ``<data_dir>/proc/const``.
+        Where the constraint run is read; None takes ``<data_dir>/proc/const``.
     logger : logging.Logger, optional
-        The logger of the run; default the module logger.
+        The logger of the run; None takes the module logger.
 
     Returns
     -------
@@ -551,7 +551,7 @@ def run_uncprop(case: CaseSpec, opt_run_id: str, label: str = "",
     data_dir : str, default "data"
         The directory that holds ``proc/``.
     logger : logging.Logger, optional
-        The logger of the run; default the module logger.
+        The logger of the run; None takes the module logger.
 
     Returns
     -------
@@ -641,20 +641,20 @@ def run_psut(case: CaseSpec, opt_run_id: str, label: str = "",
     label : str, default ""
         The label of the run in the registry.
     timesteps : list of str, optional
-        The periods to materialise; default all.
+        The periods to materialise; None takes all.
     data_dir : str, default "data"
         The directory that holds ``proc/``.
     sankey : list of str, optional
         The periods whose World supply-use and process-network Sankeys are written to
         ``figs_dir``. ``[]`` selects the latest period; None writes none.
-    figs_dir : str, default ``figs/psut``
-        Where the Sankeys are written.
+    figs_dir : str, default ``FIGS_DIR``
+        Where the Sankeys are written (``figs/psut``).
     png : bool, default True
         Also write each Sankey as a PNG, when kaleido can render it.
     overrides : dict, optional
         ``{KNOB: value}`` that replaces knobs of ``PsutKnobs`` (``--set``).
     logger : logging.Logger, optional
-        The logger of the run; default the module logger.
+        The logger of the run; None takes the module logger.
 
     Returns
     -------

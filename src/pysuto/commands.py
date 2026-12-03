@@ -96,15 +96,15 @@ def build_acc(acc_path: Path, id: str, storage_dir: str) -> AccountingStructure:
     Raises
     ------
     ValueError
-        *acc_path* holds ``acc.json`` and any file of the ODS/CSV format: one of the two
-        would be ignored.
+        If *acc_path* holds ``acc.json`` and any file of the ODS/CSV format: one of the
+        two would be ignored.
     """
     return AccountingStructure.from_spec(read_acc_spec_dir(acc_path), id,
                                          storage_dir=storage_dir)
 
 
 def build_edge_summary(acc: AccountingStructure) -> pd.DataFrame:
-    """Return one row per admissible edge, annotated with sector, entity and region labels.
+    """Return one row per admissible edge, with sector, entity and region labels.
 
     Parameters
     ----------

@@ -119,7 +119,7 @@ class ClarabelBackend:
     ``settings`` records the constructor's values: a ``reduced_tol_*`` left ``None``
     is recorded as ``None`` and runs on Clarabel's own default, and the probe's
     tolerance (``_PROBE_TOL``, for ``feasibility_only`` problems) is not recorded. The
-    Stage-4 driver passes every tolerance, so a sidecar from it holds the values used.
+    Stage 4 step passes every tolerance, so a sidecar from it holds the values used.
     Each result's ``info`` carries ``reused`` (this solve continued the kept
     factorisation) and ``cold_restart`` (a reused instance stalled and the solve was
     redone on a fresh one; ``reused`` is then false).

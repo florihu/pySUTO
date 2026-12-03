@@ -315,10 +315,10 @@ class PosteriorSystem:
         )
 
     def draws(self, n: int, rng: np.random.Generator) -> np.ndarray:
-        """Draw posterior deviations ``diag(σ_a)·(I − QQᵀ)ξ`` over the year's edges.
+        """Draw ``n`` posterior draws ``diag(σ_a)·(I − QQᵀ)ξ`` over the year's edges.
 
         ``ξ ~ N(0, I)`` comes from one ``rng.standard_normal((n_rows, n))`` call. The
-        deviations satisfy every kept hard row and pin exactly.
+        draws satisfy every kept hard row and pin exactly.
 
         Parameters
         ----------
@@ -330,7 +330,7 @@ class PosteriorSystem:
         Returns
         -------
         numpy.ndarray
-            The deviations, shape ``(n, n_t)``.
+            The draws, shape ``(n, n_t)``.
         """
         n_rows = self.n_live if self._qr is None else self._qr.n_rows
         xi = rng.standard_normal((n_rows, n))
@@ -404,7 +404,7 @@ def _dependent_hard_rows(G_t: sp.csr_matrix, live: np.ndarray, hard_rows: np.nda
 
     The Gram is unweighted on purpose: weighted by σ_a², rows that differ
     only on low-σ edges look parallel and an exact pin would be lost. The
-    dense Gram is m_h² floats (≈ 280 MB for copper's ≈ 5,900 hard rows).
+    dense Gram is m_h² floats (8 bytes per pair of hard rows).
     Dropping the dependent rows keeps ``S_t`` non-singular with every kept
     hard row at exactly zero σ_c."""
     if hard_rows.size < 2:

@@ -13,11 +13,11 @@ literals, parsed and type-checked by the knob protocol (:mod:`pysuto.knobs`). A 
 frees its memory when it exits, which ADR 0045 measured one process does not do across
 points. A step's stdout and stderr go to ``<log_dir>/<label>_<step>.log``; the parent
 starts each child, which holds the stage lock of the data dir. The module never imports
-``scripts/`` or the cases (architecture.md, import direction): the parent and the child
+the application's scripts or the cases (architecture.md, import direction): the parent and the child
 resolve the case reference with the one resolver of :mod:`pysuto.case`.
 
-    base  = Chain.from_opt_run("opt_20261020_112726_2f451f31")
-    pipe  = Pipeline(steps=("imp", "const", "opt"), base=base, case="scripts/copper.py")
+    base  = Chain.from_opt_run("<opt run id>")
+    pipe  = Pipeline(steps=("imp", "const", "opt"), base=base, case="<case>")
     chain = pipe.run({"imp.P_PROP": 1.5, "const.P_PROP": 1.5}, label="p = 1.5")
 
 A chain can also start at Stage 1 and end at Stage 6: the steps are
@@ -30,7 +30,7 @@ Override keys are ``<stage>.<KNOB>``, after scikit-learn's ``step__param``. Knob
 must share one value across stages are listed in :data:`TIED`.
 
 A :class:`Sweep` runs a set of chains that differ only in knob values and records them
-as one resumable ``sweep`` run (#105), after scikit-learn's ``ParameterSampler`` and
+as one resumable ``sweep`` run, after scikit-learn's ``ParameterSampler`` and
 ``ParameterGrid``: a **random** sweep (the default) draws ``n_points`` from the axes'
 ranges with a seeded, scrambled Latin hypercube; a **grid** sweep runs every
 combination of the axes' listed values::
@@ -191,7 +191,7 @@ def split_key(key: str) -> tuple[str, str]:
     Raises
     ------
     KeyError
-        The key names no stage.
+        If the key names no stage.
     """
     stage, sep, knob = key.partition(".")
     if not sep or not knob:
@@ -204,7 +204,7 @@ class Pipeline:
 
     Parameters
     ----------
-    steps : tuple of str, default :data:`STEPS`
+    steps : tuple of str, default ``STEPS``
         The stages to run, a contiguous slice of :data:`ALL_STEPS`.
     base : Chain, optional
         The chain that the upstream of the first step comes from. Stages outside
@@ -212,15 +212,16 @@ class Pipeline:
         is ``feed`` needs none.
     cwd : str, optional
         The directory that ``data_dir``, ``config``, ``log_dir`` and ``run_dirs`` are
-        relative to; default the working directory.
+        relative to; None takes the working directory.
     log_dir : str, optional
         Where the stdout of each step is written, with the traceback of a failed step;
-        default ``<data_dir>/logs/pipeline`` (``data`` when ``data_dir`` is None),
+        None takes ``<data_dir>/logs/pipeline`` (``data`` when ``data_dir`` is None),
         relative to ``cwd``.
     run_dirs : mapping, optional
         For an imp or const step, the directory its run is written to and the next step
         reads it from, instead of ``<data_dir>/proc/<stage>``; a sweep's scratch store.
-        A stage outside ``steps`` is always read from ``<data_dir>/proc``: it is the base's.
+        A stage outside ``steps`` is always read from ``<data_dir>/proc``: it is the
+        base's.
     case : str
         The case reference that every step runs (the ``--case`` string, required): an
         alias, a dotted module or a file path. The pipeline resolves it once with
@@ -229,7 +230,8 @@ class Pipeline:
         the children receive that form.
     data_dir : str, optional
         The data root of every step, which holds ``proc/`` and ``input/``, relative to
-        ``cwd``; default ``data``. The file logs of the child go to ``<data_dir>/logs``.
+        ``cwd``; None takes ``data``. The file logs of the child go to
+        ``<data_dir>/logs``.
     config : str, optional
         A config whose ``pipeline.acc_id`` replaces the acc id of the case in the imp and
         const steps, the only stages that read one.
@@ -290,9 +292,9 @@ class Pipeline:
         Raises
         ------
         KeyError
-            A key names a stage outside the steps, or a step that takes no knobs.
+            If a key names a stage outside the steps, or a step that takes no knobs.
         ValueError
-            Tied knobs are not set together or not to one value.
+            If tied knobs are not set together or not to one value.
         """
         by_stage: dict = {s: {} for s in self.steps}
         for key, value in overrides.items():
@@ -462,6 +464,8 @@ def _tail(path: str, n: int = _TAIL_LINES) -> str:
 # Disk one run of each step writes, ``Step.run_gb`` (imp_20261019_165706_dd1ae143 80 MB,
 # const_20261019_170151_13460e94 851 MB, opt_20261020_112726_2f451f31 74 MB) and the
 # reserve a sweep leaves free; the pre-flight guard refuses a sweep that would not fit.
+#: The disk that one run of each step writes, in GB, keyed by step name; a step that
+#: writes none is absent.
 STEP_GB    = {s.name: s.run_gb for s in STEP_TABLE if s.run_gb}
 RESERVE_GB = 3.0
 MODES      = ("random", "grid")
@@ -520,6 +524,7 @@ class Axis:
 
     @property
     def is_list(self) -> bool:
+        """Whether the values are a list, not a distribution."""
         return isinstance(self.values, list)
 
     def sample(self, u: float):
@@ -682,7 +687,7 @@ class Sweep:
         Parameters
         ----------
         indices : sequence of int, optional
-            The points; default all.
+            The points; None takes all.
 
         Returns
         -------
@@ -716,7 +721,7 @@ class Sweep:
         Parameters
         ----------
         indices : sequence of int, optional
-            The points; default all.
+            The points; None takes all.
 
         Returns
         -------
@@ -762,7 +767,7 @@ class Sweep:
         Notes
         -----
         A new sweep is registered before its first point runs, with every point
-        ``pending``; the manifest is rewritten after each step. A point whose driver
+        ``pending``; the manifest is rewritten after each step. A point whose step
         fails is recorded ``failed`` with the output tail and the sweep goes on;
         nothing is retried or loosened. Within a sweep a step whose upstream runs and
         overrides an earlier point already ran reuses that run. ``resume`` continues
