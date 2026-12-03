@@ -77,7 +77,7 @@ nitpick_ignore              = [("py:func", "pysuto.constraints.activation.rows_a
 autosummary_generate        = False     # numpydoc loads autosummary; no stub pages
 numpydoc_show_class_members = False
 # Summary (one line), Parameters (entry, type, description) and Returns.
-numpydoc_validation_checks  = {"SS01", "SS06", "PR01", "PR04", "PR07", "RT01"}
+numpydoc_validation_checks  = {"GL08", "SS01", "SS06", "PR01", "PR04", "PR07", "RT01"}
 numpydoc_xref_param_type    = True
 # Words of a type line that name no object: they stay plain text.
 numpydoc_xref_ignore        = {

@@ -291,6 +291,14 @@ class EdgeCatalog:
 
     @cached_property
     def times(self) -> list:
+        """The distinct time labels of the catalog, in time order.
+
+        Returns
+        -------
+        list of str
+            Labels that read as integers come first, in numeric order; any other
+            label follows, in text order.
+        """
         return sorted(set(self.frame["time"].tolist()), key=_time_sort_key)
 
     @cached_property
