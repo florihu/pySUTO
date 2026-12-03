@@ -38,6 +38,15 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   runs its stage through the library call (`run_feed`, `run_imp`, `run_const`) and adds a
   multiple-choice prediction (exercises 1.2, 2.2 and 3.2, with `toy_score.check_1_2`,
   `check_2_2` and `check_3_2`). The chapters join `CONVERTED` (#206).
+- Chapters 04 to 06 of the tutorial follow the conventions and build their stages from the
+  library as a reader would: `Solver` with a `ClarabelBackend` at the toy's tolerances,
+  `KalmanUncProp` at its `BIND_TOL` and `RANK_TOL`, and `PSUT.from_opt_run`, with no
+  `ToyRun.stageN` call. A two-edge example comes before Eq. (2) and before Eq. (3). Chapter 04
+  asks the reader to commit a guess of the source with the planted error
+  (`toy_score.check_4_2` keeps it in `runs/guess.json`, `toy_score.read_guess` reads it).
+  Chapter 05 lists the edges that the non-negativity rows hold at zero. Chapter 06 names
+  Portua's mine a ghost flow and says where it comes from. Exercises 4.2, 5.2 and 6.2
+  are not recomputations (#207).
 - CI builds the documentation site strictly on every push (the `docs` job), and
   `.readthedocs.yaml` builds it on Read the Docs with the same command. `[project.urls]`,
   README.md and README_PYPI.md link the site (#322).

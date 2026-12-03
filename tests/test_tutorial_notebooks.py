@@ -30,7 +30,7 @@ PLOT_ID = re.compile(r"[\"']([A-Z]{2}-[A-Z]-\d+[a-z]?)[\"']")
 PLOTLY_MIME = "application/vnd.plotly.v1+json"
 # The chapters written to the conventions of ``docs/agents/tutorial-style.md`` (#205);
 # each chapter joins this set as it is converted, and the set ends as all eleven.
-CONVERTED = {0, 1, 2, 3, 9, 10}
+CONVERTED = {0, 1, 2, 3, 4, 5, 6, 9, 10}
 GOALS = re.compile(r"After this chapter you can")
 TIME_ESTIMATE = re.compile(r"\bAbout \d+ minutes?\b")
 OPENS_ON_STAGE = re.compile(r"^(Stage \d+|Chapter \d+) takes")
@@ -474,3 +474,34 @@ def test_chapter_10_types_the_command_turns_a_knob_and_comments_every_knob():
     knobs = [ln for ln in section.splitlines() if re.match(r"\s+[A-Z_]+:\s", ln)]
     assert len(knobs) == 11
     assert all("#" in ln for ln in knobs), [ln for ln in knobs if "#" not in ln]
+
+
+# The stages that chapters 04-06 build from the library, as the reader would (#207).
+INLINE_STAGES = {"04_solver": {"Solver", "ClarabelBackend"},
+                 "05_posterior": {"KalmanUncProp"},
+                 "06_psut_piot": {"from_opt_run"}}
+WRAPPERS = {"stage4", "stage5", "stage6", "run_stage4", "run_stage5", "run_stage6"}
+
+
+def _called(name: str) -> set:
+    nb = json.loads((TUTORIAL / f"{name}.ipynb").read_text(encoding="utf-8"))
+    return {c for cell in nb["cells"] if cell["cell_type"] == "code"
+            for tree in [_code(cell)] if tree is not None for c in _calls(tree)}
+
+
+@pytest.mark.parametrize("name", sorted(INLINE_STAGES))
+def test_a_stage_chapter_builds_its_stage_from_the_library_and_calls_no_wrapper(name):
+    called = _called(name)
+    assert INLINE_STAGES[name] <= called, (name, INLINE_STAGES[name] - called)
+    assert not called & WRAPPERS, (name, called & WRAPPERS)
+
+
+def test_chapter_04_names_the_guess_file_and_chapter_06_names_the_ghost_flow():
+    def prose(name):
+        nb = json.loads((TUTORIAL / f"{name}.ipynb").read_text(encoding="utf-8"))
+        return " ".join(_source(c) for c in nb["cells"] if c["cell_type"] == "markdown")
+
+    assert "guess.json" in prose("04_solver")
+    ghost = prose("06_psut_piot")
+    assert "ghost flow" in ghost.lower() and "chapter 08" in ghost.lower()
+    assert "almost nothing" not in ghost.lower()
