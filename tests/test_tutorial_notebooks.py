@@ -30,7 +30,7 @@ PLOT_ID = re.compile(r"[\"']([A-Z]{2}-[A-Z]-\d+[a-z]?)[\"']")
 PLOTLY_MIME = "application/vnd.plotly.v1+json"
 # The chapters written to the conventions of ``docs/agents/tutorial-style.md`` (#205);
 # each chapter joins this set as it is converted, and the set ends as all eleven.
-CONVERTED = {0}
+CONVERTED = {0, 9, 10}
 GOALS = re.compile(r"After this chapter you can")
 TIME_ESTIMATE = re.compile(r"\bAbout \d+ minutes?\b")
 OPENS_ON_STAGE = re.compile(r"^(Stage \d+|Chapter \d+) takes")
@@ -429,3 +429,47 @@ def test_an_unconverted_chapter_is_not_held_to_the_conventions():
     assert 3 not in CONVERTED
     assert convention_violations(json.loads(
         (TUTORIAL / "03_constraints.ipynb").read_text(encoding="utf-8"))["cells"])
+
+
+# =============================================================================
+# Chapters 09 and 10 (the bridge and a case of one's own)
+# =============================================================================
+
+def _cells(name: str) -> list:
+    return json.loads((TUTORIAL / name).read_text(encoding="utf-8"))["cells"]
+
+
+def _code_source(cells: list) -> str:
+    return "\n".join(_source(c) for c in cells if c["cell_type"] == "code")
+
+
+def test_chapter_09_reads_its_feed_from_a_table_and_calls_no_private_name_or_answer():
+    code = "\n".join(ln for ln in _code_source(_cells("09_bridge.ipynb")).splitlines()
+                     if not ln.lstrip().startswith(("%", "!")))
+    tree = ast.parse(code)
+    private = [n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)
+               and n.attr.startswith("_") and getattr(n.value, "id", "") in
+               ("toy", "toy_ext", "toy_world", "toy_score")]
+    assert private == []
+    assert not [c for c in _calls(tree) if c in ANSWER_HOOKS]
+    assert "values.csv" in code and "write_ministry" not in code
+
+
+def test_chapter_09_points_to_the_coproduct_the_sweeps_and_feedprep():
+    prose = " ".join(_source(c) for c in _cells("09_bridge.ipynb")
+                     if c["cell_type"] == "markdown")
+    for name in ("toy_coproduct", "pysuto.pipeline.Sweep", "pysuto.diag.sweep",
+                 "scripts/feedprep"):
+        assert name in prose
+
+
+def test_chapter_10_types_the_command_turns_a_knob_and_comments_every_knob():
+    cells = _cells("10_your_case.ipynb")
+    code = _code_source(cells)
+    assert "!python -m pysuto run --case ./my_case.py --data-dir" in code
+    assert re.search(r"!python -m pysuto const .*--set \w+=", code)
+    assert "toy_ext.run_case" not in code and "params_from_template" not in code
+    section = code[code.index("class MyConst"):code.index("%%writefile -a my_case.py")]
+    knobs = [ln for ln in section.splitlines() if re.match(r"\s+[A-Z_]+:\s", ln)]
+    assert len(knobs) == 11
+    assert all("#" in ln for ln in knobs), [ln for ln in knobs if "#" not in ln]

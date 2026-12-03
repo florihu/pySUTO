@@ -15,9 +15,10 @@ import inspect
 import textwrap
 
 import numpy as np
+import pandas as pd
 import pytest
 
-from pysuto.tutorial import toy, toy_ext, toy_world
+from pysuto.tutorial import toy, toy_ext, toy_score, toy_world
 from pysuto.impute.ledger import run_imputer
 from pysuto.registry import (ConstraintRunRegistry, DataFeedRegistry,
                              OptimRunRegistry)
@@ -233,3 +234,54 @@ def test_each_seam_example_is_under_25_lines_of_code():
             and isinstance(doc.value, ast.Constant) else node.body
         lines = {n for b in body for n in range(b.lineno, b.end_lineno + 1)}
         assert len(lines) < 25, (seam.__name__, len(lines))
+
+
+def test_the_ministry_table_is_a_registered_feed_of_the_bureaus_pedigree(tmp_path):
+    folder = toy_ext.write_ministry(tmp_path)
+    assert sorted(p.name for p in folder.iterdir()) == ["conc.xlsx", "meta.xlsx",
+                                                        "values.csv"]
+    table = pd.read_csv(folder / "values.csv", dtype={"Year": str})
+    assert list(zip(table["Region"], table["Year"])) == list(toy_world.BUREAU_GAPS)
+    assert (table["Unit"] == toy_world.BUREAU_UNIT).all()
+    assert "_truth" not in table.columns
+    truth = toy_world.truth(toy_world.SEED).set_index(toy_world.EDGE_KEY)["value"]
+    expected = np.array([truth.loc[(t, toy_world.CONTENT, "Smelting", r, "Metal", r)]
+                         for r, t in toy_world.BUREAU_GAPS])
+    cv  = toy_world.feed_metadata("bureau").to_pedigree_scores().total_cv()
+    eps = np.random.default_rng([toy_world.SEED, 4]).standard_normal(len(expected))
+    assert np.allclose(table["Value"], expected * (1 + cv * eps), rtol=1e-12)
+    sheets = pd.read_excel(folder / "conc.xlsx", sheet_name=None, dtype=str)
+    assert set(sheets) == {"sector_map", "region_map", "time_map", "valuation_map",
+                           "var_map"}
+    meta = pd.read_excel(folder / "meta.xlsx")
+    assert meta.loc[meta["Meta_name"] == "Feed_name", "Value"].iloc[0] == "ministry"
+    bureau = toy_world.feed_metadata("bureau")
+    assert meta.loc[meta["Meta_name"] == "Reliability", "Value"].iloc[0] \
+        == bureau.reliability
+
+
+def test_check_9_1_explains_every_option_and_rejects_a_wrong_one():
+    right = toy_score._ref_9_1()
+    assert right == "c"                  # the engine refuses a row that links two years
+    assert toy_score.check_9_1(right).startswith("✓ 9.1")
+    feedback = set()
+    for option in "ab":
+        with pytest.raises(AssertionError) as err:
+            toy_score.check_9_1(option)
+        feedback.add(str(err.value))
+    assert len(feedback) == 2
+    with pytest.raises(ValueError, match="'z'"):
+        toy_score.check_9_1("z")
+    assert "not attempted" in toy_score.check_9_1(...)
+    assert toy_score.solution("9.1").startswith("def _ref_9_1(")
+
+
+def test_the_engine_refuses_a_row_that_links_two_years():
+    """The fact behind exercise 9.1: its reference answer says no seam takes such a row."""
+    import scipy.sparse as sp
+    from pysuto.constraints.partition import partition_G_by_time
+    G = sp.csr_matrix(np.array([[1.0, 1.0]]))
+    meta = pd.DataFrame({"constraint_id": ["x"], "time": ["2001"]})
+    edges = pd.DataFrame({"time": ["2001", "2002"]})
+    with pytest.raises(ValueError):
+        partition_G_by_time(G, meta, edges, ["2001", "2002"])

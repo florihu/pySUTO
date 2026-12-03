@@ -108,6 +108,16 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   `json_dump`, `json_load`, `NpEncoder` (#262).
 
 ### Changed
+- Chapters 09 and 10 of the tutorial follow the chapter style. The Ministry feed of
+  chapter 09 reads a table that `toy_ext.write_ministry` writes, through `run_feed`, and the
+  chapter points to `toy_coproduct`, the knob sweeps and `scripts/feedprep/`. The case file
+  of chapter 10 imports nothing from `pysuto.tutorial`: its `stage1` hook uses the public
+  `acc_store`, `AccountingStructure.from_spec` and `run_feed`. The reader types the command
+  as a `!python -m pysuto run` cell, turns `SIGMA_A_CV_MIN` with `--set` on `const`, and
+  predicts which edge gives way when a second, poorer source disagrees with the gauge
+  (exercise 10.1). Exercise 9.1 asks which seam takes a row that links two years. The toy
+  chain is unchanged; the seams chain is identical on every array of `imp`, `const` and
+  `opt` (#209).
 - `docs/architecture.md` and `docs/workflow.md` describe the library for any case. The
   passages about copper, its sources and its numbers moved to the application README
   (`scripts/README.md`), the examples use the toy, and the scope check now covers both
@@ -172,6 +182,9 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   names of GLOSSARY.md "Stock-change leg" and "Defect". No alias stays (#347).
 
 ### Removed
+- Three helpers of `toy_ext`: `params_from_template`, `register_feeds` and `run_case`.
+  Chapter 10 now does their work with pandas, its own `stage1` hook and a `!` cell.
+  The check `check_10_1` moves to `toy_score` (#209).
 - The `--primary` flag of `python -m pysuto psut` and the `primary` parameter of
   `stages.run_psut`: `--set PRIMARY=VALUATION` is the one way to set the valuation the
   views default to, and `timesteps` moves up to the fourth positional parameter of
@@ -188,6 +201,8 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   `yearbook_common.py` (#265).
 
 ### Fixed
+- The input registry reads the label of a feed from `meta.xlsx` first. It no longer tries
+  `conc.xlsx`, which has no `Meta_name` column, so a registered feed logs no warning (#209).
 - A runtime without threads (Pyodide, the browser) solves each year of Stage 4 in a fresh
   Clarabel call, as the threaded solve does, and takes `n_workers` as 1. Where threads exist,
   the serial solve still reuses the KKT factorisation, so no run there changes. Before, the

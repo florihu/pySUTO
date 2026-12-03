@@ -1,131 +1,122 @@
-"""test_own_case.py — the helpers of chapter 10_your_case (#197, ``pysuto.tutorial.toy_ext``):
-a params family under the shipped template's header, a feed of one's own, Stage 1 of a case
-outside the package, and ``python -m pysuto run`` as a call."""
+"""test_own_case.py
+==================
+Chapter ``10_your_case``: the case that a reader writes outside the package. The test runs
+the code cells of the shipped notebook in a temporary folder, in order. It handles the
+two IPython forms the chapter uses (``%%writefile`` and a ``!`` command) itself, so the
+case runs through ``python -m pysuto`` as a child process, as it does in Jupyter. It then
+checks what the chapter teaches: the case file imports nothing from
+``pysuto.tutorial``, the two sources conflict, the exercise names the edge that gives way,
+and a knob turned with ``--set`` is recorded and moves the posterior.
+"""
 
 from __future__ import annotations
 
+import ast
 import json
+import re
+import subprocess
+import sys
+from pathlib import Path
 
-import pandas as pd
 import pytest
 
-from pysuto.feedpipe import FeedSpec
-from pysuto.registry import DataFeedRegistry
-from pysuto.tutorial import PACKAGE_DIR, toy_ext
+from pysuto.tutorial import PACKAGE_DIR, toy_score
 
-TEMPLATE = PACKAGE_DIR / "params_template.csv"
+NOTEBOOK = PACKAGE_DIR / "10_your_case.ipynb"
 
 
-def _frame(path) -> pd.DataFrame:
-    return pd.read_csv(path, sep=";", dtype=str, keep_default_na=False)
+def _code_cells() -> list:
+    cells = json.loads(NOTEBOOK.read_text(encoding="utf-8"))["cells"]
+    return ["".join(c["source"]) for c in cells if c["cell_type"] == "code"]
 
 
-def test_the_template_ships_beside_the_notebooks():
-    assert TEMPLATE.is_file()
-    assert TEMPLATE.read_text(encoding="utf-8").startswith("param_id;param_type;")
+def _bang(source: str, ns: dict) -> None:
+    """Run a cell that is one ``!`` command with this interpreter. Its ``{expr}`` parts are
+    evaluated in ``ns``, as IPython does; ``>`` is the shell's."""
+    line = source.splitlines()[0][1:]
+    line = re.sub(r"\{([^}]+)\}", lambda m: str(eval(m.group(1), ns)), line)
+    assert line.startswith("python ")
+    subprocess.run(f'"{sys.executable}" {line[len("python "):]}', shell=True, check=True)
 
 
-def test_a_family_keeps_the_templates_columns_and_none_of_its_examples(tmp_path):
-    rows = [{"param_id": "effmill", "param_type": "efficiency", "value_nominal": "0.9"}]
-    path = toy_ext.params_from_template(TEMPLATE, rows, tmp_path / "eff" / "params.csv")
-    frame = _frame(path)
-    header = TEMPLATE.read_text(encoding="utf-8").splitlines()[0].split(";")
-    assert list(frame.columns) == header
-    assert frame["param_id"].tolist() == ["effmill"]
-    assert frame.loc[0, "value_nominal"] == "0.9" and frame.loc[0, "source"] == ""
-    assert "#" not in path.read_text(encoding="utf-8")
+@pytest.fixture(scope="module")
+def chapter(tmp_path_factory):
+    """The notebook's code cells, run in a temporary folder; their namespace."""
+    folder = tmp_path_factory.mktemp("own_case")
+    (folder / "params_template.csv").write_bytes(
+        (PACKAGE_DIR / "params_template.csv").read_bytes())
+    ns: dict = {}
+    here = Path.cwd()
+    try:
+        import os
+        os.chdir(folder)
+        for source in _code_cells():
+            if "ToyRun(" in source:         # the record of the toy chain: no toy run here
+                continue
+            first = source.splitlines()[0]
+            if first.startswith("%%writefile"):
+                mode = "a" if " -a " in first else "w"
+                with open("my_case.py", mode, encoding="utf-8") as f:
+                    f.write("\n".join(source.splitlines()[1:]) + "\n")
+            elif first.startswith("!"):
+                _bang(source, ns)
+            else:
+                exec(compile(source, "<10_your_case>", "exec"), ns)
+    finally:
+        os.chdir(here)
+    ns["folder"] = folder
+    return ns
 
 
-def test_a_row_naming_a_column_the_template_lacks_raises_and_writes_nothing(tmp_path):
-    with pytest.raises(KeyError, match="agg"):
-        toy_ext.params_from_template(TEMPLATE, [{"param_id": "x", "agg": "true"}],
-                                     tmp_path / "params.csv")
-    assert not (tmp_path / "params.csv").exists()
+def test_the_case_file_imports_nothing_from_the_tutorial(chapter):
+    tree = ast.parse((chapter["folder"] / "my_case.py").read_text(encoding="utf-8"))
+    modules = [n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
+    modules += [a.name for n in ast.walk(tree) if isinstance(n, ast.Import)
+                for a in n.names]
+    assert modules and not [m for m in modules if m and "tutorial" in m]
+    assert all(m.split(".")[0] in {"__future__", "dataclasses", "typing", "pandas", "pysuto"}
+               for m in modules)
 
 
-ACC = {
-    "sectors": [{"name": "Deposit", "entity": "SB", "sub": "Raw", "role": "nature"},
-                {"name": "Mill", "entity": "Process"},
-                {"name": "Concentrate", "entity": "Flow"},
-                {"name": "Use", "entity": "SB", "sub": "Demand", "role": "final_demand"}],
-    "regions": ["Aland"],
-    "valuations": [{"name": "Gross", "role": "gross"}, {"name": "Content", "role": "content"}],
-    "times": ["2001", "2002"],
-    "supply": {"Mill": ["Concentrate"]},
-    "use": {"Deposit": ["Mill"], "Concentrate": ["Use"]},
-    "tradable": [],
-    "accounting": [{"from": "Process", "to": "Flow", "same_region": True},
-                   {"from": "Flow", "to": "SB", "same_region": False},
-                   {"from": "SB", "to": "Process", "same_region": True}],
-}
+def test_the_chain_runs_all_six_stages_from_the_command(chapter):
+    assert set(chapter["ids"]) == {"feed", "imp", "const", "opt", "uncprop", "psut"}
+    assert len(list((chapter["folder"] / "runs" / "my_case" / "logs" / "pipeline").iterdir())) == 6
 
 
-def _write_inputs(root) -> None:
-    acc = root / "input" / "acc" / "mycase" / "current"
-    feed = root / "input" / "feed" / "gauge" / "current"
-    acc.mkdir(parents=True)
-    feed.mkdir(parents=True)
-    (acc / "acc.json").write_text(json.dumps(ACC))
-    pd.DataFrame({"Year": ["2001", "2002"], "Region": "Aland", "Material": "ore feed",
-                  "Unit": "kt", "Value": [98.0, 103.5]}).to_csv(feed / "values.csv",
-                                                                 index=False)
-    tables = {"sector_map": (["ore feed"], ["Deposit"]), "region_map": (["Aland"], ["Aland"]),
-              "time_map": (["2001", "2002"], ["2001", "2002"]),
-              "valuation_map": (["kt"], ["Gross"])}
-    with pd.ExcelWriter(feed / "conc.xlsx") as xl:
-        for name, (src, root_) in tables.items():
-            key = name[:-4]
-            pd.DataFrame({f"src_{key}": src, f"root_{key}": root_}).to_excel(
-                xl, sheet_name=name, index=False)
-        pd.DataFrame([("Year", "src_time"), ("Material", "src_sector_from"),
-                      ("Region", "src_region_from"), ("Region", "src_region_to"),
-                      ("Unit", "src_valuation")], columns=["raw_var", "src_var"]
-                     ).to_excel(xl, sheet_name="var_map", index=False)
+def test_two_feeds_disagree_and_the_exercise_names_the_edge_that_gives_way(chapter):
+    folder, ids = chapter["folder"], chapter["ids"]
+    table = chapter["table"].set_index(["from_sector", "to_sector"])
+    change = table["change, %"].abs()
+    assert change.idxmax() == ("Concentrate", "Use")     # the meter's edge
+    assert round(change.max()) == 24 and change.drop(("Concentrate", "Use")).max() < 1
+    root = folder / "runs" / "my_case"
+    assert toy_score._ref_10_1(root, ids["opt"]) == "d"
+    assert toy_score.check_10_1(root, ids["opt"], "d").startswith("✓ 10.1")
+    feedback = set()
+    for option in "abc":
+        with pytest.raises(AssertionError) as err:
+            toy_score.check_10_1(root, ids["opt"], option)
+        feedback.add(str(err.value))
+    assert len(feedback) == 3
+    with pytest.raises(ValueError, match="'z'"):
+        toy_score.check_10_1(root, ids["opt"], "z")
+    assert "not attempted" in toy_score.check_10_1(root, ids["opt"], ...)
+    assert toy_score.solution("10.1").startswith("def _ref_10_1(")
 
 
-def _load_tables(path) -> dict:
-    return pd.read_excel(path, sheet_name=None, dtype=str)
+def test_a_knob_turned_with_set_is_recorded_and_moves_the_posterior(chapter):
+    root = chapter["folder"] / "runs" / "my_case"
 
+    def sidecar(stage, run_id):
+        return json.loads((root / "proc" / stage / run_id / "metadata.json").read_text())
 
-def test_register_feeds_builds_the_acc_and_runs_each_feed_spec_through_run_feed(tmp_path):
-    _write_inputs(tmp_path)
-    spec = FeedSpec("gauge", load_raw=lambda p: pd.read_csv(p, dtype={"Year": str}),
-                    load_tables=_load_tables)
-    ids = toy_ext.register_feeds(tmp_path, "mycase", [spec])
-    assert list(ids) == ["gauge"]
-    assert (tmp_path / "proc" / "acc" / "mycase").is_dir()
-    registry = DataFeedRegistry(odir=str(tmp_path / "proc" / "feed" / "registry"))
-    registry.load_index()
-    sidecar = registry.load_sidecar(ids["gauge"])
-    assert sidecar["label"] == "gauge"
-    assert sidecar["parents"]["inputs"]["acc"]["id"] == "mycase"
-
-
-def test_run_case_takes_a_path_and_returns_the_run_ids_the_command_printed(
-        tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "my_toy.py").write_text("from pysuto.tutorial.toy import CASE\n")
-    ids = toy_ext.run_case("./my_toy.py", "runs/my_toy", "--to", "imp")
-    assert set(ids) == {"feed", "imp", "const", "opt", "uncprop", "psut"}
-    assert ids["imp"].startswith("imp_") and ids["const"] == ""
-    sidecar = json.loads((tmp_path / "runs" / "my_toy" / "proc" / "imp" / ids["imp"]
-                          / "metadata.json").read_text())
-    source = sidecar["stage_config"]["case"]["case_source"]
-    assert source == f"path:{(tmp_path / 'my_toy.py').resolve()}"
-
-
-def test_run_case_raises_with_the_end_of_stderr_when_the_command_fails(
-        tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    with pytest.raises(RuntimeError, match="exited 2"):
-        toy_ext.run_case("./missing.py", "runs/x")
-
-
-def test_check_10_1_accepts_the_tables_value_to_one_percent_and_rejects_another():
-    table = pd.DataFrame({"period": ["2002"] * 2, "valuation": ["Content", "Gross"],
-                          "to_sector": ["Tailings"] * 2, "val": [0.155, 10.35]})
-    assert toy_ext.check_10_1(table, 0.1551).startswith("✓ 10.1")
-    with pytest.raises(AssertionError):
-        toy_ext.check_10_1(table, 0.17)
-    with pytest.raises(ValueError, match="found 0"):
-        toy_ext.check_10_1(table, 0.155, year="1999")
+    record = sidecar("const", chapter["const_id"])["stage_config"]
+    assert record["sigma_a_cv_min"] == 0.25 and record["overrides"] == {"SIGMA_A_CV_MIN": 0.25}
+    base = sidecar("const", chapter["ids"]["const"])["stage_config"]
+    assert base["sigma_a_cv_min"] == 0.001 and base["overrides"] == {}
+    knob = chapter["knob"]
+    gauge = ("Deposit", "Mill")
+    assert abs(knob.loc[gauge, "change, floor 0.25, %"]) \
+        > 5 * abs(knob.loc[gauge, "change, %"])
+    assert round(knob.loc[gauge, "change, floor 0.25, %"]) == -4
+    assert round(knob.loc[("Concentrate", "Use"), "change, floor 0.25, %"]) == 19

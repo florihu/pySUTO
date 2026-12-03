@@ -14,8 +14,8 @@ Every chapter opens with one markdown cell. It holds, in this order:
 2. One plain sentence that says what the chapter is for, in words a newcomer knows. It comes before any "Stage N takes ..." sentence. **(test)**
 3. Learning goals, as the list "After this chapter you can:" with two to four items. **(test)**
 4. A time estimate: "**Time:** About N minutes." **(test)**
-5. A breadcrumb of six items joined by arrows, with the chapter's own item in bold: `You are here: Stage 3 of 6: feeds → prior → **rows** → QP → posterior → PSUT`. Chapter 00 writes "before the pipeline" and bolds `the world`. **(test)**
-6. The sentence "Stage N takes ... and returns ..." closes the header cell.
+5. A breadcrumb of six items joined by arrows, with the chapter's own item in bold: `You are here: Stage 3 of 6: feeds → prior → **rows** → QP → posterior → PSUT`. A chapter outside the six stages adds a seventh item: chapter 00 writes "before the pipeline: **the world**" in front of the six, and chapters 09 and 10 write "after the pipeline: **the bridge**" and "after the pipeline: **your case**" behind them. **(test)**
+6. The sentence "Stage N takes ... and returns ..." closes the header cell. A chapter outside the six stages writes "Chapter NN takes ... and returns ...".
 
 The pipeline figure of chapter 00 (`pipeline.svg`, drawn by `tools/draw_pipeline.py`) shows the same six items. Do not draw a second figure.
 

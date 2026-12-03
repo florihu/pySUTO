@@ -28,23 +28,14 @@ The bridge
 ----------
 The three seams a user extends, each a few lines: :class:`ScrapShareSeed` (a
 ``BaseImputer``), :class:`NetStockRow` (a ``BaseConstraintBuilder``) and
-:func:`fourth_feed` (a synthetic feed through the Stage 1 API). The posterior-propagator
-seam is described by the notebook, not coded.
-
-Your own case
--------------
-The helpers of ``10_your_case`` (#197): :func:`params_from_template` (a params family
-under the shipped template's header), :func:`register_feeds` (the acc built from its
-registered spec, the feeds run through ``run_feed``) and :func:`run_case`
-(``python -m pysuto run`` as a call).
+:func:`fourth_feed` (a feed that Stage 1 reads from a table, through ``run_feed``;
+:func:`write_ministry` writes the table). The posterior-propagator seam is described by
+the notebook, not coded.
 """
 
 from __future__ import annotations
 
-import csv
 import dataclasses
-import subprocess
-import sys
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -53,17 +44,12 @@ import pandas as pd
 import scipy.sparse as sp
 
 from pysuto._conditioning import condition_prior
-from pysuto import acc_store
-from pysuto.acc import AccountingStructure, read_acc_spec_dir
-from pysuto.acc_store import write_build_record
 from pysuto.tutorial import toy, toy_score, toy_world
 from pysuto.clarabel_backend import ClarabelBackend
 from pysuto.constraints import BaseConstraintBuilder, ConstraintBlock, anchors
 from pysuto.constraints.naming import ROW_META_COLS, build_constraint_id
 from pysuto.impute import BaseImputer
-from pysuto.input_registry import InputRegistries
 from pysuto.feedpipe import FeedSpec, run_feed
-from pysuto.pipeline import ALL_STEPS
 from pysuto.registry import ConstraintRunRegistry, ImputationRunRegistry, OptimRunRegistry
 from pysuto.solver import Solver
 
@@ -410,28 +396,70 @@ class NetStockRow(BaseConstraintBuilder):
         return ConstraintBlock(G, np.zeros(m), np.full(m, self.sigma), meta)
 
 
-def fourth_feed(run: toy.ToyRun, label: str = "toy_ministry",
-                seed: int = toy_world.SEED) -> str:
-    """Seam 3: a synthetic fourth feed through the Stage 1 API. The *Ministry* reports
-    the smelters' refined output (content) in exactly the two region-years the Bureau did
-    not publish, noisy at the Bureau's pedigree. Returns its feed run id."""
+def write_ministry(run_root, seed: int = toy_world.SEED) -> Path:
+    """Write the Ministry's table as the three files of a registered feed.
+
+    The *Ministry* reports the smelters' refined output (content) in exactly the two
+    region-years the Bureau did not publish, noisy at the Bureau's pedigree. The files go
+    to ``<run_root>/input/feed/ministry/current/``, the layout of a feed a user registers:
+    ``values.csv`` (the raw table, in the Ministry's vocabulary), ``conc.xlsx`` (one sheet
+    for each concordance map) and ``meta.xlsx`` (the pedigree scores). The values are
+    drawn from the toy's ground truth here, so that a notebook reads a table and never the
+    truth.
+
+    Parameters
+    ----------
+    run_root : str or path-like
+        The data dir.
+    seed : int, default ``toy_world.SEED``
+        The seed of the truth and of the noise.
+
+    Returns
+    -------
+    pathlib.Path
+        The folder of the three files.
+    """
     truth = toy_world.truth(seed).set_index(toy_world.EDGE_KEY)["value"]
-    rows = [(t, r, "smelter", "refined",
+    rows = [(t, r, "smelter", "refined", toy_world.BUREAU_UNIT,
              float(truth.loc[(t, toy_world.CONTENT, "Smelting", r, "Metal", r)]))
             for r, t in toy_world.BUREAU_GAPS]
-    raw = pd.DataFrame(rows, columns=["Year", "Region", "Process", "Item", "_truth"]
-                       ).assign(Unit=toy_world.BUREAU_UNIT)
+    raw = pd.DataFrame(rows, columns=["Year", "Region", "Process", "Item", "Unit",
+                                      "_truth"])
     meta = dataclasses.replace(toy_world.feed_metadata("bureau"), feed_name="ministry")
     eps = np.random.default_rng([seed, 4]).standard_normal(len(raw))
-    cv  = meta.to_pedigree_scores().total_cv()
-    raw = raw.assign(Value=raw.pop("_truth") * (1 + cv * eps))
-    feed = toy_world.SyntheticFeed("ministry", raw, toy_world.concordance_maps(
+    raw = raw.assign(Value=raw.pop("_truth")
+                     * (1 + meta.to_pedigree_scores().total_cv() * eps))
+    maps = toy_world.concordance_maps(
         {"smelter": "Smelting", "refined": "Metal"}, {r: r for r in toy_world.REGIONS},
         {toy_world.BUREAU_UNIT: toy_world.CONTENT},
         [("Year", "src_time"), ("Unit", "src_valuation"), ("Region", "src_region_from"),
          ("Region", "src_region_to"), ("Process", "src_sector_from"),
-         ("Item", "src_sector_to")]), meta)
-    return run.register_feed(feed, label, seed)
+         ("Item", "src_sector_to")])
+    scores = {"Reliability": meta.reliability, "Completeness": meta.completeness,
+              "Temporal_correlation": meta.temporal_correlation,
+              "Geographical_correlation": meta.geographical_correlation,
+              "Other_correlation": meta.other_correlation}
+    sheet = pd.DataFrame({"Grouping": "Unc", "Meta_name": list(scores),
+                          "Value": list(scores.values())})
+    sheet.loc[len(sheet)] = ["Ident.", "Feed_name", "ministry"]
+    folder = toy_world.run_tree(run_root)["input"] / "feed" / "ministry" / "current"
+    folder.mkdir(parents=True, exist_ok=True)
+    raw.to_csv(folder / "values.csv", index=False)
+    with pd.ExcelWriter(folder / "conc.xlsx") as xl:
+        for name, table in maps.items():
+            table.to_excel(xl, sheet_name=name[:-3], index=False)
+    sheet.to_excel(folder / "meta.xlsx", index=False)
+    return folder
+
+
+def fourth_feed(run: toy.ToyRun, seed: int = toy_world.SEED) -> str:
+    """Seam 3: a fourth feed that Stage 1 reads from a table. :func:`write_ministry`
+    writes the Ministry's three files; a ``FeedSpec`` names how to load them and
+    ``run_feed`` registers the feed run. Returns its feed run id."""
+    write_ministry(run.root, seed)
+    spec = FeedSpec("ministry", load_raw=lambda p: pd.read_csv(p, dtype={"Year": str}),
+                    load_tables=lambda p: pd.read_excel(p, sheet_name=None, dtype=str))
+    return run_feed(spec, acc_id=run.case.acc_id, data_dir=str(run.root), diag=False).run_id
 
 
 def run_seams(run: toy.ToyRun, base: Optional[dict] = None,
@@ -442,7 +470,7 @@ def run_seams(run: toy.ToyRun, base: Optional[dict] = None,
     ``n_seeded`` the edges the seed wrote."""
     base  = base or base_ids(run)
     feeds = run.feed_run_ids(base["imp"])
-    feeds["ministry"] = fourth_feed(run, f"{label}_ministry")
+    feeds["ministry"] = fourth_feed(run)
     spec = dataclasses.replace(
         toy.CASE.imp, terminal=lambda ctx: [ScrapShareSeed()] + toy.terminal(ctx))
     case = dataclasses.replace(
@@ -454,96 +482,3 @@ def run_seams(run: toy.ToyRun, base: Optional[dict] = None,
         runs["imp"]).imputation_log.as_dataframe()
     return {"runs": {"feed": feeds, **runs},
             "n_seeded": int((log["imputer_id"] == "scrap_seed").sum())}
-
-
-# =============================================================================
-# Your own case (#197): the helpers of chapter 10
-# =============================================================================
-# A case outside the package needs three things its author does not want to type out:
-# a params family in the template's schema, a feed with its concordance maps, and a
-# Stage 1 that builds the acc from the registered spec and registers the feeds.
-
-def params_from_template(template, rows: "list[dict]", dest) -> Path:
-    """Write ``rows`` as a params family under the header of ``template``.
-
-    ``template`` is the shipped ``params_template.csv`` (``;``-separated; its ``#`` lines
-    are the column reference and two worked examples). The copy keeps the template's
-    columns and delimiter, and none of its examples: a row names columns of the template,
-    every other column is left blank.
-
-    Raises
-    ------
-    KeyError
-        A row names a column the template does not have; nothing is written.
-    """
-    lines = [ln for ln in Path(template).read_text(encoding="utf-8").splitlines()
-             if ln.strip() and not ln.startswith("#")]
-    columns = lines[0].split(";")
-    for row in rows:
-        unknown = sorted(set(row) - set(columns))
-        if unknown:
-            raise KeyError(f"{unknown} are not columns of {template}; its columns are "
-                           f"{';'.join(columns)}")
-    dest = Path(dest)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    with dest.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, columns, delimiter=";", lineterminator="\n")
-        writer.writeheader()
-        writer.writerows({c: row.get(c, "") for c in columns} for row in rows)
-    return dest
-
-
-def register_feeds(data_dir, acc_id: str, specs: "list[FeedSpec]") -> "dict[str, str]":
-    """Stage 1 of a case of your own, through the public API: build the accounting
-    structure from the acc spec registered under ``<data_dir>/input/acc/<acc_id>`` (the
-    structure and its build record go to ``<data_dir>/proc/acc``), then run each
-    :class:`~pysuto.feedpipe.FeedSpec` through :func:`~pysuto.feedpipe.run_feed`, which
-    reads the feed's registered ``values.csv``, ``conc.xlsx`` and ``meta.xlsx``.
-    Returns ``{feed_id: feed_run_id}``."""
-    data_dir  = Path(data_dir)
-    inputs    = InputRegistries.initialize(root=str(data_dir / "input"))
-    acc_dir   = data_dir / "proc" / "acc"
-    spec      = read_acc_spec_dir(inputs.acc.resolve(acc_id))
-    acc_store.save(AccountingStructure.from_spec(spec, acc_id, storage_dir=str(acc_dir)))
-    write_build_record(str(acc_dir), inputs.acc.entry(acc_id))
-    return {s.feed_id: run_feed(s, acc_id=acc_id, data_dir=str(data_dir),
-                                diag=False).run_id for s in specs}
-
-
-def run_case(case: str, data_dir, *args: str) -> "dict[str, str]":
-    """Run ``python -m pysuto run --case <case> --data-dir <data_dir> <args>`` with this
-    interpreter, from the current working directory, and return ``{stage: run id}`` from
-    its stdout. The log lines it also prints are skipped; ``feed`` holds the feed run ids
-    as the command prints them, and a stage the command did not run maps to ``""``.
-    ``case`` is anything ``--case`` takes: an alias, a module or a path such as
-    ``./my_case.py``.
-
-    Raises
-    ------
-    RuntimeError
-        The command exited non-zero; the message carries the end of its stderr.
-    """
-    cmd = [sys.executable, "-m", "pysuto", "run", "--case", str(case),
-           "--data-dir", str(data_dir), *args]
-    done = subprocess.run(cmd, capture_output=True, text=True,
-                          encoding="utf-8")
-    if done.returncode:
-        tail = "\n".join(done.stderr.strip().splitlines()[-12:])
-        raise RuntimeError(f"`python -m pysuto run --case {case}` exited "
-                           f"{done.returncode}:\n{tail}")
-    lines = [ln.split(None, 1) + [""] for ln in done.stdout.splitlines() if ln.strip()]
-    printed = {ln[0]: ln[1].strip() for ln in lines if ln[0] in ALL_STEPS}
-    return {step: printed.get(step, "") for step in ALL_STEPS}
-
-
-def check_10_1(table: pd.DataFrame, tailings: float, year: str = "2002") -> str:
-    """Exercise 10.1: the ``Content`` the Mill books into ``Tailings`` in ``year``, read
-    from a PSUT table, to 1 %."""
-    rows = table[(table["period"] == year) & (table["valuation"] == toy_world.CONTENT)
-                 & (table["to_sector"] == "Tailings")]
-    if len(rows) != 1:
-        raise ValueError(f"expected one Mill → Tailings row in {year}, found {len(rows)}")
-    expected = float(rows["val"].iloc[0])
-    toy_score.assert_close(tailings, expected, f"Mill → Tailings {year}", rtol=1e-2)
-    unit = toy_world.UNITS[toy_world.CONTENT]
-    return f"✓ 10.1  Mill → Tailings {year}: {expected:.3f} {unit}"
