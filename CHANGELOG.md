@@ -14,6 +14,10 @@ Stage 5 now also stores each year's `lower_bound` and `keep` (#256). The check c
 the milestone are in `docs/rep/` (the architecture-fixes check REP).
 
 ### Added
+- The public names of Stages 4 and 5 and of the drivers (`knobs`, `stages`, `compare`,
+  `pipeline`, `layout`, `steps`, `commands`, `period`, `optrun`, `solver`, `qp`,
+  `clarabel_backend`, `uncprop`, `posterior`) carry numpy docstrings that pass the API
+  check, so the unit's exclusion file holds only its two constants (#328).
 - CI builds the documentation site strictly on every push (the `docs` job), and
   `.readthedocs.yaml` builds it on Read the Docs with the same command. `[project.urls]`,
   README.md and README_PYPI.md link the site (#322).

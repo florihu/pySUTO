@@ -78,10 +78,26 @@ class RowLayout:
 
 
 def row_layout(sense, is_hard) -> RowLayout:
-    """Realise per-row ``sense`` / ``is_hard`` arrays as a :class:`RowLayout`.
+    """Realise per-row ``sense`` and ``is_hard`` arrays as a ``RowLayout``.
 
-    Raises ``NotImplementedError`` on a soft ``le`` row (no builder emits one),
-    ``ValueError`` on an unknown ``sense``.
+    Parameters
+    ----------
+    sense : array-like of str
+        The sense of each row, ``SENSE_EQ`` or ``SENSE_LE``.
+    is_hard : array-like of bool
+        Whether each row is hard.
+
+    Returns
+    -------
+    ``RowLayout``
+        The row permutation and the group sizes.
+
+    Raises
+    ------
+    NotImplementedError
+        A soft ``le`` row (no builder emits one).
+    ValueError
+        An unknown ``sense``.
     """
     sense   = np.asarray(sense)
     is_hard = np.asarray(is_hard).astype(bool)
@@ -111,8 +127,23 @@ def row_layout(sense, is_hard) -> RowLayout:
 
 
 def free_rows(sense, is_hard) -> np.ndarray:
-    """Mask of the soft rows: equalities that are not hard (the rows with a slack ε and
-    a σ_c in the objective). :func:`row_layout` refuses any other non-hard row."""
+    """Return the mask of the soft rows.
+
+    A soft row is an equality that is not hard: it has a slack ε and a σ_c in the
+    objective. :func:`row_layout` refuses any other non-hard row.
+
+    Parameters
+    ----------
+    sense : array-like of str
+        The sense of each row.
+    is_hard : array-like of bool
+        Whether each row is hard.
+
+    Returns
+    -------
+    numpy.ndarray
+        Boolean mask over the rows.
+    """
     return (np.asarray(sense) == SENSE_EQ) & ~np.asarray(is_hard).astype(bool)
 
 
@@ -122,10 +153,22 @@ def free_rows(sense, is_hard) -> np.ndarray:
 
 @dataclass(frozen=True)
 class PeriodSolution:
-    """A period's answer in the orchestrator's terms, all year-local: ``F`` over the
-    period's edges; ``eps`` per soft row (QP row order); ``c_star`` = c + ε and
-    ``residuals`` = G·F − c over the period's rows (original row order); ``objective``
-    in the flows convention, J − Σ(a_prior/σ_a)², whichever ``qp_variables`` solved."""
+    """A period's answer in the orchestrator's terms, all year-local.
+
+    Parameters
+    ----------
+    F : numpy.ndarray
+        The flows over the period's edges.
+    eps : numpy.ndarray
+        The slack ε of each soft row, in QP row order.
+    c_star : numpy.ndarray
+        ``c + ε`` over the period's rows, in original row order.
+    residuals : numpy.ndarray
+        ``G·F − c`` over the period's rows, in original row order.
+    objective : float
+        The objective in the flows convention, ``J − Σ(a_prior/σ_a)²``, whichever
+        ``qp_variables`` solved.
+    """
     F:         np.ndarray
     eps:       np.ndarray
     c_star:    np.ndarray
@@ -137,9 +180,19 @@ class PeriodSolution:
 class PeriodProblem:
     """One period's neutral QP for one prior, and what reads its answer back.
 
-    ``a_shift`` is what the backend's variables ``x = [a − a_shift; ε]`` are measured
-    from (0 for ``flows``, ``a_prior`` for ``defects``); ``objective_offset`` moves
-    the backend's cost back to the flows convention.
+    Parameters
+    ----------
+    qp : QPProblem
+        The solver-neutral QP.
+    a_prior : numpy.ndarray
+        The prior mean over the period's edges.
+    period : PeriodQP
+        The period that formulated the QP.
+    a_shift : numpy.ndarray
+        What the backend's variables ``x = [a − a_shift; ε]`` are measured from: 0 for
+        ``flows``, ``a_prior`` for ``defects``.
+    objective_offset : float
+        The constant that moves the backend's cost back to the flows convention.
     """
     qp:               QPProblem
     a_prior:          np.ndarray
@@ -148,7 +201,20 @@ class PeriodProblem:
     objective_offset: float
 
     def read_back(self, x: np.ndarray, objective: float) -> PeriodSolution:
-        """Period-local arrays from the backend's ``x`` and cost."""
+        """Turn the backend's answer into period-local arrays.
+
+        Parameters
+        ----------
+        x : numpy.ndarray
+            The backend's solution vector ``[a − a_shift; ε]``.
+        objective : float
+            The backend's cost.
+
+        Returns
+        -------
+        PeriodSolution
+            The flows, slacks, residuals and objective of the period.
+        """
         p = self.period
         n_a, n_slack = self.qp.n_a, self.qp.n_eps
         F   = self.a_shift + x[:n_a]
@@ -171,31 +237,45 @@ class PeriodProblem:
 # ============================================================================
 
 class PeriodQP:
-    """Period ``label`` of a constraint run: its rows and edges selected once, σ
-    conditioned once.
+    """The rows, edges and QP of one period of a constraint run.
+
+    The rows and edges are selected once and σ is conditioned once.
 
     Parameters
     ----------
-    run:
+    run : ConstraintRun
         A block-path :class:`~pysuto.constraints.ConstraintRun` (``G_blocks`` set).
-    label:
-        The period's label (a string, a key of ``run.edge_cols_by_t``).
-    conditioning:
-        The σ floors; conditions σ_a here and σ_c of the soft rows on first use.
-    prior:
-        ``conditioning.prior_of(run)``, when the caller has conditioned it once for
-        every period (the ceiling is a global maximum). ``None`` conditions it here.
-    qp_variables:
-        ``"flows"`` solves for ``a``; ``"defects"`` for ``d = a − a_prior`` (same P and
-        A, ``q = 0``, ``b = c − G·a_prior``).
+    label : str
+        The period's label, a key of ``run.edge_cols_by_t``.
+    conditioning : ``Conditioning``
+        The σ floors; they condition σ_a here and σ_c of the soft rows on first use.
+    prior : tuple, optional
+        ``conditioning.prior_of(run)``, when the caller has conditioned it once for every
+        period (the ceiling is a global maximum). None conditions it here.
+    qp_variables : {"flows", "defects"}, default "flows"
+        ``"flows"`` solves for ``a``; ``"defects"`` solves for ``d = a − a_prior``
+        (same P and A, ``q = 0``, ``b = c − G·a_prior``).
 
-    Attributes (year-local, read-only)
-    ----------------------------------
-    cols, rows : global edge columns and constraint rows of the period.
-    G, c       : the period's block (CSR) and right-hand side, over ``rows`` × ``cols``.
-    sigma_a    : conditioned σ_a over ``cols``.
-    a_seed     : conditioned cold prior mean ``f_agg`` over ``cols``.
-    layout     : the :class:`RowLayout` of ``rows`` (refuses a soft ``≤`` row on use).
+    Attributes
+    ----------
+    cols : numpy.ndarray
+        The global edge columns of the period.
+    rows : numpy.ndarray
+        The global constraint rows of the period.
+    G : scipy.sparse.csr_matrix
+        The period's block over ``rows`` × ``cols``.
+    c : numpy.ndarray
+        The right-hand side over ``rows``.
+    sigma_a : numpy.ndarray
+        The conditioned σ_a over ``cols``.
+    a_seed : numpy.ndarray
+        The conditioned cold prior mean ``f_agg`` over ``cols``.
+    layout : ``RowLayout``
+        The layout of ``rows``; it refuses a soft ``≤`` row on use.
+
+    Notes
+    -----
+    The attributes are year-local and read-only.
     """
 
     def __init__(
@@ -250,8 +330,18 @@ class PeriodQP:
     # ------------------------------------------------------------------
 
     def formulate(self, a_prior: Optional[np.ndarray] = None) -> PeriodProblem:
-        """The period's neutral QP over ``x = [a − a_shift; ε]`` for the prior mean
-        ``a_prior`` (default: the cold seed ``a_seed``)."""
+        """Formulate the period's neutral QP over ``x = [a − a_shift; ε]``.
+
+        Parameters
+        ----------
+        a_prior : numpy.ndarray, optional
+            The prior mean over ``cols``; default the cold seed ``a_seed``.
+
+        Returns
+        -------
+        PeriodProblem
+            The QP with what reads its answer back.
+        """
         a_prior_t = self.a_seed.copy() if a_prior is None else a_prior
         layout    = self.layout
         perm      = layout.perm
@@ -299,12 +389,18 @@ class PeriodQP:
     # ------------------------------------------------------------------
 
     def probe(self) -> QPProblem:
-        """The feasibility-only QP ``min ½ ‖a‖²`` (``P = _PROBE_DIAG·I``, ``q = 0``) on
-        the period's hard rows and its edges' flow bounds ``a ≤ u``, ``−a ≤ −l`` (the
-        probe-only bounds, the zero pin and the prior box, are part of ``u`` and ``l``).
+        """Return the feasibility-only QP of the period.
 
-        The tiny diagonal keeps the backend happy with a strictly PSD P; it does not
-        affect feasibility detection.
+        The QP is ``min ½ ‖a‖²`` (``P = _PROBE_DIAG·I``, ``q = 0``) on the period's hard
+        rows and its edges' flow bounds ``a ≤ u``, ``−a ≤ −l``. The probe-only bounds, the
+        zero pin and the prior box, are part of ``u`` and ``l``. The tiny diagonal keeps P
+        strictly positive definite for the backend and does not affect feasibility
+        detection.
+
+        Returns
+        -------
+        QPProblem
+            The QP, with ``feasibility_only`` set.
         """
         layout = self.layout
         n_a    = self.G.shape[1]
@@ -325,8 +421,21 @@ class PeriodQP:
         )
 
     def explain_infeasible(self, x) -> str:
-        """The hard rows with the largest ``|G·a − c|`` at the point ``x`` the probe
-        returned: a hint, not the conflicting set."""
+        """Name the hard rows with the largest ``|G·a − c|`` at a probe point.
+
+        The result is a hint, not the conflicting set.
+
+        Parameters
+        ----------
+        x : array-like
+            The point that the probe returned.
+
+        Returns
+        -------
+        str
+            The five worst rows with their constraint id and residual, or a note that no
+            diagnostic is available.
+        """
         try:
             x = np.asarray(x)
             n_a = self.G.shape[1]
@@ -348,19 +457,33 @@ class PeriodQP:
     # ------------------------------------------------------------------
 
     def score(self, F: np.ndarray, a_prior: Optional[np.ndarray] = None) -> dict:
-        """Score a year-local posterior ``F`` (over ``cols``) under this period's QP.
+        """Score a year-local posterior under this period's QP.
 
-        Returns ``J = Σ((F − a_prior)/σ_a)² + Σ_free((G·F − c)/σ_c)²`` as ``total`` —
-        the defects form's cost, and the flows form's ``objective`` plus
-        ``Σ(a_prior/σ_a)²`` — split by family as the objective decomposition splits it:
-        ``edges`` (defects), ``sum_rows`` (free ``type == "sum"`` rows), ``soft_ratios``
-        (free ``type == "ratio"`` rows) and ``other_soft`` (any other free row).
-        ``a_prior`` defaults to the cold seed.
+        ``total`` is ``J = Σ((F − a_prior)/σ_a)² + Σ_free((G·F − c)/σ_c)²``: the cost of
+        the defects form, and the ``objective`` of the flows form plus ``Σ(a_prior/σ_a)²``.
+        A posterior from a QP with other hard rows can breach the hard rows of this
+        period; ``J`` is then not a comparison at a feasible point.
 
-        ``max_hard_violation`` (kt) is the largest breach of the period's hard rows by
-        ``F`` — ``|G·F − c|`` on hard equality rows, ``max(0, G·F − c)`` on ``le`` rows.
-        A posterior from a QP with other hard rows can break these; ``J`` is then not a
-        comparison at a feasible point.
+        Parameters
+        ----------
+        F : numpy.ndarray
+            The posterior flows over ``cols``.
+        a_prior : numpy.ndarray, optional
+            The prior mean over ``cols``; default the cold seed ``a_seed``.
+
+        Returns
+        -------
+        dict
+            ``total`` and its parts: ``edges`` (the defects), ``sum_rows`` (free
+            ``type == "sum"`` rows), ``soft_ratios`` (free ``type == "ratio"`` rows) and
+            ``other_soft`` (any other free row). ``max_hard_violation`` (kt) is the
+            largest breach of a hard row: ``|G·F − c|`` on an equality row,
+            ``max(0, G·F − c)`` on a ``le`` row.
+
+        Raises
+        ------
+        ValueError
+            ``F`` does not have one value per edge of the period.
         """
         F = np.asarray(F, dtype=float)
         if F.shape != self.cols.shape:

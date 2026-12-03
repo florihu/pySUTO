@@ -14,9 +14,17 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class DataLayout:
-    """The tree under a ``data_dir``: ``proc/<stage>/`` run stores, ``input/`` registries,
-    ``logs/``. Paths are not knobs (ADR 0045): every stage takes the ``data_dir`` and
-    derives them here."""
+    """The directory tree under a data directory.
+
+    ``proc/<stage>/`` holds the run stores, ``input/`` the registries and ``logs/`` the
+    logs. Paths are not knobs (ADR 0045): every stage takes the data directory and
+    derives its paths here.
+
+    Parameters
+    ----------
+    data_dir : str
+        The root of the tree.
+    """
     data_dir: str
 
     @property
@@ -36,5 +44,16 @@ class DataLayout:
         return os.path.join(self.proc, "feed", "registry")
 
     def stage_dir(self, stage: str) -> str:
-        """``<data_dir>/proc/<stage>``: the run store of a stage (also ``acc``)."""
+        """Return the run store of a stage.
+
+        Parameters
+        ----------
+        stage : str
+            The stage name; ``acc`` is also valid.
+
+        Returns
+        -------
+        str
+            ``<data_dir>/proc/<stage>``.
+        """
         return os.path.join(self.proc, stage)

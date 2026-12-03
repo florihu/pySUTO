@@ -121,10 +121,22 @@ def feed_name(run_id: str) -> str:
 
 
 def lineage(data_dir: str, leaves) -> dict:
-    """The chain a set of leaf run ids implies, as ``{stage: [run ids]}``.
+    """Return the chain that a set of leaf run ids implies.
 
     Walks ``parents.upstream`` from each leaf to its feeds. Every stage but ``feed`` holds
     one run; two different runs of one stage raise :class:`CompareError`.
+
+    Parameters
+    ----------
+    data_dir : str
+        The data directory that holds ``proc/``.
+    leaves : iterable of str
+        The leaf run ids; each implies itself and its ancestors.
+
+    Returns
+    -------
+    dict
+        ``{stage: [run ids]}``.
     """
     chain: dict = {}
     todo = list(leaves)
@@ -206,7 +218,19 @@ def _mismatch(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def first_difference(a: np.ndarray, b: np.ndarray):
-    """``None`` when identical, else a one-line reason (dtype, shape or first index)."""
+    """Return None when two arrays are identical, else a one-line reason.
+
+    Parameters
+    ----------
+    a, b : numpy.ndarray
+        The arrays; NaN in the same positions counts as equal and no tolerance applies.
+
+    Returns
+    -------
+    str or None
+        None if the dtype, shape, NaN positions and values agree. Otherwise the dtype or
+        shape that differs, or the first differing index and the count of differences.
+    """
     if a.dtype != b.dtype:
         return f"dtype {a.dtype} vs {b.dtype}"
     if a.shape != b.shape:
@@ -315,7 +339,28 @@ def _by_feed_name(run_ids) -> dict:
 
 
 def compare_chains(data_dir: str, base, new) -> Report:
-    """Compare the chains implied by the leaf run ids ``base`` and ``new``."""
+    """Compare the chains that the leaf run ids ``base`` and ``new`` imply.
+
+    The chains are paired stage by stage, feed runs by their feed name. A stage that only
+    one chain has is listed as skipped, not as a difference.
+
+    Parameters
+    ----------
+    data_dir : str
+        The data directory that holds ``proc/``.
+    base, new : iterable of str
+        The leaf run ids of the reference chain and of the chain to check.
+
+    Returns
+    -------
+    ``Report``
+        One ``RunDiff`` per paired run and the skipped stages.
+
+    Raises
+    ------
+    CompareError
+        An unknown run id, two runs of one stage in a chain, or no stage in common.
+    """
     chain_b, chain_n = lineage(data_dir, base), lineage(data_dir, new)
     report = Report()
     for stage in STAGES:
@@ -345,7 +390,18 @@ def compare_chains(data_dir: str, base, new) -> Report:
 
 
 def format_report(report: Report) -> str:
-    """The report as text: one line per paired run, its differences indented."""
+    """Format a comparison as text, one line per paired run with its differences indented.
+
+    Parameters
+    ----------
+    report : ``Report``
+        The result of :func:`compare_chains`.
+
+    Returns
+    -------
+    str
+        The text; its last line says whether the chains are identical.
+    """
     lines = []
     for r in report.runs:
         verdict = "DIFFERENT" if r.differences else "identical"

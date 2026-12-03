@@ -44,7 +44,19 @@ _log = get_logger("pysuto.commands")
 
 @dataclass(frozen=True)
 class Command:
-    """A subcommand: its name, one-line help, grammar and body."""
+    """A subcommand of ``python -m pysuto`` that is no stage of the chain.
+
+    Parameters
+    ----------
+    name : str
+        The subcommand.
+    summary : str
+        The one-line help.
+    add_arguments : callable
+        ``add_arguments(parser)`` builds the grammar of the subcommand.
+    run : callable
+        ``run(args)`` does the work for the parsed arguments.
+    """
     name:          str
     summary:       str
     add_arguments: Callable
@@ -62,8 +74,24 @@ def _add_data_dir(parser) -> None:
 # =============================================================================
 
 def build_acc(acc_path: Path, id: str, storage_dir: str) -> AccountingStructure:
-    """Build from ``acc.json`` when *acc_path* holds it, else from root.ods + rules.ods
-    (:func:`pysuto.acc.read_acc_spec_dir` picks the reader).
+    """Build an accounting structure from the spec in a directory.
+
+    :func:`pysuto.acc.read_acc_spec_dir` picks the reader: ``acc.json`` when the
+    directory holds it, else the ODS or CSV files.
+
+    Parameters
+    ----------
+    acc_path : pathlib.Path
+        The directory of the spec.
+    id : str
+        The id of the accounting structure.
+    storage_dir : str
+        The directory the structure is stored in.
+
+    Returns
+    -------
+    AccountingStructure
+        The built structure.
 
     Raises
     ------
@@ -76,7 +104,19 @@ def build_acc(acc_path: Path, id: str, storage_dir: str) -> AccountingStructure:
 
 
 def build_edge_summary(acc: AccountingStructure) -> pd.DataFrame:
-    """One row per admissible edge, annotated with sector/entity/region labels."""
+    """Return one row per admissible edge, annotated with sector, entity and region labels.
+
+    Parameters
+    ----------
+    acc : AccountingStructure
+        The built structure.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The columns ``edge_id``, the ``from_*`` and ``to_*`` sector, entity and region,
+        ``time`` and ``valuation``.
+    """
     ei = acc.edge_index.copy()
     ni = acc.node_index
     for side, col in (("from", "from_id"), ("to", "to_id")):

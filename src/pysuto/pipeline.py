@@ -86,7 +86,15 @@ _TAIL_LINES = 40
 
 @dataclass(frozen=True)
 class Chain:
-    """One lineage of runs through the pipeline (GLOSSARY.md "Chain")."""
+    """One lineage of runs through the pipeline (GLOSSARY.md "Chain").
+
+    Parameters
+    ----------
+    feed_run_ids : tuple of str
+        The feed runs.
+    imp, const, opt, uncprop, psut : str, optional
+        The run id of each stage; None when the chain has no run of that stage.
+    """
     feed_run_ids: tuple
     imp:          Optional[str] = None
     const:        Optional[str] = None
@@ -97,8 +105,22 @@ class Chain:
     @classmethod
     def from_opt_run(cls, opt_run_id: str,
                      root: str = os.path.join("data", "proc")) -> "Chain":
-        """Resolve an opt run's const, imp and feed runs through the sidecars'
-        ``parents.upstream``."""
+        """Resolve the const, imp and feed runs of an opt run.
+
+        The runs come from ``parents.upstream`` of the sidecars.
+
+        Parameters
+        ----------
+        opt_run_id : str
+            The opt run.
+        root : str, default ``data/proc``
+            The directory that holds the stage stores.
+
+        Returns
+        -------
+        Chain
+            The chain up to the opt run.
+        """
         runs, stage = {"opt": opt_run_id}, "opt"
         while True:             # the table says which stage each one reads
             up = find_step(stage).upstream
@@ -109,8 +131,20 @@ class Chain:
             stage = up
 
     def upstream_of(self, step: str):
-        """The run(s) ``step`` reads in this chain, by the table of :mod:`pysuto.steps`:
-        the feed run ids (a tuple) for ``imp``, else one run id."""
+        """Return the run or runs that a step reads in this chain.
+
+        The table of ``pysuto.steps`` says which stage a step reads.
+
+        Parameters
+        ----------
+        step : str
+            The step.
+
+        Returns
+        -------
+        tuple of str or str
+            The feed run ids for ``imp``, else one run id.
+        """
         up = find_step(step).upstream
         return tuple(self.feed_run_ids) if up == "feed" else getattr(self, up)
 
@@ -121,7 +155,19 @@ def _upstream(root: str, stage: str, run_id: str) -> dict:
 
 
 class StepFailed(RuntimeError):
-    """A step's child exited non-zero; ``tail`` holds the end of its output."""
+    """A step's child exited non-zero, or exited 0 without a run id.
+
+    Parameters
+    ----------
+    step : str
+        The step.
+    returncode : int
+        The exit code of the child.
+    tail : str
+        The end of the output of the child.
+    log_path : str
+        The log file of the step.
+    """
 
     def __init__(self, step: str, returncode: int, tail: str, log_path: str) -> None:
         self.step, self.returncode = step, returncode
@@ -130,7 +176,23 @@ class StepFailed(RuntimeError):
 
 
 def split_key(key: str) -> tuple[str, str]:
-    """``"const.ANCHOR_CV"`` → ``("const", "ANCHOR_CV")``; ``KeyError`` without a stage."""
+    """Split an override key into its stage and its knob.
+
+    Parameters
+    ----------
+    key : str
+        An override key, ``<stage>.<KNOB>``.
+
+    Returns
+    -------
+    tuple of str
+        ``(stage, knob)``; ``"const.ANCHOR_CV"`` gives ``("const", "ANCHOR_CV")``.
+
+    Raises
+    ------
+    KeyError
+        The key names no stage.
+    """
     stage, sep, knob = key.partition(".")
     if not sep or not knob:
         raise KeyError(f"override key {key!r} names no stage; expected <stage>.<KNOB>")
@@ -142,30 +204,39 @@ class Pipeline:
 
     Parameters
     ----------
-    steps : the stages to run, a contiguous slice of :data:`ALL_STEPS` (default
-        :data:`STEPS`).
-    base : the chain the first step's upstream comes from; stages outside ``steps``
-        keep the base chain's runs in the result. A chain whose first step is ``feed``
-        needs none.
-    cwd : the directory ``data_dir``, ``config``, ``log_dir`` and ``run_dirs`` are
+    steps : tuple of str, default :data:`STEPS`
+        The stages to run, a contiguous slice of :data:`ALL_STEPS`.
+    base : Chain, optional
+        The chain that the upstream of the first step comes from. Stages outside
+        ``steps`` keep the runs of the base chain in the result. A chain whose first step
+        is ``feed`` needs none.
+    cwd : str, optional
+        The directory that ``data_dir``, ``config``, ``log_dir`` and ``run_dirs`` are
         relative to; default the working directory.
-    case : the case reference every step runs (the ``--case`` string, required: an alias,
-        a dotted module or a file path). The pipeline resolves it once with
-        :func:`pysuto.case.resolve_case` to validate it, and each child resolves it again
-        with the same function; a file path is made absolute against ``cwd`` here, and
-        the children receive that form.
-    data_dir : the data root of every step, holding ``proc/`` and ``input/`` (default
-        ``data``, relative to ``cwd``); the child's file logs go to ``<data_dir>/logs``.
-    config : a config whose ``pipeline.acc_id`` replaces the case's acc id in the imp and
-        const steps, the only stages that read one.
-    log_dir : where each step's stdout is written, with the traceback of a failed step;
-        default ``<data_dir>/logs/pipeline`` (``data`` when ``data_dir`` is ``None``),
+    log_dir : str, optional
+        Where the stdout of each step is written, with the traceback of a failed step;
+        default ``<data_dir>/logs/pipeline`` (``data`` when ``data_dir`` is None),
         relative to ``cwd``.
-    run_dirs : per imp or const step, the directory its run is written to and the next
-        step reads it from, instead of ``data/proc/<stage>`` — a sweep's scratch store.
-        A stage outside ``steps`` is always read from ``data/proc``: it is the base's.
+    run_dirs : mapping, optional
+        For an imp or const step, the directory its run is written to and the next step
+        reads it from, instead of ``<data_dir>/proc/<stage>``; a sweep's scratch store.
+        A stage outside ``steps`` is always read from ``<data_dir>/proc``: it is the base's.
+    case : str
+        The case reference that every step runs (the ``--case`` string, required): an
+        alias, a dotted module or a file path. The pipeline resolves it once with
+        :func:`pysuto.case.resolve_case` to validate it, and each child resolves it again
+        with the same function. A file path is made absolute against ``cwd`` here, and
+        the children receive that form.
+    data_dir : str, optional
+        The data root of every step, which holds ``proc/`` and ``input/``, relative to
+        ``cwd``; default ``data``. The file logs of the child go to ``<data_dir>/logs``.
+    config : str, optional
+        A config whose ``pipeline.acc_id`` replaces the acc id of the case in the imp and
+        const steps, the only stages that read one.
 
-    The case's Stage 1 hook (``stage1``) is the ``feed`` step.
+    Notes
+    -----
+    The ``stage1`` hook of the case is the ``feed`` step.
     """
 
     def __init__(self, steps: tuple = STEPS, base: Optional[Chain] = None,
@@ -204,7 +275,25 @@ class Pipeline:
 
     # ------------------------------------------------------------------
     def check_overrides(self, overrides: Mapping[str, object]) -> dict:
-        """Group overrides by stage, refusing keys outside the steps and split ties."""
+        """Group overrides by stage, refusing keys outside the steps and split ties.
+
+        Parameters
+        ----------
+        overrides : mapping
+            ``<stage>.<KNOB>`` to value.
+
+        Returns
+        -------
+        dict
+            Stage to ``{KNOB: value}``, one entry per step.
+
+        Raises
+        ------
+        KeyError
+            A key names a stage outside the steps, or a step that takes no knobs.
+        ValueError
+            Tied knobs are not set together or not to one value.
+        """
         by_stage: dict = {s: {} for s in self.steps}
         for key, value in overrides.items():
             stage, knob = split_key(key)
@@ -227,8 +316,23 @@ class Pipeline:
         return by_stage
 
     def run(self, overrides: Mapping[str, object], label: str) -> Chain:
-        """Run every step with its overrides and return the new chain: the base's runs
-        before the steps, the new runs, and no run after them."""
+        """Run every step with its overrides and return the new chain.
+
+        The chain holds the runs of the base before the steps, the new runs, and no run
+        after them.
+
+        Parameters
+        ----------
+        overrides : mapping
+            ``<stage>.<KNOB>`` to value.
+        label : str
+            The label of the runs.
+
+        Returns
+        -------
+        Chain
+            The new chain.
+        """
         by_stage = self.check_overrides(overrides)
         chain = replace(self.base, **{s: None for s in _after(self.steps)})
         for step in self.steps:
@@ -254,10 +358,27 @@ class Pipeline:
 
     def run_step(self, step: str, upstream: Optional[Chain], knobs: Mapping[str, object],
                  label: str) -> str:
-        """Run one stage on ``upstream``'s runs with ``knobs`` set, in a child process
-        (which holds the data dir's stage lock; a held lock fails the child and so the
-        step); return its run id (the ``feed`` step: the feed run ids, one per line). A
-        child that exits non-zero raises :class:`StepFailed`."""
+        """Run one stage in a child process.
+
+        The child holds the stage lock of the data directory; a held lock fails the child
+        and so the step. A child that exits non-zero raises :class:`StepFailed`.
+
+        Parameters
+        ----------
+        step : str
+            The stage to run.
+        upstream : Chain, optional
+            The chain whose runs the stage reads.
+        knobs : mapping
+            ``{KNOB: value}`` for the stage.
+        label : str
+            The label of the run.
+
+        Returns
+        -------
+        str
+            The run id; for the ``feed`` step the feed run ids, one per line.
+        """
         os.makedirs(self.log_dir, exist_ok=True)
         slug = re.sub(r"[^\w.-]+", "_", label).strip("_") or "run"
         log_path = os.path.join(self.log_dir, f"{slug}_{step}.log")
@@ -347,15 +468,18 @@ MODES      = ("random", "grid")
 
 
 class Axis:
-    """One knob, or a tied set of knobs that share one value, with its range
-    (GLOSSARY.md "Axis").
+    """One knob, or a tied set of knobs that share one value, with its range.
+
+    See GLOSSARY.md "Axis".
 
     Parameters
     ----------
-    keys : one ``<stage>.<KNOB>`` key or a tuple of keys set to the same value.
-    values : a list of values — chosen from in a random sweep, the levels of a grid —
-        or a frozen ``scipy.stats`` distribution (random sweeps only), drawn through
-        its ``ppf``. :meth:`interval` builds the uniform or log-uniform one.
+    keys : str or tuple of str
+        One ``<stage>.<KNOB>`` key, or a tuple of keys set to the same value.
+    values : list or object
+        A list of values, chosen from in a random sweep and the levels of a grid; or a
+        frozen ``scipy.stats`` distribution (random sweeps only), drawn through its
+        ``ppf``. :meth:`interval` builds the uniform or log-uniform one.
     """
 
     def __init__(self, keys, values) -> None:
@@ -374,8 +498,22 @@ class Axis:
 
     @classmethod
     def interval(cls, keys, lo: float, hi: float, log: bool = False) -> "Axis":
-        """Uniform on ``[lo, hi]``, or log-uniform when ``log`` (for a knob that spans
-        decades, such as a σ floor)."""
+        """Build an axis that is uniform on ``[lo, hi]``, or log-uniform.
+
+        Parameters
+        ----------
+        keys : str or tuple of str
+            The key or keys of the axis.
+        lo, hi : float
+            The range; ``lo < hi``.
+        log : bool, default False
+            Log-uniform, for a knob that spans decades, such as a σ floor.
+
+        Returns
+        -------
+        Axis
+            The axis.
+        """
         if not lo < hi:
             raise ValueError(f"interval needs lo < hi, got [{lo}, {hi}]")
         return cls(keys, loguniform(lo, hi) if log else uniform(lo, hi - lo))
@@ -385,15 +523,31 @@ class Axis:
         return isinstance(self.values, list)
 
     def sample(self, u: float):
-        """The axis value at unit coordinate ``u`` ∈ [0, 1]: equal bins over a list,
-        the quantile of a distribution."""
+        """Return the axis value at a unit coordinate.
+
+        Parameters
+        ----------
+        u : float
+            The coordinate in [0, 1].
+
+        Returns
+        -------
+        object
+            The value in equal bins over a list, or the quantile of a distribution.
+        """
         if self.is_list:
             n = len(self.values)
             return _plain(self.values[min(int(u * n), n - 1)])
         return _plain(self.values.ppf(u))
 
     def describe(self) -> dict:
-        """A JSON-safe statement of the axis, for the sweep's sidecar."""
+        """Return a JSON-safe statement of the axis, for the sidecar of the sweep.
+
+        Returns
+        -------
+        dict
+            The keys and the values, or the keys and the distribution.
+        """
         if self.is_list:
             return {"keys": list(self.keys), "values": [_plain(v) for v in self.values]}
         dist = self.values
@@ -408,26 +562,37 @@ def _plain(v):
 
 
 class Sweep:
-    """A set of chains that share the pipeline's base and differ only in knob values,
-    run one after another and recorded as one ``sweep`` run (GLOSSARY.md "Sweep").
+    """A set of chains that share the base of a pipeline and differ only in knob values.
+
+    The chains run one after another and are recorded as one ``sweep`` run (GLOSSARY.md
+    "Sweep").
 
     Parameters
     ----------
-    pipeline : the steps every point runs and the base chain they start from.
-    axes : the varied knobs; no key may appear on two axes.
-    mode : ``"random"`` (default; needs ``n_points`` and ``seed``) or ``"grid"`` (list
-        axes only; takes neither).
-    fixed : overrides applied to every point under the axes' values. Unless ``fixed``
+    pipeline : Pipeline
+        The steps that every point runs and the base chain they start from.
+    axes : sequence of Axis
+        The varied knobs; no key may appear on two axes.
+    mode : {"random", "grid"}, default "random"
+        ``"random"`` needs ``n_points`` and ``seed``; ``"grid"`` takes list axes only
+        and takes neither.
+    n_points : int, optional
+        The number of points of a random sweep.
+    seed : int, optional
+        The seed of the Latin hypercube of a random sweep.
+    fixed : mapping, optional
+        Overrides applied to every point under the values of the axes. Unless ``fixed``
         or an axis sets it, a sweep whose steps include ``opt`` passes
-        ``opt.FEASIBILITY_CHECK = "none"``: the probe is ≈ 7 of Stage 4's ≈ 11 min,
-        and an infeasible period still fails its point (#104).
-    keep_intermediate : ``False`` keeps only the last step's runs (#108): every earlier
-        step writes to ``<scratch_dir>/<sweep id>/<stage>`` and its run is deleted as soon
-        as no remaining point reuses it; the manifest still names it, so a point can be
-        rebuilt from its overrides. Default ``True`` keeps every run in ``data/proc``.
-    scratch_dir : where the dropped runs live meanwhile, such as ``default_scratch_dir()``
-        (RAM-backed where the platform has ``/dev/shm``); needed when ``keep_intermediate``
-        is ``False``. A run that survives its deletion raises.
+        ``opt.FEASIBILITY_CHECK = "none"``: an infeasible period still fails its point.
+    keep_intermediate : bool, default True
+        True keeps every run in ``data/proc``. False keeps only the runs of the last
+        step: every earlier step writes to ``<scratch_dir>/<sweep id>/<stage>`` and its
+        run is deleted as soon as no remaining point reuses it. The manifest still names
+        it, so a point can be rebuilt from its overrides.
+    scratch_dir : str, optional
+        Where the dropped runs live meanwhile, such as ``default_scratch_dir()``
+        (RAM-backed where the platform has ``/dev/shm``); needed when
+        ``keep_intermediate`` is False. A run that survives its deletion raises.
     """
 
     def __init__(self, pipeline: Pipeline, axes: Sequence[Axis], mode: str = "random",
@@ -469,7 +634,15 @@ class Sweep:
 
     # ------------------------------------------------------------------
     def points(self) -> list:
-        """Every point's overrides, drawn once at declaration (same seed ⇒ same points)."""
+        """Return the overrides of every point, drawn once at declaration.
+
+        The same seed gives the same points.
+
+        Returns
+        -------
+        list of dict
+            ``<stage>.<KNOB>`` to value, one dict per point.
+        """
         return [dict(p) for p in self._points]
 
     def _draw(self) -> list:
@@ -501,9 +674,21 @@ class Sweep:
         return out
 
     def plan(self, indices: Optional[Sequence[int]] = None) -> dict:
-        """How many distinct runs each step needs over the points ``indices`` (default
-        all): a step is rerun only when its own or an earlier step's overrides differ,
-        so a sweep over solver knobs plans one imp and one const run."""
+        """Count the distinct runs that each step needs over some points.
+
+        A step is rerun only when its own or an earlier step's overrides differ, so a
+        sweep over solver knobs plans one imp and one const run.
+
+        Parameters
+        ----------
+        indices : sequence of int, optional
+            The points; default all.
+
+        Returns
+        -------
+        dict
+            Step to the number of runs.
+        """
         idx = range(len(self._points)) if indices is None else indices
         pre = self._prefixes()
         return {step: len({pre[i][k] for i in idx})
@@ -513,18 +698,42 @@ class Sweep:
         return () if self.keep_intermediate else self.pipeline.steps[:-1]
 
     def scratch_need_gb(self) -> float:
-        """Room one point's dropped runs take in the scratch store; 0 when every run is
-        kept. Points that share no run (a hypercube over imp knobs) hold one point's
-        dropped runs at a time; a grid whose points share runs can hold more."""
+        """Return the room that the dropped runs of one point take in the scratch store.
+
+        Points that share no run (a hypercube over imp knobs) hold the dropped runs of
+        one point at a time; a grid whose points share runs can hold more.
+
+        Returns
+        -------
+        float
+            The room in GB; 0 when every run is kept.
+        """
         return sum(STEP_GB[s] for s in self._scratch_steps())
 
     def disk_need_gb(self, indices: Optional[Sequence[int]] = None) -> float:
-        """Disk the planned runs write to ``data/proc`` plus :data:`RESERVE_GB`."""
+        """Return the disk that the planned runs write to ``data/proc``, plus a reserve.
+
+        Parameters
+        ----------
+        indices : sequence of int, optional
+            The points; default all.
+
+        Returns
+        -------
+        float
+            The disk in GB, including ``RESERVE_GB``.
+        """
         return sum(STEP_GB[s] * n for s, n in self.plan(indices).items()
                    if s not in self._scratch_steps()) + RESERVE_GB
 
     def declaration(self) -> dict:
-        """What defines the sweep's points, as recorded in its sidecar and manifest."""
+        """Return what defines the points of the sweep.
+
+        Returns
+        -------
+        dict
+            The declaration, as recorded in the sidecar and the manifest.
+        """
         base = self.pipeline.base
         return {"base": {"feed_run_ids": list(base.feed_run_ids), "imp": base.imp,
                          "const": base.const, "opt": base.opt},
@@ -538,6 +747,20 @@ class Sweep:
     def run(self, label: str, resume: Optional[str] = None) -> str:
         """Run every point not yet done and return the sweep run id.
 
+        Parameters
+        ----------
+        label : str
+            The label of the runs.
+        resume : str, optional
+            The id of a sweep to continue.
+
+        Returns
+        -------
+        str
+            The sweep run id.
+
+        Notes
+        -----
         A new sweep is registered before its first point runs, with every point
         ``pending``; the manifest is rewritten after each step. A point whose driver
         fails is recorded ``failed`` with the output tail and the sweep goes on;

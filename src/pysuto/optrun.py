@@ -36,10 +36,18 @@ if TYPE_CHECKING:
 class OptSolution:
     """The solution of every period, year-local and assembled.
 
-    ``periods`` holds each period's ``OptimResult`` (``F_opt`` over ``cols_t``,
-    ``residuals`` / ``c_star`` over ``rows_t``, the period's ``a_prior`` and its
-    telemetry); ``F`` ``(E,)``, ``c_star`` and ``residuals`` ``(M,)`` are the same
-    values over the whole run."""
+    Parameters
+    ----------
+    periods : dict
+        Period label to ``OptimResult``: ``F_opt`` over ``cols_t``, ``residuals`` and
+        ``c_star`` over ``rows_t``, the period's ``a_prior`` and its telemetry.
+    F : numpy.ndarray
+        The flows of every period over the whole run, shape ``(E,)``.
+    c_star : numpy.ndarray
+        ``c + ε`` over the whole run, shape ``(M,)``.
+    residuals : numpy.ndarray
+        ``G·F − c`` over the whole run, shape ``(M,)``.
+    """
     periods:   "Dict[str, OptimResult]"
     F:         np.ndarray
     c_star:    np.ndarray
@@ -48,7 +56,20 @@ class OptSolution:
     @classmethod
     def from_periods(cls, periods: "Dict[str, OptimResult]",
                      constraint_run: "ConstraintRun") -> "OptSolution":
-        """Scatter the periods into one ``F`` / ``c_star`` / ``residuals``."""
+        """Scatter the periods into one ``F``, ``c_star`` and ``residuals``.
+
+        Parameters
+        ----------
+        periods : dict
+            Period label to ``OptimResult``.
+        constraint_run : ConstraintRun
+            The run the periods solved; it gives the sizes ``(M, E)`` of ``G``.
+
+        Returns
+        -------
+        OptSolution
+            The assembled solution.
+        """
         n_rows, n_edges = constraint_run.G.shape
         F         = np.zeros(n_edges)
         c_star    = np.zeros(n_rows)
@@ -62,9 +83,21 @@ class OptSolution:
 
 @dataclass(frozen=True)
 class OptRun:
-    """An opt run with what a diagnostic needs of it: ``solution``, the ``const_run`` it
-    solved and the ``conditioning`` (the σ floors) it used. ``opt_run_id`` and
-    ``sidecar`` are ``None`` for a live run that is not persisted."""
+    """An opt run with what a diagnostic needs of it.
+
+    Parameters
+    ----------
+    solution : OptSolution
+        The solution of every period.
+    const_run : ConstraintRun
+        The constraint run that was solved.
+    conditioning : ``Conditioning``
+        The σ floors the solve used.
+    opt_run_id : str, optional
+        The run id; None for a live run that is not persisted.
+    sidecar : dict, optional
+        The run's sidecar; None for a live run that is not persisted.
+    """
     solution:     OptSolution
     const_run:    "ConstraintRun"
     conditioning: Conditioning
@@ -75,16 +108,48 @@ class OptRun:
     def from_results(cls, results: "Dict[str, OptimResult]",
                      const_run: "ConstraintRun",
                      conditioning: Optional[Conditioning] = None) -> "OptRun":
-        """A live run: the year-local ``results`` of ``Solver.solve_all`` and the
-        ``ConstraintRun`` it consumed; ``conditioning`` ``None`` takes the library
-        defaults."""
+        """Build a live run from the results of ``Solver.solve_all``.
+
+        Parameters
+        ----------
+        results : dict
+            Period label to ``OptimResult``.
+        const_run : ConstraintRun
+            The constraint run the solver consumed.
+        conditioning : ``Conditioning``, optional
+            The σ floors the solve used; None takes the library defaults.
+
+        Returns
+        -------
+        OptRun
+            A run without ``opt_run_id`` and ``sidecar``.
+        """
         return cls(OptSolution.from_periods(results, const_run), const_run,
                    conditioning if conditioning is not None else Conditioning())
 
 
 def load_opt_run(opt_run_id: str, *, opt_dir: str, const_dir: str) -> OptRun:
-    """Load opt run ``opt_run_id`` of ``opt_dir`` with its const parent from
-    ``const_dir`` and the floors its sidecar recorded."""
+    """Load an opt run with its const parent and the σ floors its sidecar recorded.
+
+    Parameters
+    ----------
+    opt_run_id : str
+        The opt run to load.
+    opt_dir : str
+        The opt run store.
+    const_dir : str
+        The const run store that holds the parent.
+
+    Returns
+    -------
+    OptRun
+        The persisted run.
+
+    Raises
+    ------
+    KeyError
+        The run is not in ``opt_dir``, or its sidecar names no const parent.
+    """
     opt_reg = OptimRunRegistry(opt_dir)
     if opt_run_id not in opt_reg:
         raise KeyError(f"opt_run_id '{opt_run_id}' not in {opt_reg._index_path}. "
