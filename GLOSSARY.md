@@ -546,6 +546,13 @@ discretionary part, while the forced part moves only when `X`, `U` or `P` themse
 0029](docs/adr/0029-the-concentrate-grade-stays-global.md)). _Avoid_: reading a forced term as a defect
 to be relieved.
 
+**Ghost flow** — a posterior flow that no source reports, on a no-data edge of a process the
+system does not physically have, placed there by the balances as the cheapest way to close a gap
+elsewhere. It is the mirror of a phantom, which a source reports but the system never had. A
+phantom is removed from the input; a ghost is removed from the system definition, because a
+process that does not exist has no place in the accounting structure. _Avoid_: "phantom" for a
+ghost (a phantom is a source-side error); "slack" (the soft rows' `ε`).
+
 **Constraint table (prior/post)** — the harmonised **row-level, all-rows** per-`constraint_id` table pair
 (hard + soft rows; `type` / `sense` columns carry the family for filtering). **`lhs_prior` = G·a0** means
 the same thing in *both* files; **`lhs_post` = c_star = G·a*** exists only post-solve. `residual` /

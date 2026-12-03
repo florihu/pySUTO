@@ -361,10 +361,10 @@ def check_4_1(run_root: PathLike, constraint_id: str, z: float) -> str:
 GUESS_FILE = "guess.json"
 
 
-def _ref_4_2() -> tuple:
-    """The sources a guess may name: the three feeds. No answer is known before the
-    ground truth is unsealed in chapter 07."""
-    return tuple(FEED_IDS)
+def _ref_4_2() -> None:
+    """Exercise 4.2 has no answer to reveal here: the guess is kept, and chapter 07, which
+    unseals the ground truth, scores it."""
+    return None
 
 
 def read_guess(run_root: PathLike) -> Optional[str]:
@@ -393,8 +393,8 @@ def check_4_2(run_root: PathLike, guess: str) -> str:
     The guess goes to ``<run_root>/guess.json``, replacing an earlier one. An unknown
     source raises :class:`ValueError` and keeps the earlier guess.
     """
-    if guess not in _ref_4_2():
-        raise ValueError(f"{guess!r} is not a source: pick one of {list(_ref_4_2())}")
+    if guess not in FEED_IDS:
+        raise ValueError(f"{guess!r} is not a source: pick one of {list(FEED_IDS)}")
     (Path(run_root) / GUESS_FILE).write_text(
         json.dumps({"chapter": 4, "guess": guess}) + "\n", encoding="utf-8")
     return (f"✓ 4.2  your guess, {guess!r}, is kept in {GUESS_FILE}; chapter 07 scores it")

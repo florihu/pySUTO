@@ -171,7 +171,8 @@ def test_check_4_2_keeps_the_guess_and_an_untouched_skeleton_keeps_nothing(tmp_p
     assert "not attempted" in toy_score.check_4_2(tmp_path, ...)
     assert toy_score.read_guess(tmp_path) is None
     assert not list(tmp_path.iterdir())
-    assert toy_score._ref_4_2() == toy_world.FEED_IDS
+    assert toy_score._ref_4_2() is None
+    assert "no answer to reveal" in toy_score.solution("4.2")
     assert toy_score.check_4_2(tmp_path, "customs").startswith("✓ 4.2")
     assert toy_score.read_guess(tmp_path) == "customs"
     with pytest.raises(ValueError, match="'tax'"):
