@@ -14,13 +14,15 @@ Public API
 ----------
 :func:`scoreboard` — the estimates of every stage scored against the truth
 (:class:`pysuto.diag.truth.TruthDiag`); :func:`soft_residuals` — the solver's soft terms
-as z-scores; :func:`global_vector` — a year-local attribute scattered onto the edge ids.
+as z-scores; :func:`global_vector` — a year-local attribute scattered onto the edge ids;
+:func:`read_guess` — the source the reader committed to in exercise 4.2.
 """
 
 from __future__ import annotations
 
 import functools
 import inspect
+import json
 import os
 from pathlib import Path
 from typing import Optional, Union
@@ -44,7 +46,7 @@ from pysuto.registry import (
 
 from pysuto.tutorial.toy import ALPHA, ToyRun, latest_run_id, upstream_run_id
 from pysuto.tutorial.toy_world import (
-    ACC_ID, CONTENT, ENTITY, UNITS, edge_id, is_coproduct, load_acc, planted_edge_id,
+    ACC_ID, CONTENT, ENTITY, FEED_IDS, UNITS, edge_id, is_coproduct, load_acc, planted_edge_id,
     run_tree, truth, truth_vector, world_totals)
 
 _log = get_logger("pysuto.tutorial.toy_score")
@@ -353,6 +355,51 @@ def check_4_1(run_root: PathLike, constraint_id: str, z: float) -> str:
     return f"✓ 4.1  z = {expected:+.3f}"
 
 
+# Exercise 4.2 is the commit point of the detective story: the reader names the source
+# that carries the deliberate error and the check keeps the guess in the run tree, for
+# chapter 07 to score. Nothing before chapter 07 reads the answer key.
+GUESS_FILE = "guess.json"
+
+
+def _ref_4_2() -> tuple:
+    """The sources a guess may name: the three feeds. No answer is known before the
+    ground truth is unsealed in chapter 07."""
+    return tuple(FEED_IDS)
+
+
+def read_guess(run_root: PathLike) -> Optional[str]:
+    """Return the source the reader committed to in exercise 4.2, or ``None``.
+
+    Parameters
+    ----------
+    run_root : str or path-like
+        The run tree (the notebooks' ``RUNS``).
+
+    Returns
+    -------
+    str or None
+        The guessed source id; ``None`` while the reader has made no guess.
+    """
+    path = Path(run_root) / GUESS_FILE
+    if not path.exists():
+        return None
+    return str(json.loads(path.read_text(encoding="utf-8"))["guess"])
+
+
+@_skeleton_aware
+def check_4_2(run_root: PathLike, guess: str) -> str:
+    """Exercise 4.2: keep the reader's guess of the source with the planted error.
+
+    The guess goes to ``<run_root>/guess.json``, replacing an earlier one. An unknown
+    source raises :class:`ValueError` and keeps the earlier guess.
+    """
+    if guess not in _ref_4_2():
+        raise ValueError(f"{guess!r} is not a source: pick one of {list(_ref_4_2())}")
+    (Path(run_root) / GUESS_FILE).write_text(
+        json.dumps({"chapter": 4, "guess": guess}) + "\n", encoding="utf-8")
+    return (f"✓ 4.2  your guess, {guess!r}, is kept in {GUESS_FILE}; chapter 07 scores it")
+
+
 def _ref_5_1(run_root) -> float:
     """The largest posterior-over-prior σ ratio of any edge (it never exceeds 1)."""
     const = ConstraintRunRegistry(str(run_tree(run_root)["const"]))
@@ -372,6 +419,45 @@ def check_5_1(run_root: PathLike, max_ratio: float) -> str:
     if expected > 1.0 + 1e-9:
         raise AssertionError(f"a posterior σ exceeds its prior σ (ratio {expected:.6f})")
     return f"✓ 5.1  max σ_a*/σ_a = {expected:.4f} ≤ 1"
+
+
+# Exercise 5.2 is multiple choice: an edge with a huge prior σ ends with a posterior σ of
+# 0, and the reader says why. The edge is held at its lower bound, so Stage 5 pins it.
+_EDGE_5_2 = ("Concentrate", "Portua", "Smelting", "Portua", "2003", CONTENT)
+_OPTIONS_5_2 = {
+    "a": "A source reports this edge exactly. No source reports it: its prior σ is "
+         "the widest of the table, which is the σ of an edge with no data.",
+    "b": "Its non-negativity row is active. a* sits at the lower bound 0, and Stage 5 "
+         "treats an edge held at its bound as known, so its σ_a* is 0.",
+    "c": "The balances alone fix its value. A balance that fixes an edge also gives σ 0, "
+         "but then a* is whatever the balances dictate. Here a* is the bound itself.",
+}
+
+
+def _ref_5_2(run_root) -> str:
+    """The option for a posterior σ of 0 on an edge whose prior σ is the widest: the
+    edge is pinned by its lower bound (``bound_active``), so the answer is ``"b"``."""
+    tree = run_tree(run_root)
+    acc  = load_acc(tree)
+    reg  = UncPropRunRegistry(str(tree["uncprop"]))
+    post = reg.load(latest_run_id(reg))
+    edge = edge_id(acc, *_EDGE_5_2)
+    ts   = post.per_timestep[_EDGE_5_2[4]]
+    k    = int(np.flatnonzero(np.asarray(ts.cols_t) == edge)[0])
+    if not (bool(ts.bound_active[k]) and ts.sigma_a_star[k] == 0.0):
+        raise AssertionError("the edge of exercise 5.2 is not held at its lower bound")
+    return "b"
+
+
+@_skeleton_aware
+def check_5_2(run_root: PathLike, answer: str) -> str:
+    """Exercise 5.2 (multiple choice): why a posterior σ is 0 on a no-data edge."""
+    if answer not in _OPTIONS_5_2:
+        raise ValueError(f"{answer!r} is not an option: pick one of "
+                         f"{sorted(_OPTIONS_5_2)}")
+    if answer != _ref_5_2(run_root):
+        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_5_2[answer]}")
+    return f"✓ 5.2  option {answer!r}. {_OPTIONS_5_2[answer]}"
 
 
 def _ref_6_1(run_root, region="Portua", sector="Metal", year="2005",
@@ -433,8 +519,47 @@ def check_0_2(answer: str) -> str:
     return f"✓ 0.2  option {answer!r}. {_OPTIONS_0_2[answer]}"
 
 
+# Exercise 6.2 is multiple choice: the output multiplier of Mining is exactly 1, and the
+# reader says why. Mining buys from no process, so its column of A is zero.
+_OPTIONS_6_2 = {
+    "a": "Mining is the most efficient process of the world. Efficiency is not in the "
+         "multiplier: it counts how much output every process makes for one unit of "
+         "final demand.",
+    "b": "Nothing sits upstream of Mining. Its input is extraction from the deposit, "
+         "which is not a process, so its column of A is zero and one unit of Mining "
+         "output needs one unit of Mining output and nothing more.",
+    "c": "Mining supplies final demand directly. Its output goes to Milling, not to "
+         "final demand: the multiplier is 1 because Mining needs no other process.",
+}
+
+
+def _ref_6_2(run_root, year="2005") -> str:
+    """The option for the output multiplier of Mining in the world PIOT: its column of
+    ``A`` is zero and its multiplier is 1, so the answer is ``"b"``."""
+    reg   = PsutRunRegistry(str(run_tree(run_root)["psut"]))
+    piot  = reg.load(latest_run_id(reg)).aggregate(region="World").to_piot(
+        "market_share", level="L")
+    col   = piot.A(year).xs("Mining", axis=1, level="process")
+    mult  = piot.multipliers(year).xs("Mining", level="process")
+    if not (np.allclose(col.to_numpy(), 0.0) and np.allclose(mult.to_numpy(), 1.0)):
+        raise AssertionError("Mining of the toy world has an upstream process")
+    return "b"
+
+
+@_skeleton_aware
+def check_6_2(run_root: PathLike, answer: str) -> str:
+    """Exercise 6.2 (multiple choice): why the output multiplier of Mining is 1."""
+    if answer not in _OPTIONS_6_2:
+        raise ValueError(f"{answer!r} is not an option: pick one of "
+                         f"{sorted(_OPTIONS_6_2)}")
+    if answer != _ref_6_2(run_root):
+        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_6_2[answer]}")
+    return f"✓ 6.2  option {answer!r}. {_OPTIONS_6_2[answer]}"
+
+
 _REFERENCES = {"0.1": _ref_0_1, "0.2": _ref_0_2, "1.1": _ref_1_1, "2.1": _ref_2_1,
-               "3.1": _ref_3_1, "4.1": _ref_4_1, "5.1": _ref_5_1, "6.1": _ref_6_1}
+               "3.1": _ref_3_1, "4.1": _ref_4_1, "4.2": _ref_4_2, "5.1": _ref_5_1,
+               "5.2": _ref_5_2, "6.1": _ref_6_1, "6.2": _ref_6_2}
 
 
 def solution(key: str) -> str:
@@ -443,7 +568,7 @@ def solution(key: str) -> str:
     Parameters
     ----------
     key : str
-        The exercise, ``"0.1"`` … ``"6.1"``.
+        The exercise, ``"0.1"`` … ``"6.2"``.
 
     Returns
     -------

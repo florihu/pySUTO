@@ -167,6 +167,52 @@ def test_check_0_2_explains_every_option_and_rejects_a_wrong_one():
         toy_score.check_0_2("z")
 
 
+def test_check_4_2_keeps_the_guess_and_an_untouched_skeleton_keeps_nothing(tmp_path):
+    assert "not attempted" in toy_score.check_4_2(tmp_path, ...)
+    assert toy_score.read_guess(tmp_path) is None
+    assert not list(tmp_path.iterdir())
+    assert toy_score._ref_4_2() == toy_world.FEED_IDS
+    assert toy_score.check_4_2(tmp_path, "customs").startswith("✓ 4.2")
+    assert toy_score.read_guess(tmp_path) == "customs"
+    with pytest.raises(ValueError, match="'tax'"):
+        toy_score.check_4_2(tmp_path, "tax")
+    assert toy_score.read_guess(tmp_path) == "customs"      # a refused guess keeps the old
+    toy_score.check_4_2(tmp_path, "survey")
+    assert toy_score.read_guess(tmp_path) == "survey"
+
+
+def test_check_5_2_explains_every_option_and_rejects_a_wrong_one(chain):
+    root = chain["root"]
+    right = toy_score._ref_5_2(root)
+    assert right == "b"
+    assert toy_score.check_5_2(root, right).startswith("✓ 5.2")
+    feedback = set()
+    for option in "ac":
+        with pytest.raises(AssertionError) as err:
+            toy_score.check_5_2(root, option)
+        feedback.add(str(err.value))
+    assert len(feedback) == 2
+    with pytest.raises(ValueError, match="'z'"):
+        toy_score.check_5_2(root, "z")
+    assert "not attempted" in toy_score.check_5_2("no/such/tree", ...)
+
+
+def test_check_6_2_explains_every_option_and_rejects_a_wrong_one(chain):
+    root = chain["root"]
+    right = toy_score._ref_6_2(root)
+    assert right == "b"
+    assert toy_score.check_6_2(root, right).startswith("✓ 6.2")
+    feedback = set()
+    for option in "ac":
+        with pytest.raises(AssertionError) as err:
+            toy_score.check_6_2(root, option)
+        feedback.add(str(err.value))
+    assert len(feedback) == 2
+    with pytest.raises(ValueError, match="'z'"):
+        toy_score.check_6_2(root, "z")
+    assert "not attempted" in toy_score.check_6_2("no/such/tree", ...)
+
+
 def test_every_check_has_a_reference_under_the_key_its_name_gives():
     checks = [n for n in dir(toy_score) if n.startswith("check_")]
     keys = {n[len("check_"):].replace("_", ".") for n in checks}
@@ -570,7 +616,8 @@ def test_imports_flow_one_way_tutorial_on_top_and_truth_diag_a_leaf():
 
 
 def test_solution_returns_each_reference_source_and_refuses_an_unknown_key():
-    for key in ("0.1", "0.2", "1.1", "2.1", "3.1", "4.1", "5.1", "6.1"):
+    for key in ("0.1", "0.2", "1.1", "2.1", "3.1", "4.1", "4.2", "5.1", "5.2", "6.1",
+                "6.2"):
         assert toy_score.solution(key).startswith(f"def _ref_{key.replace('.', '_')}(")
     with pytest.raises(KeyError, match="'9.9'"):
         toy_score.solution("9.9")
