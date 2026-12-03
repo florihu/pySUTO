@@ -42,6 +42,12 @@ BLAS_PIN = {"MKL_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREAD
             "MKL_CBWR": "COMPATIBLE"}
 
 
+def kernel_path(path: str) -> str:
+    """``path`` with the folder of the running interpreter first, so a ``!python`` cell of
+    a chapter starts the environment that runs the refresh."""
+    return os.path.dirname(sys.executable) + os.pathsep + path
+
+
 def _variants(path) -> list:
     """``path`` as given and resolved, longest first."""
     return sorted({str(path), str(Path(path).resolve())}, key=len, reverse=True)
@@ -81,6 +87,7 @@ def main(argv=None) -> int:
         raise SystemExit("pysuto is not installed: pip install -e '.[tutorial]'")
     pkg = Path(spec.origin).resolve().parent
     os.environ.update(BLAS_PIN)                  # the kernels inherit it
+    os.environ["PATH"] = kernel_path(os.environ.get("PATH", ""))
     tmp = Path(tempfile.mkdtemp(prefix="pysuto-tutorial-")).resolve()
     work = tmp / "tut"
     subprocess.run([sys.executable, "-m", "pysuto", "tutorial", str(work)], cwd=tmp,
