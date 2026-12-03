@@ -26,12 +26,29 @@ from pysuto.feed import DataFeed
 
 class ConcordanceTable(DataFeed):
     """
-    Holds the raw src→root edge mapping table that :meth:`from_raw` builds.
+    Hold the raw src→root edge mapping table that :meth:`from_raw` builds.
 
-    Owns:
-      - tab          : DataFrame with src_* / root_* / weight_value / weight_mode
-      - src_edges    : deduplicated src-edge index
-      - src_edge_to_id
+    The object owns ``tab`` (a DataFrame with ``src_*``, ``root_*``, ``weight_value``
+    and ``weight_mode`` columns), ``src_edges`` (the deduplicated src-edge index) and
+    ``src_edge_to_id`` (its lookup). Weights of one src edge are normalized to sum to 1.
+
+    Parameters
+    ----------
+    tab : DataFrame
+        The mapping rows; ``weight_mode`` is ``"user"`` or ``"uniform"``. The object
+        keeps a copy.
+    acc_struct : AccountingStructure
+        Accounting structure whose root edges the rows name.
+    id : str, default "ct_test"
+        Identifier of the table.
+    odir : str, default "data/proc/conc"
+        Output directory.
+
+    Raises
+    ------
+    ValueError
+        If a ``"user"`` row has no ``weight_value``, or the weights of a src edge do
+        not sum to 1.
     """
 
     SRC_COLS = [
@@ -98,9 +115,15 @@ class ConcordanceTable(DataFeed):
 
     @property
     def unit(self) -> str:
-        """The mass unit of the feed's values, for logs and axis labels: ``"kt"`` (gross
-        mass), or ``"kt <content>"`` (copper: ``"kt CC"``) when every root edge sits on
-        the accounting structure's content valuation."""
+        """
+        Mass unit of the feed's values, for logs and axis labels.
+
+        Returns
+        -------
+        str
+            ``"kt"`` (gross mass), or ``"kt <content>"`` when every root edge sits on
+            the content valuation of the accounting structure.
+        """
         roles = getattr(self.acc_struct, "valuation_roles", None)
         on = set(self.tab["root_valuation"].unique())
         if roles is not None and on == {roles.content}:
@@ -108,16 +131,23 @@ class ConcordanceTable(DataFeed):
         return "kt"
 
     def zero_weight_domestic_legs(self, exclude_sectors_to) -> pd.DataFrame:
-        """Domestic legs a weighted fan gives exactly 0, with their src edge (#76).
+        """
+        Find the domestic legs that a weighted fan gives exactly 0, with their src edge.
 
         Inside a fan whose weights sum to 1, a domestic leg (region_from ==
         region_to) at user weight 0 is a statement: the weights give the region
         none of its own supply. Legs into ``exclude_sectors_to`` are skipped.
 
+        Parameters
+        ----------
+        exclude_sectors_to : iterable of str
+            Root sectors whose incoming legs are skipped.
+
         Returns
         -------
-        DataFrame with int64 columns ``src_id`` (row of ``src_edges``) and
-        ``edge_id`` (root edge), one row per such leg.
+        DataFrame
+            int64 columns ``src_id`` (row of ``src_edges``) and ``edge_id`` (root
+            edge), one row per such leg.
         """
         t = self.tab
         is_zero_domestic = ((t["weight_mode"] == "user") & (t["weight_value"] == 0.0)
@@ -692,9 +722,23 @@ def apply_fan_policy(tab, leg_filter=None, drop_unweighted_fans=False):
 
 class WeightMatrix(DataFeed):
     """
-    Sparse W[src_edge, root_edge] matrix built from a ConcordanceTable.
+    Sparse matrix W[src_edge, root_edge] built from a ``ConcordanceTable``.
 
-    Receives a fully constructed ConcordanceTable; does not rebuild it.
+    The constructor takes a fully built concordance and does not rebuild it.
+
+    Parameters
+    ----------
+    concordance : ConcordanceTable
+        Source of the weights; the matrix inherits its accounting structure.
+    id : str, optional
+        Identifier; defaults to the id of the concordance.
+    odir : str, default "data/proc/conc"
+        Output directory.
+
+    Raises
+    ------
+    ValueError
+        If a concordance row names no root edge.
     """
 
     def __init__(self,

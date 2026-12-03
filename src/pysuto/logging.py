@@ -34,11 +34,20 @@ class _ConsoleHandler(logging.StreamHandler):
 
 
 def utf8_stdio_env(env=None) -> dict:
-    """A copy of ``env`` (default: this process's) in which a child Python writes its
-    stdout and stderr as UTF-8, whatever the locale.
+    """Return an environment in which a child Python writes UTF-8 to stdout and stderr.
 
     ``PYTHONIOENCODING`` sets the streams only; ``PYTHONUTF8`` would also change the
     default encoding of every ``open()`` of the child, which the pipeline does not want.
+
+    Parameters
+    ----------
+    env : mapping of str to str, optional
+        The environment to copy; this process's environment if omitted.
+
+    Returns
+    -------
+    dict
+        A copy of ``env`` with the stream encoding set, whatever the locale.
     """
     out = dict(os.environ if env is None else env)
     out["PYTHONIOENCODING"] = "utf-8"
@@ -62,6 +71,16 @@ def get_logger(name="system"):
     ``<log_dir>/<name>.log`` appears only after :func:`configure_file_logs` names a
     directory. Calling get_logger with the same name twice is idempotent
     (handlers are not duplicated).
+
+    Parameters
+    ----------
+    name : str, default "system"
+        The logger name; also the stem of its per-module log file.
+
+    Returns
+    -------
+    logging.Logger
+        The logger of that name.
     """
     logger = logging.getLogger(name)
     with _LOCK:
@@ -85,6 +104,11 @@ def configure_file_logs(log_dir) -> None:
     every one it returns later. A driver calls it once with ``<data-dir>/logs``;
     the directory is created here, not at import. Calling it again with the same
     directory is a no-op; with another one, the loggers move to the new directory.
+
+    Parameters
+    ----------
+    log_dir : str or path-like
+        Directory of the per-module log files; created if absent.
     """
     global _LOG_DIR
     log_dir = os.fspath(log_dir)
@@ -105,10 +129,22 @@ def start_run_log(data_dir, name: str) -> str:
     """
     Start the logs of one driver run under ``<data_dir>/logs`` and return that directory.
 
-    Makes stdout and stderr UTF-8 (:func:`use_utf8_stdio`), calls
+    Makes stdout and stderr UTF-8 (``use_utf8_stdio``), calls
     :func:`configure_file_logs` for the per-module files and attaches the timestamped run
     handler ``<data_dir>/logs/<name>_<YYYYmmdd_HHMMSS>.log`` to the root logger
     (:func:`add_run_handler`).
+
+    Parameters
+    ----------
+    data_dir : str or path-like
+        The data directory; the logs go under its ``logs`` folder.
+    name : str
+        Stem of the timestamped run log file.
+
+    Returns
+    -------
+    str
+        The log directory ``<data_dir>/logs``.
     """
     use_utf8_stdio()
     log_dir = os.path.join(os.fspath(data_dir), "logs")
@@ -125,18 +161,25 @@ def _add_file_handler(logger: logging.Logger, name: str) -> None:
 
 def add_run_handler(log_path: str) -> logging.FileHandler:
     """
-    Attach a FileHandler for *this run* to the root logger.
+    Attach a file handler for this run to the root logger.
 
     Because all named loggers propagate to root by default, a single call
-    here funnels every logger in the process (feedpipe, conc, baci, …)
-    into one timestamped file — without changing per-module log files.
+    here funnels every logger in the process into one file, without
+    changing the per-module log files.
 
-    Returns the handler so the caller can remove it later if needed.
+    Parameters
+    ----------
+    log_path : str
+        Path of the log file; its folder is created if absent.
 
-    Usage (top of an init script)::
+    Returns
+    -------
+    logging.FileHandler
+        The handler, so the caller can remove it later.
 
-        from pysuto.logging import add_run_handler
-        add_run_handler(f"{data_dir}/logs/baci_v0_{datetime.now():%Y%m%d_%H%M%S}.log")
+    Examples
+    --------
+    >>> add_run_handler(f"{data_dir}/logs/run_{datetime.now():%Y%m%d_%H%M%S}.log")  # doctest: +SKIP
     """
     os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
     fh = logging.FileHandler(log_path, encoding="utf-8")

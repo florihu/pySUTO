@@ -28,7 +28,13 @@ from .base import BaseOutputRegistry
 
 
 class SweepRunRegistry(BaseOutputRegistry):
-    """Registry of sweep runs under ``storage_dir`` (default ``data/proc/sweep``)."""
+    """Registry of sweep runs.
+
+    Parameters
+    ----------
+    storage_dir : str, default "data/proc/sweep"
+        The storage directory; its index is loaded.
+    """
 
     STAGE = "sweep"
     MANIFEST_FILENAME = "manifest.json"
@@ -39,7 +45,27 @@ class SweepRunRegistry(BaseOutputRegistry):
 
     def register(self, *, label: str, parents: dict, stage_config: dict,
                  manifest: dict, stage_summary: dict | None = None) -> str:
-        """Create a sweep run with its first manifest; return its run id."""
+        """Create a sweep run with its first manifest.
+
+        Parameters
+        ----------
+        label : str
+            The human label of the sweep.
+        parents : dict
+            ``{"inputs": {...}, "upstream": {...}}``; the upstream entry names the
+            base chain.
+        stage_config : dict
+            The sweep's declaration.
+        manifest : dict
+            The points of the sweep; the registry adds ``sweep_id``.
+        stage_summary : dict, optional
+            Summary for the sidecar.
+
+        Returns
+        -------
+        str
+            The run id.
+        """
         run_id     = self._new_run_id()
         created_at = now_iso()
         run_dir    = self._make_run_dir(run_id)
@@ -54,7 +80,17 @@ class SweepRunRegistry(BaseOutputRegistry):
 
     def update(self, run_id: str, *, manifest: dict,
                stage_summary: dict | None = None) -> None:
-        """Rewrite a sweep's manifest, and its sidecar's ``stage_summary`` when given."""
+        """Rewrite a sweep's manifest, and its sidecar's ``stage_summary`` when given.
+
+        Parameters
+        ----------
+        run_id : str
+            The sweep's run id.
+        manifest : dict
+            The new manifest; it replaces the old one whole.
+        stage_summary : dict, optional
+            The new ``stage_summary`` of the sidecar.
+        """
         run_dir = os.path.join(self.storage_dir, run_id)
         json_dump(manifest, os.path.join(run_dir, self.MANIFEST_FILENAME))
         if stage_summary is not None:

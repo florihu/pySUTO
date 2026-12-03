@@ -106,14 +106,19 @@ class InputRegistry:
 
     Parameters
     ----------
-    kind
+    kind : str
         ``"feed"``, ``"acc"``, ``"params"`` or ``"mask"``.
-    root
-        Directory holding ``<kind>/`` subtree (default ``data/input``).
-    feed_load_bearing
-        Optional ``{feed_id: [filenames]}`` mapping.  Only consulted when
-        ``kind == "feed"``.  Ids absent from this mapping fall back to
-        the "everything except *.bib/*.md" convention.
+    root : pathlib.Path or str, default "data/input"
+        The directory that holds the ``<kind>/`` subtree.
+    feed_load_bearing : dict of str to list of str, optional
+        ``{feed_id: [filenames]}``, read only when ``kind == "feed"``. An id absent
+        from the mapping falls back to the "every file except ``*.bib`` and ``*.md``"
+        convention.
+
+    Raises
+    ------
+    ValueError
+        The kind is unknown.
     """
 
     def __init__(
@@ -139,10 +144,22 @@ class InputRegistry:
         label_overrides: dict[str, str] | None = None,
         pins: dict[str, int] | None = None,
     ) -> "InputRegistry":
-        """Scan every ``<id>/current/`` and bump versions where load-bearing
-        files changed.  ``pins`` are stored on the instance so subsequent
-        :meth:`resolve` / :meth:`entry` calls honor them (pins do not
-        affect bump decisions).
+        """Scan every ``<id>/current/`` and bump the version where load-bearing files changed.
+
+        The pins are stored on the instance, so later :meth:`resolve` and :meth:`entry`
+        calls honour them. A pin does not affect a bump decision.
+
+        Parameters
+        ----------
+        label_overrides : dict of str to str, optional
+            A label by id; it replaces the label the registry derives.
+        pins : dict of str to int, optional
+            A version by id.
+
+        Returns
+        -------
+        InputRegistry
+            This registry.
 
         Raises
         ------
@@ -173,15 +190,50 @@ class InputRegistry:
         return self
 
     def resolve(self, id: str, version: int | None = None) -> Path:
-        """Absolute path to ``<root>/<id>/v{version-or-latest}/``."""
+        """Return the absolute path of ``<root>/<id>/v{version}/``.
+
+        Parameters
+        ----------
+        id : str
+            The input id.
+        version : int, optional
+            The version; the pin of the id, else the latest version, when omitted.
+
+        Returns
+        -------
+        pathlib.Path
+            The snapshot directory.
+
+        Raises
+        ------
+        KeyError
+            The id or the version is not registered.
+        """
         rec = self._require_entry(id)
         v = self._effective_version(id, version, rec)
         self._require_version(id, v)
         return (self.root / id / f"v{v}").resolve()
 
     def entry(self, id: str, version: int | None = None) -> dict:
-        """Public registry entry ``{id, version, date, code, label}`` —
-        the form embedded into downstream runs' ``metadata.json``."""
+        """Return the registry entry in the form that a run's ``metadata.json`` embeds.
+
+        Parameters
+        ----------
+        id : str
+            The input id.
+        version : int, optional
+            The version; the pin of the id, else the latest version, when omitted.
+
+        Returns
+        -------
+        dict
+            ``{id, version, date, code, label}``.
+
+        Raises
+        ------
+        KeyError
+            The id or the version is not registered.
+        """
         rec = self._require_entry(id)
         v = self._effective_version(id, version, rec)
         v_rec = self._require_version(id, v)
@@ -197,9 +249,17 @@ class InputRegistry:
         return self._require_entry(id)["versions"][-1]["version"]
 
     def pending(self) -> dict[str, int | None]:
-        """Ids whose ``current/`` differs from their latest snapshot, mapped to that
-        snapshot's version (``None`` if never registered). Read-only: nothing is
-        hashed into the index and no ``vN/`` is written — :meth:`initialize` does that."""
+        """List the ids whose ``current/`` differs from their latest snapshot.
+
+        The method is read-only: it writes no index entry and no ``vN/``;
+        :meth:`initialize` does that.
+
+        Returns
+        -------
+        dict of str to int or None
+            The version of the latest snapshot by id; ``None`` for an id that was
+            never registered.
+        """
         out: dict[str, int | None] = {}
         if not self.root.is_dir():
             return out
@@ -407,9 +467,25 @@ class InputRegistry:
 
 
 def pins_from_inputs(inputs: dict) -> dict[str, dict[str, int]]:
-    """``{kind: {id: version}}`` pinning every input version a run's sidecar records
-    in ``parents.inputs`` (one entry, or a list of entries, per kind), so the run's
-    inputs can be replayed through :meth:`InputRegistries.initialize` (#53)."""
+    """Pin every input version that a run's sidecar records in ``parents.inputs``.
+
+    The pins replay the run's inputs through :meth:`InputRegistries.initialize`.
+
+    Parameters
+    ----------
+    inputs : dict
+        ``parents.inputs`` of a sidecar: one entry, or a list of entries, per kind.
+
+    Returns
+    -------
+    dict of str to dict of str to int
+        ``{kind: {id: version}}``.
+
+    Raises
+    ------
+    ValueError
+        The inputs name an unknown kind.
+    """
     pins: dict[str, dict[str, int]] = {}
     for kind, refs in inputs.items():
         if kind not in _KINDS:
@@ -421,8 +497,26 @@ def pins_from_inputs(inputs: dict) -> dict[str, dict[str, int]]:
 
 
 def input_pins(imp_sidecar: dict, acc_id: str) -> dict[str, dict[str, int]]:
-    """The pins replaying every input version an imp run's sidecar records
-    (``--pin-inputs-from``, #53); the run must have been built on ``acc_id``."""
+    """Return the pins that replay every input version a Stage-2 sidecar records.
+
+    Parameters
+    ----------
+    imp_sidecar : dict
+        The ``metadata.json`` payload of a Stage-2 run.
+    acc_id : str
+        The accounting structure id of the run that replays; the pinned run must
+        have been built on it.
+
+    Returns
+    -------
+    dict of str to dict of str to int
+        ``{kind: {id: version}}``.
+
+    Raises
+    ------
+    ValueError
+        The pinned run was built on another accounting structure.
+    """
     pins   = pins_from_inputs(imp_sidecar["parents"]["inputs"])
     run_id = imp_sidecar["run_id"]
     if acc_id not in pins.get("acc", {}):
@@ -437,6 +531,20 @@ def input_pins(imp_sidecar: dict, acc_id: str) -> dict[str, dict[str, int]]:
 
 @dataclass
 class InputRegistries:
+    """The four input registries, one per kind.
+
+    Parameters
+    ----------
+    feed : InputRegistry
+        The ``feed`` registry.
+    acc : InputRegistry
+        The ``acc`` registry.
+    params : InputRegistry
+        The ``params`` registry.
+    mask : InputRegistry
+        The ``mask`` registry.
+    """
+
     feed:   InputRegistry
     acc:    InputRegistry
     params: InputRegistry
@@ -450,6 +558,24 @@ class InputRegistries:
         pins: dict[str, dict[str, int]] | None = None,
         feed_load_bearing: dict[str, list[str]] | None = None,
     ) -> "InputRegistries":
+        """Register the current inputs of every kind and return the four registries.
+
+        Parameters
+        ----------
+        root : pathlib.Path or str, default "data/input"
+            The directory that holds the kind subtrees.
+        label_overrides : dict of str to dict of str to str, optional
+            A label by id, per kind.
+        pins : dict of str to dict of str to int, optional
+            A version by id, per kind.
+        feed_load_bearing : dict of str to list of str, optional
+            The load-bearing files of each feed id.
+
+        Returns
+        -------
+        InputRegistries
+            The registries, each initialised.
+        """
         label_overrides = label_overrides or {}
         pins = pins or {}
         return cls(
@@ -465,10 +591,22 @@ class InputRegistries:
 
     @classmethod
     def load(cls, root: Path | str = Path("data/input")) -> "InputRegistries":
-        """Read-only view: resolves against what is registered and never versions
-        a ``current/``. For lookups and diagnostics; a pipeline step registers its
-        inputs with :meth:`initialize` (#93: a diagnostic's lookup through
-        ``initialize`` registered a mid-edit ``current/`` as baci v25)."""
+        """Open the registries as a read-only view.
+
+        The view resolves against what is registered and never versions a
+        ``current/``. Use it for lookups and diagnostics; a pipeline step registers its
+        inputs with :meth:`initialize`.
+
+        Parameters
+        ----------
+        root : pathlib.Path or str, default "data/input"
+            The directory that holds the kind subtrees.
+
+        Returns
+        -------
+        InputRegistries
+            The registries, not initialised.
+        """
         return cls(
             feed=InputRegistry("feed", root),
             acc=InputRegistry("acc", root),

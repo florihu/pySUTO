@@ -42,6 +42,11 @@ class OptimRunRegistry(BaseOutputRegistry):
     convergence) live in the sidecar's ``stage_summary.per_timestep``
     so ``load_sidecar`` is enough to rebuild the dashboard without
     touching the arrays.
+
+    Parameters
+    ----------
+    storage_dir : str, default "data/proc/opt"
+        The storage directory; created if missing, and its index is loaded.
     """
 
     STAGE = "opt"
@@ -60,14 +65,27 @@ class OptimRunRegistry(BaseOutputRegistry):
         stage_summary: Optional[dict] = None,
         label:         str = "",
     ) -> str:
-        """Mint run_id, write per-timestep .npz, write sidecar, update index.
+        """Persist a Stage-4 run: mint the run id, write the files, update the index.
 
-        ``parents`` should look like
-        ``{"inputs": {}, "upstream": {"const_run_id": "..."}}``.
+        Parameters
+        ----------
+        results : dict of str to OptimResult
+            The result of each period, by period label.
+        parents : dict
+            ``{"inputs": {}, "upstream": {"const_run_id": "..."}}``.
+        stage_config : dict, optional
+            Settings for the sidecar.
+        stage_summary : dict, optional
+            Summary for the sidecar. The registry adds the ordered ``timesteps`` list
+            and, when the summary has no ``per_timestep`` entry, one built from the
+            results.
+        label : str, default ""
+            The human label of the run.
 
-        ``stage_summary`` is merged with ``{timesteps, per_timestep}`` —
-        callers typically pass ``per_timestep`` themselves and let the
-        registry append the ordered ``timesteps`` list.
+        Returns
+        -------
+        str
+            The run id.
         """
         run_id     = self._new_run_id()
         created_at = now_iso()
@@ -125,7 +143,26 @@ class OptimRunRegistry(BaseOutputRegistry):
         return run_id
 
     def load(self, run_id: str) -> "dict[str, OptimResult]":
-        """Reconstruct ``{timestep: OptimResult}`` from .npz + sidecar."""
+        """Reconstruct the result of each period from its arrays and the sidecar.
+
+        Parameters
+        ----------
+        run_id : str
+            The run id.
+
+        Returns
+        -------
+        dict of str to OptimResult
+            The result of each period, by period label.
+
+        Raises
+        ------
+        KeyError
+            The run is not in the registry, or the sidecar lacks the solve record of
+            a period.
+        ValueError
+            The run is stored in the format before the year-local blocks.
+        """
         from pysuto.solver import OptimResult        # lazy: break cycle
         if run_id not in self._index:
             raise KeyError(f"Optim run '{run_id}' not in registry")

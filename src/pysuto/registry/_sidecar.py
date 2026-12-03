@@ -47,7 +47,30 @@ except ImportError:                      # Windows
 # =============================================================================
 
 class NpEncoder(json.JSONEncoder):
-    """JSON encoder that handles numpy scalars, arrays, and date objects."""
+    """JSON encoder that handles numpy scalars, arrays, and date objects.
+
+    Numpy integers and floats become ``int`` and ``float``, arrays become lists and
+    dates and datetimes become ISO strings.
+
+    Parameters
+    ----------
+    skipkeys : bool, default False
+        Skip a key that is not a basic type instead of raising.
+    ensure_ascii : bool, default True
+        Escape every non-ASCII character in the output.
+    check_circular : bool, default True
+        Detect a circular reference and raise.
+    allow_nan : bool, default True
+        Write ``NaN`` and infinity as their JavaScript literals.
+    sort_keys : bool, default False
+        Sort the keys of a dictionary.
+    indent : int or str, optional
+        Indent width of the output; ``None`` writes one line.
+    separators : tuple of str, optional
+        The item and key separators of the output.
+    default : callable, optional
+        A function that serialises an object this encoder does not handle.
+    """
 
     def default(self, obj: Any) -> Any:
         if isinstance(obj, np.integer):
@@ -62,8 +85,18 @@ class NpEncoder(json.JSONEncoder):
 
 
 def json_dump(obj: Any, path: str) -> None:
-    """Write *obj* as JSON through a temp file and ``os.replace``, so a crash mid-write
-    leaves the previous file whole (#279)."""
+    """Write an object as JSON through a temp file and ``os.replace``.
+
+    A crash mid-write leaves the previous file whole. The parent directory is created
+    if missing and numpy values are encoded by :class:`NpEncoder`.
+
+    Parameters
+    ----------
+    obj : object
+        The JSON-serialisable object to write.
+    path : str
+        The file to write.
+    """
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     tmp = f"{path}.tmp-{os.getpid()}-{threading.get_ident()}"
     try:
@@ -85,7 +118,18 @@ def _ts_compact() -> str:
 
 
 def make_run_id(stage: str) -> str:
-    """Mint a harmonized run-id ``{stage}_{ts}_{code}``."""
+    """Mint a run id of the form ``{stage}_{YYYYMMDD_HHMMSS}_{8hex}``.
+
+    Parameters
+    ----------
+    stage : str
+        The stage prefix of the id, for example ``"opt"`` or ``"feed_<feed_id>"``.
+
+    Returns
+    -------
+    str
+        The run id: the prefix, the UTC time stamp and a short random code.
+    """
     return f"{stage}_{_ts_compact()}_{short_code()}"
 
 
@@ -95,10 +139,23 @@ def make_run_id(stage: str) -> str:
 
 @dataclass
 class RegistryEntry:
-    """One row in the top-level ``registry.json`` (4 fields on disk).
+    """One row in the top-level ``registry.json`` (four fields on disk).
 
-    On load, :attr:`run_dir` is filled in from ``{storage_dir}/{run_id}``
-    as a convenience for callers — it is *not* persisted.
+    On load, ``run_dir`` is filled in from ``{storage_dir}/{run_id}`` as a convenience
+    for callers; it is not persisted.
+
+    Parameters
+    ----------
+    run_id : str
+        The run id.
+    stage : str
+        The stage name of the registry that holds the run.
+    label : str
+        The human label of the run.
+    created_at : str
+        The creation time as an ISO string.
+    run_dir : str, default ""
+        The run directory; empty until the registry fills it in.
     """
 
     run_id:     str
@@ -110,10 +167,32 @@ class RegistryEntry:
     INDEX_FIELDS = ("run_id", "stage", "label", "created_at")
 
     def to_index_dict(self) -> dict:
+        """Return the four persisted fields as a dictionary.
+
+        Returns
+        -------
+        dict
+            ``run_id``, ``stage``, ``label`` and ``created_at``; ``run_dir`` is left out.
+        """
         return {k: getattr(self, k) for k in self.INDEX_FIELDS}
 
     @classmethod
     def from_index_dict(cls, d: dict, *, storage_dir: str = "") -> "RegistryEntry":
+        """Build an entry from one row of ``registry.json``.
+
+        Parameters
+        ----------
+        d : dict
+            The row; ``label`` may be absent.
+        storage_dir : str, default ""
+            The registry's storage directory; when given, ``run_dir`` is set to
+            ``{storage_dir}/{run_id}``.
+
+        Returns
+        -------
+        RegistryEntry
+            The entry.
+        """
         return cls(
             run_id     = d["run_id"],
             stage      = d["stage"],
@@ -216,14 +295,35 @@ def build_sidecar(
 ) -> dict:
     """Assemble the per-run sidecar payload.
 
-    ``parents`` must follow the schema
-    ``{"inputs": {...}, "upstream": {...}}``; both sub-dicts may be empty.
-    ``extra`` lets stage-specific code stash additional fields (e.g.
-    ``feed_metadata`` for Stage 1, ``feeds`` array for Stage 2).
+    Every sidecar carries an ``environment`` block (code version and commit, Python,
+    the numerical stack) and a ``footprint`` block (the stage's wall time and the
+    process's peak resident memory). Both live outside ``parents``.
 
-    Every sidecar also carries an ``environment`` block (code version and commit,
-    Python, the numerical stack) and a ``footprint`` block (the stage's wall time and
-    the process's peak resident memory, #210). Both live outside ``parents``."""
+    Parameters
+    ----------
+    run_id : str
+        The run id.
+    stage : str
+        The stage name.
+    label : str
+        The human label of the run.
+    created_at : str
+        The creation time as an ISO string.
+    parents : dict
+        ``{"inputs": {...}, "upstream": {...}}``; either sub-dictionary may be empty
+        or absent.
+    stage_config : dict, optional
+        The knobs and settings the stage ran with.
+    stage_summary : dict, optional
+        The stage's result summary.
+    extra : dict, optional
+        Further top-level fields that a stage stores, merged into the payload.
+
+    Returns
+    -------
+    dict
+        The sidecar payload, ready for ``json_dump``.
+    """
     payload = {
         "run_id":        run_id,
         "stage":         stage,

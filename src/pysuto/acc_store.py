@@ -65,7 +65,18 @@ def _header(acc: AccountingStructure) -> dict:
 
 
 def save(acc: AccountingStructure) -> str:
-    """Write ``acc`` to ``<acc.storage_dir>/<acc.id>/``; return that directory."""
+    """Write ``acc`` to ``<acc.storage_dir>/<acc.id>/``.
+
+    Parameters
+    ----------
+    acc : AccountingStructure
+        The structure to save.
+
+    Returns
+    -------
+    str
+        The directory written.
+    """
     path = os.path.join(acc.storage_dir, acc.id)
     os.makedirs(path, exist_ok=True)
 
@@ -118,6 +129,18 @@ def _read_header(path: str) -> dict:
 
 def load(id: str, storage_dir: str = DEFAULT_STORAGE_DIR) -> AccountingStructure:
     """Read the structure saved under ``<storage_dir>/<id>/``.
+
+    Parameters
+    ----------
+    id : str
+        The structure's id.
+    storage_dir : str, optional
+        The directory that holds the saved structures.
+
+    Returns
+    -------
+    AccountingStructure
+        The structure, with its masks rebuilt.
 
     Raises
     ------
@@ -238,8 +261,21 @@ BUILD_RECORD = "build_record.json"
 
 
 def write_build_record(storage_dir: str, entry: dict) -> str:
-    """Record ``{id, version, code}`` of the acc input entry the structure saved
-    under ``<storage_dir>/<id>/`` was built from; return the record's path."""
+    """Record the acc input entry that a saved structure was built from.
+
+    Parameters
+    ----------
+    storage_dir : str
+        The directory that holds the saved structures.
+    entry : dict
+        The acc input entry; its ``id``, ``version`` and ``code`` are written to
+        ``<storage_dir>/<id>/``.
+
+    Returns
+    -------
+    str
+        The path of the record.
+    """
     path = os.path.join(storage_dir, entry["id"], BUILD_RECORD)
     with open(path, "w", encoding="utf-8") as f:
         json.dump({k: entry[k] for k in ("id", "version", "code")}, f, indent=2)
@@ -248,16 +284,31 @@ def write_build_record(storage_dir: str, entry: dict) -> str:
 
 def check_built_acc(storage_dir: str, acc_ref: dict, acc_registry, keys,
                     require_record: bool = False) -> None:
-    """Check the build record of the structure under ``<storage_dir>/<id>/`` against
-    ``acc_ref``, the acc input version (``{id, version, ...}``) a run's sidecar names.
+    """Check the build record of a saved structure against the acc version a run names.
+
+    The record is read from ``<storage_dir>/<id>/``; ``acc_ref`` is the acc input
+    version (``{id, version, ...}``) a run's sidecar names.
 
     A record naming another version of the same acc passes when the two versions' specs
-    agree on ``keys`` (:func:`require_compatible_acc`, read from ``acc_registry``):
-    :data:`ALL_SPEC_KEYS` for Stages 2 and 3, :data:`EDGE_UNIVERSE_ROLE_KEYS` for
+    agree on ``keys`` (``require_compatible_acc``, read from ``acc_registry``):
+    ``ALL_SPEC_KEYS`` for Stages 2 and 3, ``EDGE_UNIVERSE_ROLE_KEYS`` for
     Stages 4 (warm) and 6. A structure built before
     the record existed has none: unless ``require_record``, that is logged as a warning
     and the caller goes on, so the runs made from it still load. Reads the record and
     the two specs only, so a caller checks before the (multi-GB) load.
+
+    Parameters
+    ----------
+    storage_dir : str
+        The directory that holds the saved structures.
+    acc_ref : dict
+        The acc input version a run's sidecar names.
+    acc_registry : InputRegistry
+        The ``acc`` input registry that holds the two specs.
+    keys : iterable of str
+        The spec keys the two versions must agree on.
+    require_record : bool, optional
+        Raise, rather than warn, when the structure has no record.
 
     Raises
     ------

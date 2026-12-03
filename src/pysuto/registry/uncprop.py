@@ -38,6 +38,11 @@ class UncPropRunRegistry(BaseOutputRegistry):
     so ``load_sidecar`` alone reconstructs a trace-contraction dashboard without
     touching the arrays. ``a*`` is *not* persisted here — readers join on
     the upstream ``opt_run_id`` recorded in ``parents.upstream``.
+
+    Parameters
+    ----------
+    storage_dir : str, default "data/proc/uncprop"
+        The storage directory; created if missing, and its index is loaded.
     """
 
     STAGE = "uncprop"
@@ -56,10 +61,27 @@ class UncPropRunRegistry(BaseOutputRegistry):
         stage_summary: Optional[dict] = None,
         label:         str = "",
     ) -> str:
-        """Mint run_id, write per-timestep .npz, write sidecar, update index.
+        """Persist a Stage-5 run: mint the run id, write the files, update the index.
 
-        ``parents`` should look like
-        ``{"inputs": {}, "upstream": {"opt_run_id": ..., "const_run_id": ...}}``.
+        Parameters
+        ----------
+        result : UncPropResult
+            The result to persist.
+        parents : dict
+            ``{"inputs": {}, "upstream": {"opt_run_id": ..., "const_run_id": ...}}``.
+        stage_config : dict, optional
+            Settings for the sidecar; the registry adds the method and ``alpha``.
+        stage_summary : dict, optional
+            Summary for the sidecar. The registry adds the ordered ``timesteps`` list
+            and, when the summary has no ``per_timestep`` entry, one built from the
+            diagnostics.
+        label : str, default ""
+            The human label of the run.
+
+        Returns
+        -------
+        str
+            The run id.
         """
         from pysuto.uncprop import YEAR_ARRAYS   # lazy: break cycle
         run_id     = self._new_run_id()
@@ -110,7 +132,23 @@ class UncPropRunRegistry(BaseOutputRegistry):
         return run_id
 
     def load(self, run_id: str) -> "UncPropResult":
-        """Reconstruct an ``UncPropResult`` from .npz + sidecar."""
+        """Reconstruct an ``UncPropResult`` from its arrays and the sidecar.
+
+        Parameters
+        ----------
+        run_id : str
+            The run id.
+
+        Returns
+        -------
+        UncPropResult
+            The result.
+
+        Raises
+        ------
+        KeyError
+            The run is not in the registry, or its sidecar records no ``alpha``.
+        """
         from pysuto.uncprop import (   # lazy: break cycle
             YEAR_ARRAYS, PeriodDiagnostics, UncPropResult, UncPropTimestep,
         )

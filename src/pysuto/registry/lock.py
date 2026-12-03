@@ -34,7 +34,7 @@ _log = get_logger("pysuto.registry.lock")
 LOCK_NAME = ".stage.lock"
 
 # The holder of the lock exports its pid in this variable to the processes it starts (a
-# stage function, through :func:`children_join`, to the feed hook's builder scripts); a
+# stage function, through ``children_join``, to the feed hook's builder scripts); a
 # :func:`stage_lock` there finds that pid in the lock file and joins the hold instead of
 # refusing it.
 HOLDER_ENV = "PYSUTO_STAGE_LOCK_PID"
@@ -188,7 +188,7 @@ def _take_over(path: str, dead_pid: int, driver: str) -> None:
 @contextlib.contextmanager
 def children_join(path: str) -> Iterator[None]:
     """Let the processes started inside the block join the hold of the lock at ``path``
-    that this process owns, by exporting :data:`HOLDER_ENV` for them; a hold this
+    that this process owns, by exporting ``HOLDER_ENV`` for them; a hold this
     process only joined is left as the environment already names it.
 
     A stage step run by hand holds the lock itself, and the builder scripts its Stage 1
@@ -216,15 +216,22 @@ def children_join(path: str) -> Iterator[None]:
 def stage_lock(driver: str, root: str = os.path.join("data", "proc")) -> Iterator[str]:
     """Hold ``<root>/.stage.lock`` for the duration of the block.
 
+    A process that the holder started (``HOLDER_ENV`` names a pid that is not this
+    process's) joins that hold: it neither takes nor removes the lock. So does a nested
+    call in the thread that holds it, while the lock file still names this process. A
+    lock removed or taken over underneath is no hold, and the call takes it afresh.
+
     Parameters
     ----------
-    driver : the driver's name, written into the lock for the refusal message.
-        A process started by the holder of this lock (:data:`HOLDER_ENV` names a pid
-        that is not this process's) joins that hold: it neither takes nor removes the
-        lock. So does a nested call in the thread that holds it: it is on this thread's
-        stack of held locks and the lock file still names this process; a lock removed
-        or taken over underneath is no hold, and the call takes the lock afresh.
-    root : the ``data/proc`` directory the driver writes (created if missing).
+    driver : str
+        The driver's name, written into the lock for the refusal message.
+    root : str, default "data/proc"
+        The ``data/proc`` directory the driver writes; created if missing.
+
+    Yields
+    ------
+    str
+        The path of the lock file.
 
     Raises
     ------
@@ -268,19 +275,26 @@ def stage_lock(driver: str, root: str = os.path.join("data", "proc")) -> Iterato
 
 
 def stage_locked(driver: str, proc_of: Callable[[dict], str]):
-    """Decorator: the wrapped stage function holds ``<proc>/.stage.lock`` for its call.
+    """Make a decorator that holds ``<proc>/.stage.lock`` for each call of a function.
 
     The lock is part of the function's interface: a notebook, a chain in one process and
-    ``python -m pysuto <step>`` all get it, and a second live process is refused with
-    :class:`LockHeld` before the body runs; another thread is refused too. The
-    processes the body starts (copper's Stage 1 builders) join the hold through
-    :func:`children_join`; a call nested in a holder of the same thread re-enters it.
+    ``python -m pysuto <step>`` all get it. A second live process is refused with
+    :class:`LockHeld` before the body runs, and so is another thread. The processes
+    that the body starts join the hold through ``children_join``. A call nested in
+    a holder of the same thread re-enters it.
 
     Parameters
     ----------
-    driver : the name written into the lock.
-    proc_of : maps the call's bound arguments (defaults applied, by name) to the
-        ``data/proc`` directory it writes.
+    driver : str
+        The name written into the lock.
+    proc_of : callable
+        Maps the call's bound arguments (defaults applied, as a dictionary by name) to
+        the ``data/proc`` directory that the function writes.
+
+    Returns
+    -------
+    callable
+        The decorator.
     """
     def decorate(fn):
         sig = inspect.signature(fn)

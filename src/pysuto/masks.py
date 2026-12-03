@@ -34,7 +34,7 @@ User entry points
    - The same rows as records (one dict per row) are the ``masks`` entry of an
      acc spec (:meth:`MaskRuleSet.from_records`).
 
-2. **Python API** — :meth:`AccountingStructure.register_mask` accepts a raw
+2. **Python API** — ``AccountingStructure.register_mask`` accepts a raw
    boolean array, or a callable receiving the expanded edge index and returning
    a boolean array.
 """
@@ -73,8 +73,21 @@ WILDCARD_VALUES: frozenset[str] = frozenset({"*", "", "nan", "none"})
 
 
 def is_wildcard(val: object) -> bool:
-    """True for a selector cell that matches everything: ``*``, the empty string, ``nan``
-    and ``none`` (stripped, case-folded), a ``None`` and a float NaN cell."""
+    """Return whether a selector cell matches everything.
+
+    A wildcard is ``*``, the empty string, ``nan`` or ``none`` (stripped, case-folded),
+    a ``None`` or a float NaN cell.
+
+    Parameters
+    ----------
+    val : object
+        The selector cell.
+
+    Returns
+    -------
+    bool
+        True if the cell is a wildcard.
+    """
     return str(val).strip().lower() in WILDCARD_VALUES
 
 MaskPredicate = Callable[[pd.DataFrame], np.ndarray]
@@ -92,9 +105,24 @@ def _check_columns(columns, source: str) -> None:
 
 
 def match_selector(arr: np.ndarray, val: object) -> np.ndarray:
-    """Wildcard-aware equality of a label array with one selector cell: every value of
-    :data:`WILDCARD_VALUES` (case-folded), a ``None`` and a NaN cell match everything.
-    Shared by the mask rules, the bounds rules of an acc spec and the params resolver."""
+    """Compare a label array with one selector cell, a wildcard matching everything.
+
+    Every value of :data:`WILDCARD_VALUES` (case-folded), a ``None`` and a NaN cell match
+    everything. The mask rules, the bounds rules of an acc spec and the params resolver
+    share it.
+
+    Parameters
+    ----------
+    arr : numpy.ndarray
+        The labels to test.
+    val : object
+        The selector cell.
+
+    Returns
+    -------
+    numpy.ndarray
+        Boolean array of the shape of ``arr``.
+    """
     if is_wildcard(val):
         return np.ones(len(arr), dtype=bool)
     return arr == str(val).strip()
@@ -108,7 +136,14 @@ class _MaskRule:
 
 
 class MaskRuleSet:
-    """A collection of CSV-loaded mask rules, resolvable against an edge index."""
+    """A collection of mask rules, resolvable against an edge index.
+
+    Parameters
+    ----------
+    rules : list
+        The include and exclude rules, in file order; build the set with
+        :meth:`from_csv` or :meth:`from_records`.
+    """
 
     def __init__(self, rules: list[_MaskRule]) -> None:
         self._rules = list(rules)
@@ -127,8 +162,22 @@ class MaskRuleSet:
 
     @classmethod
     def from_records(cls, records: list[dict], source: str = "acc spec") -> "MaskRuleSet":
-        """Rules from ``masks.csv``-shaped records, one dict per row (the ``masks`` entry
-        of an acc spec). An absent or wildcard cell matches everything."""
+        """Build the rules from ``masks.csv``-shaped records.
+
+        An absent or wildcard cell matches everything.
+
+        Parameters
+        ----------
+        records : list of dict
+            One dict per row (the ``masks`` entry of an acc spec).
+        source : str, default "acc spec"
+            Name of the origin, used in error messages.
+
+        Returns
+        -------
+        MaskRuleSet
+            The rules, in record order.
+        """
         if not records:
             return cls([])
         df = pd.DataFrame(records).fillna("*")
@@ -156,7 +205,22 @@ class MaskRuleSet:
         edge_index: pd.DataFrame,
         node_index: pd.DataFrame,
     ) -> dict[str, np.ndarray]:
-        """Return ``{mask_name: bool_array}`` for every name in this set."""
+        """Resolve every mask of this set against an edge index.
+
+        Parameters
+        ----------
+        edge_index : pandas.DataFrame
+            One row per edge, with ``from_id``, ``to_id``, ``valuation`` and ``time``.
+        node_index : pandas.DataFrame
+            One row per node, indexed by node id, with ``sector``, ``region`` and
+            ``entity``.
+
+        Returns
+        -------
+        dict
+            ``{mask_name: bool_array}`` for every name in this set; each array has
+            one entry per edge.
+        """
         if not self._rules:
             return {}
 
@@ -205,9 +269,33 @@ def coerce_mask(
     node_index: pd.DataFrame,
     n_edges: int,
 ) -> np.ndarray:
-    """Normalise a user-supplied mask (array or callable) to a bool ndarray.
+    """Normalise a user-supplied mask (array or callable) to a boolean array.
 
-    Used by :meth:`AccountingStructure.register_mask`.
+    ``AccountingStructure.register_mask`` uses it.
+
+    Parameters
+    ----------
+    name : str
+        The mask name, for error messages.
+    mask : numpy.ndarray or callable
+        A boolean array with one entry per edge, or a callable that takes the expanded
+        edge index and returns such an array.
+    edge_index : pandas.DataFrame
+        The edge index of the accounting structure.
+    node_index : pandas.DataFrame
+        The node index of the accounting structure.
+    n_edges : int
+        The expected number of edges.
+
+    Returns
+    -------
+    numpy.ndarray
+        Boolean array of shape ``(n_edges,)``.
+
+    Raises
+    ------
+    ValueError
+        If the array does not have shape ``(n_edges,)``.
     """
     if callable(mask):
         # cycle: relation imports acc, which imports masks
@@ -241,5 +329,20 @@ def load_masks_csv(
     edge_index: pd.DataFrame,
     node_index: pd.DataFrame,
 ) -> dict[str, np.ndarray]:
-    """Convenience: load a masks CSV and resolve in one call."""
+    """Load a masks CSV and resolve it against an edge index in one call.
+
+    Parameters
+    ----------
+    path : str or path-like
+        The masks CSV file.
+    edge_index : pandas.DataFrame
+        One row per edge, with ``from_id``, ``to_id``, ``valuation`` and ``time``.
+    node_index : pandas.DataFrame
+        One row per node, with ``sector``, ``region`` and ``entity``.
+
+    Returns
+    -------
+    dict
+        ``{mask_name: bool_array}``, one boolean entry per edge.
+    """
     return MaskRuleSet.from_csv(path).resolve(edge_index, node_index)

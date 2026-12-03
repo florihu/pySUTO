@@ -36,9 +36,16 @@ if TYPE_CHECKING:
 class NodePairTable:
     """Admissible ordered node pairs.
 
+    Parameters
+    ----------
+    from_id, to_id : numpy.ndarray
+        The pairs the sector, entity and region rules admit, ``from_id`` outer.
+    n_rule_pairs : int
+        The pairs the sector and entity rules admit, before the region rule.
+
     Attributes
     ----------
-    from_id, to_id : int64 arrays
+    from_id, to_id : numpy.ndarray
         The pairs the sector, entity and region rules admit, ``from_id`` outer.
     n_rule_pairs : int
         The pairs the sector and entity rules admit, before the region rule.
@@ -72,6 +79,19 @@ def _type_codes(node_index: pd.DataFrame):
 def node_pair_table(ruleset: RuleSet, node_index: pd.DataFrame) -> NodePairTable:
     """Admissible ordered node pairs of ``node_index`` under ``ruleset``.
 
+    Parameters
+    ----------
+    ruleset : RuleSet
+        The admissibility tables.
+    node_index : pandas.DataFrame
+        The nodes, indexed ``0 … n-1``, with columns ``sector``, ``entity`` and
+        ``region``.
+
+    Returns
+    -------
+    NodePairTable
+        The pairs the sector, entity and region rules admit.
+
     Raises
     ------
     ValueError
@@ -101,7 +121,20 @@ def node_pair_table(ruleset: RuleSet, node_index: pd.DataFrame) -> NodePairTable
 def edge_index_from_pairs(pairs: NodePairTable, time_range, valuation) -> pd.DataFrame:
     """The edge index: every pair at every time (outer) and valuation (inner).
 
-    Columns ``edge_id, from_id, to_id, time, valuation``; ``edge_id`` counts from 0."""
+    Parameters
+    ----------
+    pairs : NodePairTable
+        The admissible node pairs.
+    time_range : iterable of str
+        The time labels.
+    valuation : iterable of str
+        The valuation labels.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Columns ``edge_id, from_id, to_id, time, valuation``; ``edge_id`` counts from 0.
+    """
     n_t, n_v = len(time_range), len(valuation)
     per_pair = n_t * n_v
     n_edges = len(pairs.from_id) * per_pair
@@ -124,10 +157,30 @@ def structural_masks(ruleset: RuleSet, edge_index: pd.DataFrame,
                      node_index: pd.DataFrame) -> dict[str, np.ndarray]:
     """The built-in masks, each ``(n_edges,)`` bool and aligned to ``edge_index``.
 
-    ``supply`` / ``use``: the sector pair is in the supply / use table; ``tradable``:
+    The masks are ``supply`` / ``use``: the sector pair is in the supply / use table; ``tradable``:
     the from-sector is a tradable flow; ``sb``: the to-entity is ``"SB"``;
     ``cross_region``: the endpoints' regions differ (the edge scope of bilateral feeds,
-    ADR 0014)."""
+    ADR 0014).
+
+    Parameters
+    ----------
+    ruleset : RuleSet
+        The admissibility tables.
+    edge_index : pandas.DataFrame
+        The edge index, with columns ``from_id`` and ``to_id``.
+    node_index : pandas.DataFrame
+        The nodes, indexed ``0 … n-1``.
+
+    Returns
+    -------
+    dict
+        ``{mask name: bool array}``, each of shape ``(n_edges,)``.
+
+    Raises
+    ------
+    ValueError
+        ``node_index`` is not indexed ``0 … n-1``.
+    """
     if not node_index.index.equals(pd.RangeIndex(len(node_index))):
         raise ValueError("node_index must be indexed 0 … n-1: the node ids are "
                          "positions")

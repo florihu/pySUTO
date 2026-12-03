@@ -20,11 +20,27 @@ import yaml
 
 @dataclass(frozen=True)
 class PipelineConfig:
+    """The ``pipeline`` section of ``config/config.yaml``.
+
+    Parameters
+    ----------
+    acc_id : str
+        Id of the accounting structure the pipeline runs against.
+    """
+
     acc_id: str
 
 
 @dataclass(frozen=True)
 class Config:
+    """The typed content of ``config/config.yaml``.
+
+    Parameters
+    ----------
+    pipeline : PipelineConfig
+        The ``pipeline`` section.
+    """
+
     pipeline: PipelineConfig
 
 

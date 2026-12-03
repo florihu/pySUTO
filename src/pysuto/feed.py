@@ -36,16 +36,22 @@ from pysuto.unc import UncertaintyMixin, PedigreeScores
 
 class DataFeed(UncertaintyMixin):
     """
-    Base of the concordance/weight objects; ``WeightMatrix`` is the persisted one
-    and defines ``save`` / ``load``.
+    Base of the concordance and weight objects, with pedigree-based error propagation.
 
-    Inherits UncertaintyMixin, which adds:
-        set_pedigree(pedigree)
-        set_F_src(F_src)
-        apply_with_uncertainty(F_src, pedigree) → PropagationResult
+    ``WeightMatrix`` is the persisted subclass and defines ``save`` and ``load``.
+    The inherited ``UncertaintyMixin`` adds ``set_pedigree``, ``set_F_src`` and
+    ``apply_with_uncertainty``. Its matrix operations use scipy.sparse CSR, so a
+    subclass stores its weight matrix as a ``csr_matrix``.
 
-    All matrix operations inside UncertaintyMixin use scipy.sparse CSR,
-    so subclasses must store their weight matrix as a csr_matrix.
+    Parameters
+    ----------
+    id : str
+        Identifier of the object.
+    acc_struct : AccountingStructure
+        Accounting structure that the object is built on; its ``id`` is kept as
+        ``acc_used``.
+    odir : str, default "data/proc/conc"
+        Output directory of the object.
     """
 
     def __init__(self, id: str, acc_struct, odir: str = "data/proc/conc"):
