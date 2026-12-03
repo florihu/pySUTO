@@ -8,6 +8,7 @@ the tooling is not the application.
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
 import types
 from pathlib import Path
@@ -54,6 +55,11 @@ class TestRefreshTutorialPathRule:
         assert rt.BLAS_PIN["OPENBLAS_NUM_THREADS"] == "1"
         assert rt.BLAS_PIN["OMP_NUM_THREADS"] == "1"
         assert rt.BLAS_PIN["MKL_CBWR"] == "COMPATIBLE"
+
+    def test_the_kernels_find_the_refreshing_interpreter_first_on_path(self, rt):
+        first = rt.kernel_path("/usr/bin").split(os.pathsep)
+        assert first[0] == os.path.dirname(sys.executable)
+        assert first[1:] == ["/usr/bin"]
 
     def test_a_surviving_home_or_temp_path_is_reported(self, rt, tmp_path):
         tmp = tmp_path / "pysuto-tutorial-x"
