@@ -35,8 +35,19 @@ from pysuto.logging import start_run_log
 
 @dataclass(frozen=True)
 class Flag:
-    """A stage-specific command-line flag: ``dest`` is the keyword of the stage function
-    that receives its value; a value of ``None`` is not passed."""
+    """A command-line flag that belongs to one stage.
+
+    A value of None is not passed to the stage function.
+
+    Parameters
+    ----------
+    flag : str
+        The flag as typed, for example ``--prior-mode``.
+    dest : str
+        The keyword of the stage function that receives the value.
+    kwargs : dict, optional
+        The keyword arguments of ``argparse.ArgumentParser.add_argument``.
+    """
     flag:   str
     dest:   str
     kwargs: dict = field(default_factory=dict)
@@ -46,13 +57,27 @@ class Flag:
 class Step:
     """One stage of the pipeline.
 
-    ``upstream`` is the stage whose run this one reads (``imp`` reads the feed run ids,
-    the first stage reads nothing); ``knobs`` says the stage has a
-    :class:`~pysuto.knobs.KnobSet` and takes ``--set``; ``run_gb`` is the disk one run
-    writes, in GB (a sweep's pre-flight guard); ``relocatable`` means the run directory
-    may be anywhere, which a sweep uses; ``config`` means ``--config`` may replace the
-    case's acc id; ``runner`` names the function of :mod:`pysuto.stages`; ``flags`` are
-    the flags of this stage alone.
+    Parameters
+    ----------
+    name : str
+        The stage and the subcommand of ``python -m pysuto``.
+    summary : str
+        The one-line help of the subcommand.
+    runner : str
+        The name of the function of ``pysuto.stages`` that runs the stage.
+    upstream : str, optional
+        The stage whose run this one reads: ``imp`` reads feed run ids, the first stage
+        reads nothing.
+    knobs : bool, default False
+        The stage has a :class:`~pysuto.knobs.KnobSet` and takes ``--set``.
+    run_gb : float, default 0.0
+        The disk that one run writes, in GB; a sweep checks it before it starts.
+    relocatable : bool, default False
+        The run directory may be anywhere, which a sweep uses.
+    config : bool, default False
+        ``--config`` may replace the acc id of the case.
+    flags : tuple of Flag, optional
+        The flags of this stage alone.
     """
     name:        str
     summary:     str
@@ -66,14 +91,25 @@ class Step:
 
     # ------------------------------------------------------------------
     def dirs(self) -> tuple:
-        """The stages whose run directory this step takes as ``--<stage>-dir``: its
-        upstream, if relocatable, and itself, if relocatable."""
+        """Return the stages whose run directory this step takes as ``--<stage>-dir``.
+
+        Returns
+        -------
+        tuple of str
+            The upstream stage if it is relocatable, then this stage if it is.
+        """
         return tuple(s for s in (self.upstream, self.name)
                      if s is not None and find_step(s).relocatable)
 
     # ------------------------------------------------------------------
     def add_arguments(self, parser) -> None:
-        """The grammar of ``python -m pysuto <name>``."""
+        """Add the arguments of ``python -m pysuto <name>`` to a parser.
+
+        Parameters
+        ----------
+        parser : argparse.ArgumentParser
+            The parser of the subcommand.
+        """
         add_case_arg(parser, default=None)
         parser.add_argument("--data-dir", required=True,
                             help="Data root holding proc/ and input/; logs go to "
@@ -111,10 +147,31 @@ class Step:
     def argv(self, case: str, data_dir: str, label: str, upstream, *,
              config: Optional[str] = None, dirs: Optional[Mapping[str, str]] = None,
              knobs: Mapping[str, object] = ()) -> list:
-        """The arguments after ``python -m pysuto`` that run this step: ``upstream`` is
-        the feed run ids (a sequence) or the run id of the upstream stage, ``dirs`` maps
-        a stage to its run directory (only the stages of :meth:`dirs` are used) and
-        ``knobs`` are written as ``--set KNOB=repr(value)``."""
+        """Return the arguments after ``python -m pysuto`` that run this step.
+
+        Parameters
+        ----------
+        case : str
+            The case, as ``--case`` takes it.
+        data_dir : str
+            The data directory.
+        label : str
+            The label of the run.
+        upstream : sequence of str or str
+            The feed run ids for the stage after the feeds, else the run id of the
+            upstream stage.
+        config : str, optional
+            The ``--config`` file, for a stage that takes one.
+        dirs : mapping, optional
+            Stage to run directory; only the stages of :meth:`dirs` are used.
+        knobs : mapping, optional
+            The overrides, written as ``--set KNOB=repr(value)``.
+
+        Returns
+        -------
+        list of str
+            The command-line arguments.
+        """
         out = [self.name, f"--case={case}", f"--data-dir={data_dir}", f"--label={label}"]
         if self.upstream == "feed":
             out += [f"--feed-run-id={r}" for r in upstream]
@@ -129,11 +186,32 @@ class Step:
     # ------------------------------------------------------------------
     def run(self, case, upstream, label: str, knobs: Optional[dict] = None, *,
             data_dir: str, dirs: Optional[Mapping[str, str]] = None, **options) -> str:
-        """Run this stage in this process and return its run id (``feed``: the feed run
-        ids, one per line). ``knobs`` are the overrides, which the stage function applies
-        to its knobs; ``dirs`` maps a stage to its run directory; ``options`` are the
-        values of this step's flags. The stage function takes the stage lock; this starts
-        no log."""
+        """Run this stage in this process and return its run id.
+
+        The stage function takes the stage lock; this method starts no log.
+
+        Parameters
+        ----------
+        case : CaseSpec
+            The case to run.
+        upstream : object
+            The input of the stage, as :meth:`argv` takes it.
+        label : str
+            The label of the run.
+        knobs : dict, optional
+            The overrides, which the stage function applies to its knobs.
+        data_dir : str
+            The data directory.
+        dirs : mapping, optional
+            Stage to run directory.
+        **options
+            The values of the flags of this step, by ``dest``.
+
+        Returns
+        -------
+        str
+            The run id; for the feed stage the feed run ids, one per line.
+        """
         # cycle: stages imports this module
         from pysuto import stages
         kwargs = {f"{s}_dir": path for s, path in (dirs or {}).items()
@@ -145,9 +223,23 @@ class Step:
                                             **kwargs)
 
     def execute(self, args, parser) -> str:
-        """Run the step ``args`` (the parsed subcommand) describe and return its run id
-        (the stage function holds the stage lock of the data dir). A bad ``--set`` or case
-        ends the command through ``parser.error`` (exit 2) before anything is loaded."""
+        """Run the step that the parsed subcommand describes and return its run id.
+
+        The stage function holds the stage lock of the data directory. A bad ``--set`` or
+        case ends the command through ``parser.error`` (exit 2) before anything is loaded.
+
+        Parameters
+        ----------
+        args : argparse.Namespace
+            The parsed subcommand.
+        parser : argparse.ArgumentParser
+            The parser that reports a usage error.
+
+        Returns
+        -------
+        str
+            The run id.
+        """
         case = case_from_args(parser, args)
         layout = DataLayout(args.data_dir)
         if self.config and args.config is not None:
@@ -212,7 +304,23 @@ ALL_STEPS = tuple(s.name for s in STEP_TABLE)
 
 
 def find_step(name: str) -> Step:
-    """The :class:`Step` named ``name``; ``KeyError`` listing the stages otherwise."""
+    """Return the :class:`Step` of a stage.
+
+    Parameters
+    ----------
+    name : str
+        The stage name.
+
+    Returns
+    -------
+    Step
+        The step named ``name``.
+
+    Raises
+    ------
+    KeyError
+        If the name is no stage; the message lists the stages.
+    """
     for s in STEP_TABLE:
         if s.name == name:
             return s

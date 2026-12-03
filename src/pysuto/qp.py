@@ -38,11 +38,30 @@ FAILED             = "failed"
 class QPProblem:
     """One period's QP over ``x = [a; ε]`` (``n_a`` flows, then ``n_eps`` slacks).
 
-    ``P`` is sparse and symmetric (``n × n``, ``n = n_a + n_eps``); ``A_eq`` and
-    ``A_le`` are sparse with ``n`` columns. Row order is the orchestrator's and is
-    kept: soft rows (with their slack), hard equalities, then the ``≤`` rows.
-    ``feasibility_only`` marks a probe, where only a yes/no answer is wanted and a
-    backend may relax its tolerances.
+    Row order is the orchestrator's and a backend keeps it: soft rows (with their slack),
+    hard equalities, then the ``≤`` rows.
+
+    Parameters
+    ----------
+    P : scipy.sparse.spmatrix
+        The quadratic cost, sparse and symmetric, ``n × n`` with ``n = n_a + n_eps``.
+    q : numpy.ndarray
+        The linear cost, length ``n``.
+    A_eq : scipy.sparse.spmatrix
+        The equality rows, sparse with ``n`` columns.
+    b_eq : numpy.ndarray
+        The right-hand side of the equality rows.
+    A_le : scipy.sparse.spmatrix
+        The ``≤`` rows, sparse with ``n`` columns.
+    b_le : numpy.ndarray
+        The right-hand side of the ``≤`` rows.
+    n_a : int
+        The number of flows.
+    n_eps : int
+        The number of slacks.
+    feasibility_only : bool, default False
+        Marks a probe, where only a yes/no answer is wanted and a backend may relax its
+        tolerances.
     """
     P:      sp.spmatrix
     q:      np.ndarray
@@ -56,14 +75,33 @@ class QPProblem:
 
     @property
     def n(self) -> int:
+        """The number of variables, ``n_a + n_eps``."""
         return self.n_a + self.n_eps
 
 
 @dataclass
 class QPResult:
-    """A backend's answer. ``status`` is neutral; ``raw_status`` is the backend's own
-    string. ``info`` (JSON-safe scalars) and ``iter_history`` (a structured array
-    whose dtype the backend owns) are optional backend telemetry."""
+    """A backend's answer to a :class:`QPProblem`.
+
+    Parameters
+    ----------
+    x : numpy.ndarray
+        The solution vector ``[a; ε]``.
+    status : str
+        The neutral status: ``solved``, ``solved_inaccurate`` or ``failed``.
+    raw_status : str
+        The backend's own status string.
+    iterations : int
+        The iterations of the solve.
+    solve_time_s : float
+        The time of the solve in seconds.
+    objective : float
+        The cost of the backend at ``x``.
+    info : dict, optional
+        Backend telemetry as JSON-safe scalars.
+    iter_history : numpy.ndarray, optional
+        Backend telemetry per iteration, a structured array whose dtype the backend owns.
+    """
     x:             np.ndarray
     status:        str
     raw_status:    str
@@ -75,16 +113,51 @@ class QPResult:
 
 
 class QPBackend(Protocol):
-    """Solves a :class:`QPProblem`. ``name`` and ``settings`` (JSON-safe) are recorded
-    in the opt sidecar. With ``reuse`` true a backend may continue from what it
-    factorised on its previous call when the new problem has the same structure; with
-    ``reuse`` false it starts afresh. Reuse is for one caller at a time, never for
-    concurrent calls. ``verbose`` asks for the backend's own log of this solve."""
+    """The contract of a backend that solves a :class:`QPProblem`.
+
+    ``name`` and ``settings`` (JSON-safe) are recorded in the opt sidecar. In ``solve``,
+    ``reuse=True`` lets a backend continue from what it factorised on its previous call
+    when the new problem has the same structure; ``reuse=False`` starts afresh. Reuse is
+    for one caller at a time, never for concurrent calls. ``verbose`` asks for the
+    backend's own log of the solve.
+
+    Parameters
+    ----------
+    *args, **kwargs
+        None: this is a protocol, and a backend defines its own constructor.
+
+    Attributes
+    ----------
+    name : str
+        The name of the backend.
+    settings : dict
+        The settings of the backend, JSON-safe.
+    """
 
     name: str
 
     @property
-    def settings(self) -> dict: ...
+    def settings(self) -> dict:
+        """The settings of the backend, JSON-safe."""
+        ...
 
     def solve(self, problem: QPProblem, reuse: bool = False,
-              verbose: bool = False) -> QPResult: ...
+              verbose: bool = False) -> QPResult:
+        """Solve a QP.
+
+        Parameters
+        ----------
+        problem : QPProblem
+            The QP to solve.
+        reuse : bool, default False
+            Continue from the factorisation of the previous call when the structure
+            matches; for one caller at a time.
+        verbose : bool, default False
+            Ask for the backend's own log of this solve.
+
+        Returns
+        -------
+        QPResult
+            The solution with its neutral and raw status.
+        """
+        ...

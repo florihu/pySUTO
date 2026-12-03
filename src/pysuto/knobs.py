@@ -5,7 +5,7 @@ The knobs of every stage: one :class:`KnobSet` per stage and the
 command-line protocol through which a pipeline step overrides them.
 
 A **knob** is an UPPER_CASE field of a stage's :class:`KnobSet` (GLOSSARY.md "Knob"): a
-field of the case's section for Stages 2 and 3 (:mod:`pysuto.case`, #120), a field of
+field of the case's section for Stages 2 and 3 (:mod:`pysuto.case`), a field of
 :class:`OptKnobs`, :class:`UncpropKnobs` or :class:`PsutKnobs` for Stages 4–6, whose
 defaults are the block below. A stage's values are resolved once, by
 :meth:`pysuto.case.CaseSpec.knobs_for`: the defaults, the case's ``driver_knobs``, then
@@ -34,19 +34,26 @@ def parse_overrides(pairs: Iterable[str], namespace: Mapping[str, object]) -> di
 
     Parameters
     ----------
-    pairs : the ``--set`` arguments, in command-line order (a later pair wins).
-    namespace : each knob's current value, :meth:`KnobSet.knobs`; its names are the only
-        ones that may be overridden.
+    pairs : iterable of str
+        The ``--set`` arguments, in command-line order; a later pair wins.
+    namespace : mapping
+        Each knob's current value, :meth:`KnobSet.knobs`; its names are the only ones
+        that may be overridden.
+
+    Returns
+    -------
+    dict
+        The parsed ``{KNOB: value}``, each value checked against the current one.
 
     Raises
     ------
     ValueError
-        A pair without ``=``, or a VALUE that is not a Python literal (a bare word is
+        If a pair has no ``=``, or a VALUE is not a Python literal (a bare word is
         accepted for a ``str`` knob and for a knob whose default is ``None``).
     KeyError
-        A name outside ``knobs``.
+        If a name is outside ``knobs``.
     TypeError
-        A value whose type is not the current constant's.
+        If a value does not have the type of the current one.
     """
     knobs = tuple(namespace)
     out: dict = {}
@@ -89,8 +96,16 @@ def check_type(name: str, value: object, default: object) -> None:
 
 
 def add_knob_args(parser) -> None:
-    """Add ``--set KNOB=VALUE`` (repeatable, into ``knob_overrides``) and
-    ``--run-id-file PATH`` to a step's ``argparse`` parser."""
+    """Add the knob flags to the parser of a step.
+
+    The flags are ``--set KNOB=VALUE`` (repeatable, into ``knob_overrides``) and
+    ``--run-id-file PATH``.
+
+    Parameters
+    ----------
+    parser : argparse.ArgumentParser
+        The parser of the step.
+    """
     parser.add_argument("--set", action="append", default=[], dest="knob_overrides",
                         metavar="KNOB=VALUE",
                         help="Override a knob of this stage (repeatable); VALUE is a "
@@ -100,7 +115,15 @@ def add_knob_args(parser) -> None:
 
 
 def write_run_id(path: str | None, run_id: str) -> None:
-    """Write ``run_id`` and a newline to ``path``; no-op when ``path`` is None."""
+    """Write a run id and a newline to a file.
+
+    Parameters
+    ----------
+    path : str or None
+        The file; None writes nothing.
+    run_id : str
+        The run id.
+    """
     if path is None:
         return
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -109,11 +132,25 @@ def write_run_id(path: str | None, run_id: str) -> None:
 
 
 def overrides_from_cli(parser, args, knob_set: "KnobSet") -> dict:
-    """Parse ``args.knob_overrides`` against the knobs of ``knob_set``.
+    """Parse ``args.knob_overrides`` against the knobs of a knob set.
 
     A bad pair ends the command through ``parser.error`` (exit 2, a one-line message,
-    no traceback) before anything is loaded. Returns the overrides for the stage
-    function, which records them (``stage_config["overrides"]``).
+    no traceback) before anything is loaded.
+
+    Parameters
+    ----------
+    parser : argparse.ArgumentParser
+        The parser that reports a bad pair.
+    args : argparse.Namespace
+        The parsed arguments; ``knob_overrides`` holds the ``--set`` pairs.
+    knob_set : KnobSet
+        The knobs of the stage, with their current values.
+
+    Returns
+    -------
+    dict
+        The overrides for the stage function, which records them in
+        ``stage_config["overrides"]``.
     """
     try:
         return parse_overrides(args.knob_overrides, knob_set.knobs())
@@ -131,19 +168,37 @@ class KnobSet:
     The stage's sidecar records the knobs through :meth:`recorded`: every knob under its
     lower-case name, except those ``RECORDS`` renames (``{KNOB: key}``; a dotted key
     nests, ``"time.window"``). A new knob is therefore recorded without a line of its
-    own, and none can stay unrecorded."""
+    own, and none can stay unrecorded.
+    """
 
     RECORDS: ClassVar[Mapping[str, str]] = {}
 
     def knobs(self) -> dict:
-        """``{KNOB: value}`` for every UPPER_CASE field, in declaration order."""
+        """Return every knob with its value.
+
+        Returns
+        -------
+        dict
+            ``{KNOB: value}`` for every UPPER_CASE field, in declaration order.
+        """
         return {f.name: getattr(self, f.name) for f in fields(self) if f.name.isupper()}
 
     def recorded(self) -> dict:
-        """The knobs the stage's sidecar records in ``stage_config``: ``{key: value}``
-        with a tuple as a list and a dotted key as a nested dict. ``RECORDS`` merges over
-        the class and its bases; a name in it that is no knob field raises
-        ``ValueError``."""
+        """Return the knobs as the sidecar of the stage records them.
+
+        ``RECORDS`` merges over the class and its bases.
+
+        Returns
+        -------
+        dict
+            ``{key: value}`` for ``stage_config``, with a tuple as a list and a dotted
+            key as a nested dict.
+
+        Raises
+        ------
+        ValueError
+            If a name in ``RECORDS`` is no knob field, or two knobs record under one key.
+        """
         records: dict = {}
         for cls in reversed(type(self).__mro__):
             records.update(cls.__dict__.get("RECORDS", {}))
@@ -168,9 +223,28 @@ class KnobSet:
         return out
 
     def with_knobs(self, overrides: Mapping[str, object]) -> "KnobSet":
-        """This set with ``overrides`` replacing its knob fields. A name that is not a
-        knob raises ``KeyError``; a value is checked, never coerced, by the rules of
-        ``--set`` (:func:`check_type`), else ``TypeError``."""
+        """Return this set with some knob fields replaced.
+
+        A value is checked, never coerced, by the rules of ``--set``
+        (``check_type``).
+
+        Parameters
+        ----------
+        overrides : mapping
+            ``{KNOB: value}``.
+
+        Returns
+        -------
+        KnobSet
+            A new set of the same class.
+
+        Raises
+        ------
+        KeyError
+            If a name is not a knob.
+        TypeError
+            If a value does not have the type of the knob.
+        """
         knobs = self.knobs()
         bad = [k for k in overrides if k not in knobs]
         if bad:
@@ -181,8 +255,10 @@ class KnobSet:
         return replace(self, **overrides)
 
     def validate(self) -> None:
-        """Raise ``ValueError`` when the knobs contradict each other; a set whose knobs
-        are independent has nothing to check."""
+        """Raise ``ValueError`` when the knobs contradict each other.
+
+        A set whose knobs are independent has nothing to check.
+        """
 
 
 # =============================================================================
@@ -196,7 +272,39 @@ class KnobSet:
 
 @dataclass(frozen=True)
 class OptKnobs(KnobSet):
-    """Stage 4: the σ-weighted QP of a constraint run."""
+    """Stage 4: the σ-weighted QP of a constraint run.
+
+    Parameters
+    ----------
+    TIMESTEPS : tuple of str, optional
+        The periods to solve; None solves all the periods of the run.
+    FEASIBILITY_CHECK : {"all", "none"}
+        Which years the probe checks before any solve. ``"all"`` runs a zero-objective QP
+        per year over its hard rows and bounds; ``"none"`` skips it. A ``failed`` status
+        of a year raises with or without the probe, which only localises it.
+    MAX_ITER : int
+        The iteration cap of Clarabel.
+    TOL_FEAS : float
+        The feasibility tolerance at which Clarabel stops (ADR 0039).
+    TOL_GAP_ABS : float
+        The absolute duality gap at which Clarabel stops.
+    TOL_GAP_REL : float
+        The duality gap, relative to the cost of the backend, at which Clarabel stops.
+    REDUCED_TOL_FEAS : float
+        The feasibility tolerance that accepts the numerical floor as ``AlmostSolved``.
+    REDUCED_TOL_GAP_ABS : float
+        The absolute gap that accepts the numerical floor as ``AlmostSolved``.
+    REDUCED_TOL_GAP_REL : float
+        The relative gap that accepts the numerical floor as ``AlmostSolved``.
+    N_WORKERS : int
+        The threads that solve cold years concurrently; 1 is the serial loop, the only
+        value that ``--prior-mode warm`` accepts.
+    DIRECT_SOLVE_METHOD : str
+        The linear solver of Clarabel for the period QPs.
+    QP_VARIABLES : {"defects", "flows"}
+        The decision variables of the period QP: ``"flows"`` solves for ``a``,
+        ``"defects"`` for ``d = a − a_prior``.
+    """
 
     TIMESTEPS: Optional[tuple] = None    # None → all timesteps in the run
     # Feasibility pre-check: which years the probe checks before any solve — "all" (a
@@ -266,7 +374,20 @@ class OptKnobs(KnobSet):
 
 @dataclass(frozen=True)
 class UncpropKnobs(KnobSet):
-    """Stage 5: the posterior σ and intervals of an opt run."""
+    """Stage 5: the posterior σ and intervals of an opt run.
+
+    Parameters
+    ----------
+    ALPHA : float
+        The interval level: the intervals have coverage ``1 − ALPHA``.
+    BIND_TOL : float
+        The tolerance (kt) below which a hard inequality row binds: ``G·a* − c ≥
+        −BIND_TOL``.
+    RANK_TOL : float
+        The pivot tolerance for hard rows that depend on the others.
+    EXCLUDE_SCALE_TOTALS : bool
+        If True, leave the scale totals out of ``S(t)``, an ablation.
+    """
 
     ALPHA:                float = 0.05
     BIND_TOL:             float = 1e-6   # kt — a hard inequality row binds when
@@ -279,7 +400,14 @@ class UncpropKnobs(KnobSet):
 
 @dataclass(frozen=True)
 class PsutKnobs(KnobSet):
-    """Stage 6: the tidy PSUT of an opt run."""
+    """Stage 6: the tidy PSUT of an opt run.
+
+    Parameters
+    ----------
+    PRIMARY : str, optional
+        The valuation that the PSUT views default to; None takes the content valuation
+        of the acc. Every valuation is loaded.
+    """
 
     PRIMARY: Optional[str] = None  # valuation the PSUT views default to (None: the acc's
                                    # content valuation; copper's case names CC); every
@@ -287,4 +415,6 @@ class PsutKnobs(KnobSet):
 # END USER CONFIGURATION
 
 # The knob sets of Stages 4–6; Stages 2 and 3 take theirs from the case's sections.
+#: The knob set of each stage with knobs of its own (``opt``, ``uncprop``, ``psut``),
+#: keyed by stage name.
 STAGE_KNOB_SETS = {"opt": OptKnobs, "uncprop": UncpropKnobs, "psut": PsutKnobs}

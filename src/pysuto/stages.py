@@ -28,9 +28,9 @@ replaces through ``CaseSpec.driver_knobs``. Every stage resolves its knobs with
 :meth:`pysuto.case.CaseSpec.knobs_for` (ADR 0045: a knob is overridden at the command
 boundary, by ``--set`` or by the ``overrides`` argument, which wins over the case).
 
-The module is driver-level code, like the scripts: it imports ``diag`` at module level,
-which the data layer never does (architecture.md). The guard Stages 4–6 apply to the run they
-read, ``check_case``, lives in :mod:`pysuto.case`.
+The module is orchestration code, like the application's scripts: it imports ``diag``
+at module level, which the data layer never does (architecture.md). The guard Stages 4–6
+apply to the run they read, ``check_case``, lives in :mod:`pysuto.case`.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ from pysuto.uncprop import KalmanUncProp
 
 def _locked(name: str):
     """The stage lock of ``<data_dir>/proc`` for the whole call: registries have no
-    locking of their own, so a second live driver is refused (:class:`LockHeld`) and the
+    locking of their own, so a second live process is refused (:class:`LockHeld`) and the
     processes the stage starts join the hold. Every ``run_*`` wears it, above
     ``stage_timer``: a refused call then times nothing."""
     return stage_locked(name, lambda args: DataLayout(args["data_dir"]).proc)
@@ -73,9 +73,24 @@ def _locked(name: str):
 @_locked("feed")
 def run_feed(case: CaseSpec, upstream=None, label: str = "", *,
              data_dir: str = "data") -> str:
-    """Run the case's Stage 1 hook on ``data_dir``; return the feed run ids it registered,
-    one per line. ``upstream`` and ``label`` are unused: the hook reads no run and
-    labels its own."""
+    """Run the case's Stage 1 hook and return the feed run ids it registered.
+
+    Parameters
+    ----------
+    case : CaseSpec
+        The case whose ``stage1`` hook builds the feeds.
+    upstream : object, optional
+        Unused: the hook reads no run.
+    label : str, default ""
+        Unused: the hook labels its own runs.
+    data_dir : str, default "data"
+        The data directory the hook builds in.
+
+    Returns
+    -------
+    str
+        The feed run ids, one per line.
+    """
     return "\n".join(case.stage1(data_dir).values())
 
 
@@ -86,15 +101,37 @@ def run_imp(case: CaseSpec, feed_ids: list, label: str,
             imp_dir: Optional[str] = None, pin_inputs_from: Optional[str] = None,
             logger: Optional[logging.Logger] = None,
             strict_scope: bool = False) -> str:
-    """Run Stage 2 of ``case`` on ``feed_ids``; return the imp run id.
+    """Run Stage 2 of ``case`` on ``feed_ids`` and return the imp run id.
 
-    The run builds from ``case``'s Stage 2 section, with ``overrides`` (``--set``)
-    replacing its knobs, on the acc ``case.acc_id``; ``overrides`` is recorded in the
-    sidecar. ``data_dir`` holds ``proc/`` and ``input/``; the run is written to
-    ``imp_dir`` (default ``<data_dir>/proc/imp``). ``pin_inputs_from`` names an imp run
-    in ``<data_dir>/proc/imp`` whose recorded input versions this run uses (#53).
-    ``strict_scope`` makes an imputer's write outside its writer scope raise
-    :class:`~pysuto.impute.ScopeError`; by default it is logged and dropped.
+    The run builds from the case's Stage 2 section on the acc ``case.acc_id``.
+    ``overrides`` replaces its knobs and is recorded in the sidecar.
+
+    Parameters
+    ----------
+    case : CaseSpec
+        The case that declares the Stage 2 section.
+    feed_ids : list of str
+        The feed run ids to collect.
+    label : str
+        The label of the run in the registry.
+    overrides : dict, optional
+        ``{KNOB: value}`` that replaces knobs of the section (``--set``).
+    data_dir : str, default "data"
+        The directory that holds ``proc/`` and ``input/``.
+    imp_dir : str, optional
+        Where the run is written; None takes ``<data_dir>/proc/imp``.
+    pin_inputs_from : str, optional
+        An imp run of ``<data_dir>/proc/imp`` whose recorded input versions this run uses.
+    logger : logging.Logger, optional
+        The logger of the run; None takes the module logger.
+    strict_scope : bool, default False
+        If True, an imputer write outside its writer scope raises
+        :class:`~pysuto.impute.ScopeError`; otherwise it is logged and dropped.
+
+    Returns
+    -------
+    str
+        The imp run id.
     """
     case   = case.with_knobs("imp", overrides or {})
     spec   = case.imp
@@ -230,13 +267,34 @@ def run_const(case: CaseSpec, imp_run_id: str, label: str,
               overrides: Optional[dict] = None, *, data_dir: str = "data",
               imp_dir: Optional[str] = None, const_dir: Optional[str] = None,
               logger: Optional[logging.Logger] = None) -> str:
-    """Build and persist the constraint run of ``imp_run_id``; return its id.
+    """Build and persist the constraint run of ``imp_run_id`` and return its id.
 
-    The run builds from ``case``'s Stage 3 section, with ``overrides`` (``--set``)
-    replacing its knobs, on the acc ``case.acc_id``; ``overrides`` is recorded in the
-    sidecar. ``data_dir`` holds ``proc/`` and ``input/``; the imp run is read from
-    ``imp_dir`` (default ``<data_dir>/proc/imp``) and the run written to ``const_dir``
-    (default ``<data_dir>/proc/const``).
+    The run builds from the case's Stage 3 section on the acc ``case.acc_id``.
+    ``overrides`` replaces its knobs and is recorded in the sidecar.
+
+    Parameters
+    ----------
+    case : CaseSpec
+        The case that declares the Stage 3 section.
+    imp_run_id : str
+        The imp run to build from.
+    label : str
+        The label of the run in the registry.
+    overrides : dict, optional
+        ``{KNOB: value}`` that replaces knobs of the section (``--set``).
+    data_dir : str, default "data"
+        The directory that holds ``proc/`` and ``input/``.
+    imp_dir : str, optional
+        Where the imp run is read; None takes ``<data_dir>/proc/imp``.
+    const_dir : str, optional
+        Where the run is written; None takes ``<data_dir>/proc/const``.
+    logger : logging.Logger, optional
+        The logger of the run; None takes the module logger.
+
+    Returns
+    -------
+    str
+        The const run id.
     """
     case    = case.with_knobs("const", overrides or {})
     spec    = case.const
@@ -351,18 +409,40 @@ def run_opt(case: CaseSpec, const_run_id: str, label: str = "",
             overrides: Optional[dict] = None, *, prior_mode: str = "cold",
             data_dir: str = "data", const_dir: Optional[str] = None,
             logger: Optional[logging.Logger] = None) -> str:
-    """Solve the constraint run ``const_run_id``; return the opt run id.
+    """Solve the constraint run ``const_run_id`` and return the opt run id.
 
-    ``case`` is recorded in the sidecar and must be the case that made the constraint
-    run. The knobs are those of :class:`~pysuto.knobs.OptKnobs` with the case's
-    ``driver_knobs["opt"]`` and then ``overrides`` (``--set``) applied
-    (:meth:`~pysuto.case.CaseSpec.knobs_for`); the sidecar records them, the overrides
-    and the case's values (``case_knobs``).
+    The knobs are those of :class:`~pysuto.knobs.OptKnobs` with the case's
+    ``driver_knobs["opt"]`` and then ``overrides`` applied
+    (:meth:`~pysuto.case.CaseSpec.knobs_for`). The sidecar records the knobs, the
+    overrides and the case's values. The run is written to ``<data_dir>/proc/opt``; the
+    accounting structure is read from ``<data_dir>/proc/acc`` and checked against the acc
+    input registry under ``<data_dir>/input``.
 
-    ``data_dir`` holds ``proc/``; the constraint run is read from ``const_dir``
-    (default ``<data_dir>/proc/const``), the run written to ``<data_dir>/proc/opt``
-    and the accounting structure read from ``<data_dir>/proc/acc`` (checked against the
-    acc input registry under ``<data_dir>/input``).
+    Parameters
+    ----------
+    case : CaseSpec
+        The case that made the constraint run; it is recorded in the sidecar.
+    const_run_id : str
+        The constraint run to solve.
+    label : str, default ""
+        The label of the run in the registry.
+    overrides : dict, optional
+        ``{KNOB: value}`` that replaces knobs of ``OptKnobs`` (``--set``).
+    prior_mode : str, default "cold"
+        ``"cold"`` keeps each year's own prior, so the years are independent. ``"warm"``
+        takes ``a_prior(t) = a*(t-1)`` and solves the years in series; it is the
+        modelling prior, not Clarabel's factorisation reuse.
+    data_dir : str, default "data"
+        The directory that holds ``proc/`` and ``input/``.
+    const_dir : str, optional
+        Where the constraint run is read; None takes ``<data_dir>/proc/const``.
+    logger : logging.Logger, optional
+        The logger of the run; None takes the module logger.
+
+    Returns
+    -------
+    str
+        The opt run id.
     """
     _log = logger or get_logger("stages")
     knobs   = case.knobs_for("opt", overrides)
@@ -451,11 +531,33 @@ def run_opt(case: CaseSpec, const_run_id: str, label: str = "",
 def run_uncprop(case: CaseSpec, opt_run_id: str, label: str = "",
                 overrides: Optional[dict] = None, *, data_dir: str = "data",
                 logger: Optional[logging.Logger] = None) -> str:
-    """Propagate opt run ``opt_run_id`` of ``<data_dir>/proc/opt``; the run is written
-    to ``<data_dir>/proc/uncprop``. ``case`` is recorded in the sidecar and must be the
-    case that made the opt run. The knobs are those of
-    :class:`~pysuto.knobs.UncpropKnobs` with the case's ``driver_knobs["uncprop"]`` and
-    then ``overrides`` applied; the sidecar records each. Returns the uncprop run id."""
+    """Propagate the uncertainty of opt run ``opt_run_id`` and return the uncprop run id.
+
+    The knobs are those of :class:`~pysuto.knobs.UncpropKnobs` with the case's
+    ``driver_knobs["uncprop"]`` and then ``overrides`` applied; the sidecar records each.
+    The opt run is read from ``<data_dir>/proc/opt`` and the run written to
+    ``<data_dir>/proc/uncprop``.
+
+    Parameters
+    ----------
+    case : CaseSpec
+        The case that made the opt run; it is recorded in the sidecar.
+    opt_run_id : str
+        The opt run to propagate.
+    label : str, default ""
+        The label of the run in the registry.
+    overrides : dict, optional
+        ``{KNOB: value}`` that replaces knobs of ``UncpropKnobs`` (``--set``).
+    data_dir : str, default "data"
+        The directory that holds ``proc/``.
+    logger : logging.Logger, optional
+        The logger of the run; None takes the module logger.
+
+    Returns
+    -------
+    str
+        The uncprop run id.
+    """
     _log = logger or get_logger("stages")
     knobs       = case.knobs_for("uncprop", overrides)
     layout      = DataLayout(data_dir)
@@ -523,16 +625,41 @@ def run_psut(case: CaseSpec, opt_run_id: str, label: str = "",
              figs_dir: str = FIGS_DIR, png: bool = True,
              overrides: Optional[dict] = None,
              logger: Optional[logging.Logger] = None) -> str:
-    """Materialise opt run ``opt_run_id`` of ``<data_dir>/proc/opt`` as a tidy PSUT and
-    persist it under ``<data_dir>/proc/psut``; return the psut run id.
+    """Materialise opt run ``opt_run_id`` as a tidy PSUT and return the psut run id.
 
-    The valuation the views default to is the ``PRIMARY`` knob of
-    :class:`~pysuto.knobs.PsutKnobs`, set by the case's ``driver_knobs["psut"]`` and
-    then ``overrides`` (else the acc's content valuation); ``case`` is recorded in the
-    sidecar and must be the case that made the opt run. ``sankey`` lists the periods whose World
-    supply-use and process-network Sankeys are written to ``figs_dir`` (``[]``: the
-    latest period; ``None``: none), each also as a PNG when ``png`` and kaleido can
-    render.
+    The opt run is read from ``<data_dir>/proc/opt`` and the PSUT persisted under
+    ``<data_dir>/proc/psut``. The valuation the views default to is the ``PRIMARY`` knob
+    of :class:`~pysuto.knobs.PsutKnobs`, set by the case's ``driver_knobs["psut"]`` and
+    then ``overrides``; without it, the acc's content valuation.
+
+    Parameters
+    ----------
+    case : CaseSpec
+        The case that made the opt run; it is recorded in the sidecar.
+    opt_run_id : str
+        The opt run to materialise.
+    label : str, default ""
+        The label of the run in the registry.
+    timesteps : list of str, optional
+        The periods to materialise; None takes all.
+    data_dir : str, default "data"
+        The directory that holds ``proc/``.
+    sankey : list of str, optional
+        The periods whose World supply-use and process-network Sankeys are written to
+        ``figs_dir``. ``[]`` selects the latest period; None writes none.
+    figs_dir : str, default ``FIGS_DIR``
+        Where the Sankeys are written (``figs/psut``).
+    png : bool, default True
+        Also write each Sankey as a PNG, when kaleido can render it.
+    overrides : dict, optional
+        ``{KNOB: value}`` that replaces knobs of ``PsutKnobs`` (``--set``).
+    logger : logging.Logger, optional
+        The logger of the run; None takes the module logger.
+
+    Returns
+    -------
+    str
+        The psut run id.
     """
     _log = logger or get_logger("stages")
     _log.info("=== run_psut START ===")

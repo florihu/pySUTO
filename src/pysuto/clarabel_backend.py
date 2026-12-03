@@ -85,21 +85,25 @@ class ClarabelBackend:
 
     Parameters
     ----------
-    tol_feas, tol_gap_abs, tol_gap_rel:
+    tol_feas, tol_gap_abs, tol_gap_rel : float, default 1e-8
         Termination tolerances.
-    reduced_tol_feas, reduced_tol_gap_abs, reduced_tol_gap_rel:
+    reduced_tol_feas, reduced_tol_gap_abs, reduced_tol_gap_rel : float, optional
         Reduced-accuracy acceptance: when the iterate hits the numerical floor
         (``InsufficientProgress``) Clarabel accepts it as ``AlmostSolved`` if it meets
-        these. ``None`` keeps Clarabel's defaults.
-    max_iter:
+        these. None keeps Clarabel's defaults.
+    max_iter : int, default 200
         Iteration cap.
-    direct_solve_method, max_threads:
-        Clarabel's linear solver and the threads it uses per solve. One thread:
-        one thread solves a period faster than all cores, with a bit-identical
-        objective; the cores go to the orchestrator's parallel solve.
-    capture_iter_history:
+    direct_solve_method : str, default "faer"
+        Clarabel's linear solver.
+    max_threads : int, default 1
+        The threads that Clarabel uses per solve. One thread solves a period faster than
+        all cores, with a bit-identical objective; the cores go to the parallel solve of
+        the orchestrator.
+    capture_iter_history : bool, default True
         Keep the per-iteration history (:data:`ITER_DTYPE`) of every solve.
 
+    Notes
+    -----
     The backend keeps the instance of its latest call. ``solve(..., reuse=True)`` updates
     ``P``, ``q`` and ``b`` on it, keeping its KKT factorisation, when ``A`` and the
     sparsity of ``P`` are identical to that call's; ``update()`` does not re-equilibrate,
@@ -115,7 +119,7 @@ class ClarabelBackend:
     ``settings`` records the constructor's values: a ``reduced_tol_*`` left ``None``
     is recorded as ``None`` and runs on Clarabel's own default, and the probe's
     tolerance (``_PROBE_TOL``, for ``feasibility_only`` problems) is not recorded. The
-    Stage-4 driver passes every tolerance, so a sidecar from it holds the values used.
+    Stage 4 step passes every tolerance, so a sidecar from it holds the values used.
     Each result's ``info`` carries ``reused`` (this solve continued the kept
     factorisation) and ``cold_restart`` (a reused instance stalled and the solve was
     redone on a fresh one; ``reused`` is then false).
@@ -150,6 +154,7 @@ class ClarabelBackend:
 
     @property
     def settings(self) -> dict:
+        """The constructor's values, as the opt sidecar records them."""
         return {
             "tol_feas":             self.tol_feas,
             "tol_gap_abs":          self.tol_gap_abs,
@@ -215,6 +220,24 @@ class ClarabelBackend:
 
     def solve(self, problem: QPProblem, reuse: bool = False,
               verbose: bool = False) -> QPResult:
+        """Solve a QP with Clarabel.
+
+        Parameters
+        ----------
+        problem : QPProblem
+            The QP to solve.
+        reuse : bool, default False
+            Continue from the kept factorisation when the structure matches; for one
+            caller at a time.
+        verbose : bool, default False
+            Print Clarabel's own log of this solve.
+
+        Returns
+        -------
+        QPResult
+            The solution with neutral and raw status; ``info`` carries ``reused`` and
+            ``cold_restart``.
+        """
         t0 = time.perf_counter()
         n_eq = problem.A_eq.shape[0]
         n_le = problem.A_le.shape[0]

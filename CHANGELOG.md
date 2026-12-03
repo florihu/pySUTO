@@ -19,6 +19,10 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   `impute`, `constraints`, `lp`) carry numpy docstrings that state what each name does for any
   case. The unit's exclusion file `docs/site/api_exclusions/stages-2-3.txt` is empty, so the
   strict build checks these names and their API pages come under the scope check (#327).
+- The public names of Stages 4 and 5 and of the drivers (`knobs`, `stages`, `compare`,
+  `pipeline`, `layout`, `steps`, `commands`, `period`, `optrun`, `solver`, `qp`,
+  `clarabel_backend`, `uncprop`, `posterior`) carry numpy docstrings that pass the API
+  check, so the unit's exclusion file holds only its two constants (#328).
 - CI builds the documentation site strictly on every push (the `docs` job), and
   `.readthedocs.yaml` builds it on Read the Docs with the same command. `[project.urls]`,
   README.md and README_PYPI.md link the site (#322).

@@ -14,12 +14,11 @@ with ``S(t) = G · diag(σ²_a) · Gᵀ + diag(σ²_c(t)) = L(t) · L(t)ᵀ`` an
 ``g_i = col_i(G)``.
 
 Stage 5 runs on the per-year block path only (a const run without ``G_blocks``
-raises), where ``S(t)`` is never formed: ``σ²_{a,i} · g_iᵀ S⁻¹ g_i`` is the leverage of edge i in the whitened
-system ``M = [G_t · diag(σ_a), diag(σ_c)]`` (``S = M Mᵀ``), read off a dense QR
-of ``Mᵀ`` (:class:`PosteriorSystem`), so it lies in [0, 1]. Forming
-``S`` squares ``M``'s condition number; with σ_a spanning 1e-8 … 1e6 kt on
-copper, an LU of ``S`` put the contraction outside [0, 1] on 331 edges of 1995
-and 368 of 2016 in ``uncprop_20261014_140949_fcf53674`` (#27).
+raises), where ``S(t)`` is never formed: ``σ²_{a,i} · g_iᵀ S⁻¹ g_i`` is the leverage
+of edge i in the whitened system ``M = [G_t · diag(σ_a), diag(σ_c)]`` (``S = M Mᵀ``),
+read off a dense QR of ``Mᵀ`` (:class:`PosteriorSystem`), so it lies in [0, 1]. Forming
+``S`` squares ``M``'s condition number; with σ_a spanning many orders of magnitude, an
+LU of ``S`` can put the contraction outside [0, 1] on some edges.
 
 a₀ and σ_a are the pair :meth:`_conditioning.Conditioning.prior_of` gives
 with the same floor / ceiling rules the solver applied, so the posterior
@@ -27,8 +26,9 @@ is mathematically consistent with the ``a*`` the solver returned.
 σ_c on hard rows is forced to exact zero; soft rows receive a numerical
 floor only.
 
-The posterior is the QP's linearisation at its active set at ``a*`` (#27, ADR
-0044), so it depends on ``a*`` through which rows and pins enter ``S(t)``: a hard inequality row (``sense == "le"``) enters ``S(t)`` only where it
+The posterior is the QP's linearisation at its active set at ``a*`` (ADR
+0044), so it depends on ``a*`` through which rows and pins enter ``S(t)``: a hard
+inequality row (``sense == "le"``) enters ``S(t)`` only where it
 binds at ``a*`` (``G·a* − c ≥ −bind_tol``); a binding ADR 0039 lower bound
 pins its edge (``σ_a² → 0``, ``σ_a* = 0``) instead of adding a row; a binding
 band is an equality; slack rows drop out. Rows left without a live edge and
@@ -36,14 +36,14 @@ hard rows linearly dependent on the others (pivoted Cholesky of the scaled
 hard block, ``rank_tol``) are dropped, so ``S(t)`` stays non-singular with
 hard rows at exactly zero σ_c. Intervals clip at the structural zero only
 (edges with a lower-bound row); ``l`` / ``u`` of the ConstraintRun carry the
-prior box and the zero pin, which never reached the QP.
+prior box and the bound ``l = u = 0`` on a no-data edge, which never reached the QP.
 
-``exclude_scale_totals`` (#87, default off) leaves the scale totals and scrap
-level anchors (:data:`SCALE_TOTAL_VARIANTS`) out of ``S(t)``: an ablation that
+``exclude_scale_totals`` (default off) leaves the scale totals and level
+anchors (:data:`SCALE_TOTAL_VARIANTS`) out of ``S(t)``: an ablation that
 measures how much of the contraction comes from the model's own Σ f_agg totals,
 whose information the prior already carries. ``a*`` is untouched.
 
-Aggregates (#81, in memory only). The marginals do not give the σ
+Aggregates (in memory only). The marginals do not give the σ
 of a total ``wᵀa*``: the constraints correlate the edges, so adding their σ_a*
 in quadrature misstates it. With ``u = diag(σ_a)·w`` on the live edges and
 ``v = [u; 0]`` padded over ``Mᵀ``'s soft rows, ``var(wᵀa*) = wᵀΣ_a w −
@@ -51,18 +51,19 @@ in quadrature misstates it. With ``u = diag(σ_a)·w`` on the live edges and
 ``compute(..., aggregates=AggregateSpec)`` returns the K×K prior and posterior
 covariance of K such totals; the years are separate QPs, so their contributions
 add and totals of different years never covary. ``draws`` returns posterior
-deviations ``diag(σ_a)·(I − QQᵀ)ξ`` (edge part, ξ ~ N(0, I) from the caller's
+draws ``diag(σ_a)·(I − QQᵀ)ξ`` (edge part, ξ ~ N(0, I) from the caller's
 generator): they satisfy every kept hard row and pin exactly, and a smooth
 function of a* gets its delta-method σ from them by finite differences.
-``force_pinned`` / ``force_free`` override the slack rule edge by edge, for the
-degenerate bounds #99 found sitting at ``bind_tol``.
+``force_pinned`` / ``force_free`` override the slack rule edge by edge, for
+degenerate bounds that sit at ``bind_tol``.
 
 Derivation and decisions: ADR 0044.
 
 Opt runs solved with ``prior_mode="warm"`` chain the years (``a_prior(t) =
 a*(t−1)``), which this stage does not model: it linearises each year at its own
 ``a*`` with the prior fixed and adds the years without covariance, so on a warm
-run the posterior is conditional on the previous year's optimum. :meth:`KalmanUncProp.compute`
+run the posterior is conditional on the previous year's optimum.
+:meth:`KalmanUncProp.compute`
 logs a warning on such a run and the sidecar records ``prior_mode``.
 
 Public API
@@ -78,7 +79,7 @@ Public API
 - :class:`PeriodDiagnostics` / :class:`UncPropConfig` — the records of a year's
   diagnostics and of what Stage 5 applied (the sidecar's keys, once)
 - :class:`AggregateSpec` / :class:`AggregateMoments` — K linear totals of the
-  edges and their posterior covariance (#81)
+  edges and their posterior covariance
 - :func:`z_alpha` — the interval half-width factor, shared with
   :mod:`pysuto.diag.stats.uncprop`
 """
@@ -135,10 +136,39 @@ def z_alpha(alpha: float) -> float:
 
 @dataclass(frozen=True)
 class PeriodDiagnostics:
-    """One year's diagnostics, the one definition of their keys: the sidecar's
-    ``stage_summary.per_timestep`` stores :meth:`as_dict`, and the stats diag reads the
-    fields. The first five are scalars of the year's posterior, the rest the active-set
-    counts of :class:`pysuto.posterior.PosteriorSystem`."""
+    """One year's diagnostics, the one definition of their keys.
+
+    The sidecar's ``stage_summary.per_timestep`` stores :meth:`as_dict`, and the stats
+    diag reads the fields. The first five are scalars of the year's posterior, the rest
+    the active-set counts of :class:`pysuto.posterior.PosteriorSystem`.
+
+    Parameters
+    ----------
+    trace_prior : float
+        The trace of the prior covariance of the year.
+    trace_post : float
+        The trace of the posterior covariance of the year.
+    max_resid_hard : float
+        The largest residual of a hard row at ``a*``.
+    psd_min_diag : float
+        The smallest posterior σ_a*; it is not a PSD check.
+    kappa_max : float
+        The largest contraction κ.
+    n_bound_active : int
+        The edges pinned by a binding lower bound.
+    n_bands_binding : int
+        The inequality bands that bind and enter as equalities.
+    n_hard_dependent : int
+        The hard rows linearly dependent on the others, which are dropped.
+    n_rows_kept : int
+        The rows of ``S(t)``.
+    n_scale_totals_left_out : int
+        The scale totals left out by ``exclude_scale_totals``.
+    n_forced_pinned : int
+        The edges pinned by ``force_pinned``.
+    n_forced_free : int
+        The edges freed by ``force_free``.
+    """
     trace_prior:             float
     trace_post:              float
     max_resid_hard:          float
@@ -153,13 +183,34 @@ class PeriodDiagnostics:
     n_forced_free:           int
 
     def as_dict(self) -> dict:
-        """The fields as the sidecar stores them."""
+        """Return the fields as the sidecar stores them.
+
+        Returns
+        -------
+        dict
+            Field name to value.
+        """
         return asdict(self)
 
     @classmethod
     def from_dict(cls, d: Mapping) -> "PeriodDiagnostics":
-        """The record of a sidecar's per-year entry; a missing or an unknown key raises
-        ``ValueError``."""
+        """Return the record of a sidecar's per-year entry.
+
+        Parameters
+        ----------
+        d : mapping
+            The per-year entry.
+
+        Returns
+        -------
+        PeriodDiagnostics
+            The record.
+
+        Raises
+        ------
+        ValueError
+            If a key is missing or unknown.
+        """
         names = [f.name for f in fields(cls)]
         if set(d) != set(names):
             raise ValueError(
@@ -172,10 +223,24 @@ class PeriodDiagnostics:
 
 @dataclass(frozen=True)
 class UncPropConfig:
-    """What Stage 5 applied, as its sidecar's ``stage_config`` records it: the σ
-    :class:`Conditioning` of the opt run, the active-set tolerances, the scale-total
-    ablation and the opt run's ``prior_mode``. The one place where the keys and their
-    defaults meet; the stats diag reads the record, never a dict."""
+    """What Stage 5 applied, as the ``stage_config`` of its sidecar records it.
+
+    This is the one place where the keys and their defaults meet; the stats diag reads
+    the record, never a dict.
+
+    Parameters
+    ----------
+    conditioning : ``Conditioning``
+        The σ conditioning of the opt run.
+    bind_tol : float
+        The tolerance (kt) below which a hard inequality row binds.
+    rank_tol : float
+        The pivot tolerance for hard rows that depend on the others.
+    exclude_scale_totals : bool
+        Whether the scale totals are left out of ``S(t)``, an ablation.
+    prior_mode : str, optional
+        The ``prior_mode`` of the opt run.
+    """
     conditioning:         Conditioning = field(default_factory=Conditioning)
     bind_tol:             float = DEFAULT_BIND_TOL
     rank_tol:             float = DEFAULT_RANK_TOL
@@ -183,7 +248,13 @@ class UncPropConfig:
     prior_mode:           Optional[str] = None
 
     def as_stage_config(self) -> dict:
-        """The flat ``stage_config`` entries, the floors first."""
+        """Return the flat ``stage_config`` entries, the floors first.
+
+        Returns
+        -------
+        dict
+            The entries that the sidecar stores.
+        """
         return {**self.conditioning.as_stage_config(),
                 "bind_tol":             self.bind_tol,
                 "rank_tol":             self.rank_tol,
@@ -192,8 +263,23 @@ class UncPropConfig:
 
     @classmethod
     def from_stage_config(cls, stage_config: Mapping) -> "UncPropConfig":
-        """The record of an uncprop sidecar's ``stage_config``; a missing key raises
-        ``ValueError`` (a run from before the record lacks some)."""
+        """Return the record of an uncprop sidecar's ``stage_config``.
+
+        Parameters
+        ----------
+        stage_config : mapping
+            The ``stage_config`` of the sidecar.
+
+        Returns
+        -------
+        UncPropConfig
+            The record.
+
+        Raises
+        ------
+        ValueError
+            If a key is missing; a run from before the record lacks some.
+        """
         floors = Conditioning().as_stage_config()
         names  = [*floors, "bind_tol", "rank_tol", "exclude_scale_totals", "prior_mode"]
         missing = [k for k in names if k not in stage_config]
@@ -213,11 +299,32 @@ class UncPropConfig:
 
 @dataclass
 class UncPropTimestep:
-    """Per-timestep posterior summary.
+    """Per-timestep posterior summary, year-local.
 
-    Year-local: sigma_a_star/lower/upper are the cols_t slice and ``cols_t``
-    carries the global edge index. ``bound_active``, ``lower_bound`` and ``keep``
-    are the year's active set at ``a*``, persisted so a reader never recomputes it."""
+    ``bound_active``, ``lower_bound`` and ``keep`` are the year's active set at ``a*``,
+    persisted so a reader never recomputes it.
+
+    Parameters
+    ----------
+    timestep : str
+        The period label.
+    sigma_a_star : numpy.ndarray
+        The posterior standard deviation over ``cols_t``.
+    lower : numpy.ndarray
+        ``a* − z·σ``, clipped at the lower bound of the edge.
+    upper : numpy.ndarray
+        ``a* + z·σ``, clipped at the upper bound of the edge.
+    diagnostics : PeriodDiagnostics
+        The diagnostics of the year.
+    cols_t : numpy.ndarray, optional
+        The global edge columns of the year.
+    bound_active : numpy.ndarray, optional
+        Boolean over ``cols_t``: the edge is pinned by a lower bound.
+    lower_bound : numpy.ndarray, optional
+        The ``l`` of the bound row over ``cols_t``, or NaN.
+    keep : numpy.ndarray, optional
+        Boolean over ``rows_t``: the row belongs to ``S(t)``.
+    """
     timestep:     str
     sigma_a_star: np.ndarray            # posterior std (cols_t,)
     lower:        np.ndarray            # a* − z·σ, clipped at the bound's l
@@ -231,13 +338,12 @@ class UncPropTimestep:
 
 @dataclass
 class AggregateSpec:
-    """K named linear totals ``wᵀa`` of the edges (#81): ``W`` is (n_edges × K),
+    """K named linear totals ``wᵀa`` of the edges: ``W`` is (n_edges × K),
     one column per name, over the global edge index; a column may span years.
 
     ``W`` carries no valuation: ``value`` and both covariances are in the unit of
     the edges a column sums, kt for one valuation and a meaningless Mass + CC mix
-    for two. The caller keeps each column to one valuation (the report's Table 3
-    filters ``valuation == "CC"``); nothing here checks it."""
+    for two. The caller keeps each column to one valuation; nothing here checks it."""
     names: list
     W:     sp.spmatrix
 
@@ -255,7 +361,21 @@ class AggregateMoments:
 
 @dataclass
 class UncPropResult:
-    """Container returned by :meth:`BaseUncProp.compute`."""
+    """The result of :meth:`BaseUncProp.compute`.
+
+    Parameters
+    ----------
+    method : str
+        The method that computed it.
+    alpha : float
+        The interval level: the intervals have coverage ``1 − alpha``.
+    per_timestep : dict, optional
+        Period label to :class:`UncPropTimestep`.
+    aggregates : ``AggregateMoments``, optional
+        The totals asked for, in memory only.
+    draws : dict, optional
+        Year to the posterior draws ``(k, n_t)``.
+    """
     method:        str
     alpha:         float
     per_timestep:  dict[str, UncPropTimestep] = field(default_factory=dict)
@@ -300,7 +420,20 @@ class BaseUncProp(ABC):
 
     @abstractmethod
     def compute(self, opt_run_id: str, alpha: float = 0.05) -> UncPropResult:
-        """Run posterior uncertainty propagation for one optimisation run."""
+        """Run posterior uncertainty propagation for one optimisation run.
+
+        Parameters
+        ----------
+        opt_run_id : str
+            The opt run to propagate.
+        alpha : float, default 0.05
+            The interval level: the intervals have coverage ``1 − alpha``.
+
+        Returns
+        -------
+        UncPropResult
+            The marginal σ and the interval of every edge and year.
+        """
         raise NotImplementedError
 
 
@@ -311,13 +444,39 @@ class BaseUncProp(ABC):
 class KalmanUncProp(BaseUncProp):
     """Closed-form posterior covariance: a QR of the whitened system per year.
 
+    Parameters
+    ----------
+    opt_dir : str, default "data/proc/opt"
+        The opt run store.
+    const_dir : str, default "data/proc/const"
+        The constraint run store.
+    uncprop_dir : str, default "data/proc/uncprop"
+        The uncprop run store.
+    sigma_a_floor_abs : float, optional
+        The absolute floor of σ_a; None takes the one that the opt run recorded.
+    sigma_a_floor_rel : float, optional
+        The floor of σ_a relative to ``|a_0|``; None takes the recorded one.
+    sigma_a_ceiling_factor : float, optional
+        The ceiling of σ_a as a factor of the largest finite σ_a; None takes the
+        recorded one.
+    sigma_c_floor : float, optional
+        The floor of σ_c on soft rows; None takes the recorded one.
+    bind_tol : float
+        The tolerance (kt) below which a hard inequality row binds.
+    rank_tol : float
+        The pivot tolerance for hard rows that depend on the others.
+    exclude_scale_totals : bool
+        Leave the scale totals out of ``S(t)``, an ablation.
+
+    Notes
+    -----
     Per year, at the QP's active set:
 
-      1. Pull σ_c(t) from the upstream :class:`ConstraintRun` and σ_a conditioned
+      1. Pull σ_c(t) from the upstream ``ConstraintRun`` and σ_a conditioned
          as the solver did.
       2. Reduce the year at the QP's active set at ``a*``
          and read the contraction ``κ`` off a QR of the whitened system, both in
-         one :class:`PosteriorSystem`; ``σ²_{a*} = σ²_a · (1 − κ)``.
+         one :class:`~pysuto.posterior.PosteriorSystem`; ``σ²_{a*} = σ²_a · (1 − κ)``.
       3. ``lower / upper = a*(t) ± z_{1-α/2} · σ_{a*}(t)``, clipped at the
          structural zero.
       4. Diagnostics: ``trace_prior``, ``trace_post``, ``max_resid_hard``,
@@ -325,7 +484,7 @@ class KalmanUncProp(BaseUncProp):
          active-set counts.
 
     σ_a is conditioned with the same rules the solver used (shared
-    helper in :mod:`pysuto._conditioning`). σ_c on hard rows is forced
+    helper in ``pysuto._conditioning``). σ_c on hard rows is forced
     to exact zero so hard equalities contribute maximal variance
     reduction; soft rows receive a numerical floor only.
     """
@@ -383,13 +542,44 @@ class KalmanUncProp(BaseUncProp):
         force_pinned: Optional[np.ndarray] = None,
         force_free:   Optional[np.ndarray] = None,
     ) -> UncPropResult:
-        """Posterior σ and interval of every edge × year, at the QP's active set.
+        """Compute the posterior σ and interval of every edge and year.
 
-        ``aggregates`` (#81) adds the covariance of K linear
-        totals (:class:`AggregateMoments`); ``draws`` maps a year to a number of
-        posterior deviation draws over its ``cols_t``, taken with ``rng``;
-        ``force_pinned`` / ``force_free`` are boolean masks over every edge that
-        pin, or free, an edge whatever its lower bound's slack."""
+        The posterior is the QP's linearisation at its active set at ``a*``. On an opt
+        run solved with ``prior_mode="warm"`` it is conditional on the previous year's
+        optimum, and a warning is logged.
+
+        Parameters
+        ----------
+        opt_run_id : str
+            The opt run to propagate.
+        alpha : float, default 0.05
+            The interval level: the intervals have coverage ``1 − alpha``.
+        aggregates : ``AggregateSpec``, optional
+            K linear totals; adds their prior and posterior covariance
+            (``AggregateMoments``).
+        draws : mapping, optional
+            Year to the number of posterior draws over its ``cols_t``; needs
+            ``rng``.
+        rng : numpy.random.Generator, optional
+            The generator for ``draws``.
+        force_pinned, force_free : numpy.ndarray, optional
+            Boolean masks over every edge that pin, or free, an edge whatever the slack
+            of its lower bound.
+
+        Returns
+        -------
+        UncPropResult
+            The marginals, intervals and active sets by year.
+
+        Raises
+        ------
+        ValueError
+            If ``alpha`` is outside (0, 1), ``draws`` has no ``rng`` or names a year the
+            opt run lacks, ``aggregates`` or a mask is malformed, or the run has no
+            ``G_blocks``.
+        KeyError
+            If the opt sidecar names no const parent.
+        """
         if not (0.0 < alpha < 1.0):
             raise ValueError(f"alpha must be in (0, 1); got {alpha}")
         if draws and rng is None:
@@ -656,14 +846,34 @@ class KalmanUncProp(BaseUncProp):
         case:       Optional[dict] = None,
         overrides:  Optional[dict] = None,
     ) -> str:
-        """Persist *result* via :class:`UncPropRunRegistry`.
+        """Persist a result via ``UncPropRunRegistry``.
 
-        ``case`` (``CaseSpec.ref()``) and ``overrides`` (the ``--set`` knobs) are
-        recorded in the sidecar's ``stage_config``.
+        Both ``opt_run_id`` and the const run id, read from the opt sidecar, are stamped
+        into ``parents.upstream`` so that downstream readers need not hop through the
+        opt sidecar.
 
-        Both ``opt_run_id`` and the (re-discovered) ``const_run_id`` are
-        stamped into ``parents.upstream`` so downstream readers don't
-        have to re-hop through the opt sidecar.
+        Parameters
+        ----------
+        result : UncPropResult
+            The result of :meth:`compute`.
+        opt_run_id : str
+            The opt run that was propagated.
+        label : str, default ""
+            The label of the run in the registry.
+        case : dict, optional
+            ``CaseSpec.ref()``; recorded in the ``stage_config`` of the sidecar.
+        overrides : dict, optional
+            The ``--set`` knobs; recorded in the ``stage_config`` of the sidecar.
+
+        Returns
+        -------
+        str
+            The uncprop run id.
+
+        Raises
+        ------
+        RuntimeError
+            If :meth:`compute` has not run, so the floors are not yet the recorded ones.
         """
         if not self._computed:
             raise RuntimeError("persist() before compute(): the sigma conditioning floors "

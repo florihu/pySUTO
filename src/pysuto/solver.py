@@ -15,7 +15,7 @@ status; the orchestrator accepts ``solved`` and ``solved_inaccurate`` and raises
 A feasibility probe precedes the solves: per period, a zero-objective QP over that
 period's hard rows and its edges' bounds ``l ≤ a ≤ u``, solved through the same
 backend. Cold runs probe and solve their periods on a thread pool of ``n_workers``
-(**parallel solve**, #70), each period in its own backend call; warm runs are a chain
+(**parallel solve**), each period in its own backend call; warm runs are a chain
 and run serially, with the backend asked to reuse its factorisation across periods.
 
 Each period's rows, σ conditioning, QP, probe and score live in
@@ -59,7 +59,46 @@ logger = get_logger("pysuto.solver")
 
 @dataclass
 class OptimResult:
-    """One timestep's solver output."""
+    """One timestep's solver output, year-local.
+
+    Parameters
+    ----------
+    timestep : str
+        The period label.
+    F_opt : numpy.ndarray
+        The optimal flows over ``cols_t``, shape ``(E,)``.
+    eps_opt : numpy.ndarray
+        The slack ε of each soft row, shape ``(n_slack,)``, in QP row order.
+    c_star : numpy.ndarray
+        ``c + ε`` over ``rows_t`` (ε = 0 for a hard row), shape ``(M,)``.
+    residuals : numpy.ndarray
+        ``G @ F_opt − c`` over ``rows_t`` in original row order, shape ``(M,)``.
+    objective : float
+        ``J − Σ(a_prior/σ_a)²``, the cost of the flows form, whichever
+        ``qp_variables`` solved.
+    iterations : int
+        The iterations of the backend.
+    solve_time_s : float
+        The solve time of the backend in seconds.
+    solver_status : str
+        The neutral status, ``solved`` or ``solved_inaccurate`` (ADR 0042).
+    convergence : dict
+        The final info snapshot of the backend, as JSON-safe scalars.
+    cols_t : numpy.ndarray
+        The global edge columns of the period; ``F_opt`` is the slice over them.
+    rows_t : numpy.ndarray
+        The global constraint rows of the period.
+    a_prior : numpy.ndarray
+        The prior mean that the objective used, in ``cols_t`` order. A warm run
+        (``prior_mode="warm"``) uses ``a*(t−1)``; a cold run uses its own seed.
+    iter_history : numpy.ndarray, optional
+        The per-iteration history of the backend, a structured array whose dtype the
+        backend owns; None when it keeps none.
+    backend : str, default ""
+        The backend that solved the period; "" when not recorded.
+    backend_status : str, default ""
+        The raw status string of the backend; "" when not recorded.
+    """
     timestep:      str
     F_opt:         np.ndarray      # (E,)
     eps_opt:       np.ndarray      # (n_slack,) — slack on soft rows in original row order
@@ -98,69 +137,87 @@ FEASIBILITY_CHECKS = ("all", "none")
 
 
 class Solver:
-    """
-    σ-weighted QP orchestrator for Stage 4; the numerics are the injected ``backend``'s.
+    """σ-weighted QP orchestrator for Stage 4; the numerics are the injected backend's.
 
-    Modelling decisions (locked in design grilling):
+    Parameters
+    ----------
+    backend : QPBackend
+        The backend that solves each period's QP.
+    const_dir : str, default "data/proc/const"
+        The constraint run store.
+    opt_dir : str, default "data/proc/opt"
+        The opt run store.
+    acc_dir : str, default "data/proc/acc"
+        The accounting-structure store; a warm run reads it.
+    input_dir : str, default "data/input"
+        The input registries; a warm run checks the acc version against them.
+    sigma_a_floor_abs, sigma_a_floor_rel, sigma_a_ceiling_factor, sigma_c_floor : float
+        The σ floors and the ceiling factor; the defaults are those of
+        ``Conditioning``.
+    verbose_first_solve : bool, default True
+        Ask the backend for output on the first solve of a serial run.
+    prior_mode : {"cold", "warm"}, default "cold"
+        ``"cold"`` gives every year its own prior seed. ``"warm"`` chains the years:
+        ``a_prior(t) = a*(t−1)``. This is the modelling prior, not the reuse of the
+        backend's factorisation (see Notes).
+    n_workers : int, default 1
+        The threads that solve cold periods concurrently; 1 is the serial loop, the only
+        value that ``prior_mode="warm"`` accepts.
+    qp_variables : {"defects", "flows"}, default "defects"
+        The decision variables of the period QP (see Notes).
 
-    - **Warm-start prior across time** (``prior_mode='warm'``, opt-in; the default is
-      ``'cold'`` as in the drivers; ADR 0009).
-      The per-period prior mean ``a_prior(t)`` in the objective is the
-      previous timestep's optimum, aligned by **edge template**
-      ``(from_id, to_id, valuation)`` since each year occupies disjoint
-      global columns (``cols_t``):
+    Raises
+    ------
+    ValueError
+        If ``prior_mode`` or ``qp_variables`` is unknown, ``n_workers < 1``, or
+        ``n_workers > 1`` with ``prior_mode="warm"``.
 
-          a_prior(0) = f_agg                    (cold seed, the year-0 a_prior)
-          a_prior(t) = a_post(t-1) | template   for t > 0
+    Notes
+    -----
+    **Prior over time.** With ``prior_mode="warm"`` the prior mean of each period is the
+    posterior of the previous one, aligned by edge template ``(from_id, to_id,
+    valuation)`` since each year occupies disjoint global columns (``cols_t``)::
 
-      ``prior_mode='cold'`` (the default) disables the chain: every year uses its own cold
-      seed ``timestep_data[t]["a_prior"]`` (= f_agg sliced to year t). The
-      actually-used ``a_prior(t)`` is stored on each ``OptimResult``.
-      σ_a is held constant across timesteps (conditioned once from the cold
-      prior): the prior mean drifts forward but the prior precision does not.
-      Consequence: each warm year's optimum depends on every prior year
-      through the chained prior.
-      The chain runs in the order of the requested ``timesteps`` (the run's own
-      order when ``None``): the first requested period takes the cold seed and each
-      next one the posterior of the one before it in the list, so a subset or a
-      non-chronological list chains whatever it is given and the sidecar still says
-      ``prior_mode: warm``. The reference copper chain is cold.
-      *Historical note:* the block path previously wrote ``a_0[cols_t]=F_opt_t``
-      into the same (disjoint) year-t columns it had just read, so the
-      carry-forward was a silent no-op and every year fell back to the
-      time-replicated f_agg. The template-aligned chain below fixes that.
-    - Cross-timestep speedup is the backend's: a serial run asks it to ``reuse`` its
-      factorisation, which only the backend can honour (``P`` and ``A`` are
-      time-invariant when no builder emits year-specific coefficients) — a
-      *numerical* warm-start, distinct from the *prior* warm-start above. A parallel
-      solve gives every period its own call and no reuse.
-    - Hard rows (equalities and ``≤`` rows) are enforced exactly. The
-      feasibility probe rules out impossible problems before the main solve and
-      halts on any infeasibility.
+        a_prior(0) = f_agg                    (the cold seed)
+        a_prior(t) = a_post(t-1) | template   for t > 0
 
-    Σ_a conditioning
-    ----------------
-    A floor and a ceiling are applied to ``sigma_a`` to bound the
-    condition number of ``Σ_a^{-1}``:
+    ``prior_mode="cold"`` disables the chain: every year uses its own cold seed
+    ``timestep_data[t]["a_prior"]`` (``f_agg`` sliced to year t). The prior that a period
+    used is stored on its ``OptimResult``. σ_a is held constant across timesteps
+    (conditioned once from the cold prior): the prior mean drifts forward but the prior
+    precision does not, so each warm year's optimum depends on every earlier year. The
+    chain runs in the order of the requested ``timesteps``: the first period takes the
+    cold seed and each next one the posterior of the one before it in the list, so a
+    subset or a non-chronological list chains whatever it is given.
+
+    **Backend reuse.** A serial run asks the backend to reuse its factorisation between
+    periods. Only the backend can honour that: ``P`` and ``A`` are time-invariant when no
+    builder emits year-specific coefficients. It is a numerical warm start, distinct from
+    the warm prior above. A parallel solve gives every period its own call and no reuse.
+
+    **Hard rows.** Equalities and ``≤`` rows that are hard are enforced exactly. The
+    feasibility probe rules out an impossible problem before the main solve and halts on
+    any infeasibility.
+
+    **Σ_a conditioning.** A floor and a ceiling bound the condition number of
+    ``Σ_a^{-1}``::
 
         floor   = max(σ_a_floor_abs,  σ_a_floor_rel · |a_0|)
         ceiling = σ_a_ceiling_factor · max(finite σ_a)
 
-    Defaults give ~12 orders of magnitude condition number.
-    A NaN in ``a_0`` or ``sigma_a`` raises ``ValueError`` (NaN is "not covered", never
-    filled), as does a soft row whose ``sigma_c`` is NaN or at or below the floor.
+    The defaults give about 12 orders of magnitude of condition number. A NaN in ``a_0``
+    or ``sigma_a`` raises ``ValueError`` (NaN is "not covered", never filled), as does a
+    soft row whose ``sigma_c`` is NaN or at or below the floor.
 
-    QP variables (#33)
-    ------------------
-    ``qp_variables='flows'`` solves for ``a``: ``q = −2·Σ_a^{-1}·a_prior`` and the
-    backend's cost is J − Σ(a_prior/σ_a)². ``'defects'`` (the default, as in the drivers)
-    solves the same QP for the defect ``d = a − a_prior`` (same P and A, ``q = 0``,
-    ``b = c − G·a_prior``), so its cost is J itself. ``F_opt`` comes back as
-    ``a_prior + d`` and ``objective`` in the flows convention (J − Σ(a_prior/σ_a)²)
-    either way; ``convergence`` and ``iter_history`` keep the backend's own cost.
-    gap_rel's denominator is that cost, so the same ``tol_gap_rel`` is ~10× tighter in
-    absolute terms under ``'defects'`` (J ≈ 1e5 against |J − Σ(a_prior/σ_a)²| ≈ 1e6 on
-    copper). The feasibility probe has no σ-weighted cost.
+    **QP variables.** ``qp_variables="flows"`` solves for ``a``:
+    ``q = −2·Σ_a^{-1}·a_prior`` and the cost of the backend is ``J − Σ(a_prior/σ_a)²``.
+    ``"defects"`` solves the same QP for the defect ``d = a − a_prior`` (same P and A,
+    ``q = 0``, ``b = c − G·a_prior``), so its cost is J itself. ``F_opt`` comes back as
+    ``a_prior + d`` and ``objective`` in the flows convention either way;
+    ``convergence`` and ``iter_history`` keep the cost of the backend. ``gap_rel`` is
+    relative to that cost, so the same ``tol_gap_rel`` is tighter in absolute terms
+    under ``"defects"``, where the cost is smaller. The feasibility probe has no
+    σ-weighted cost.
     """
 
     def __init__(
@@ -220,6 +277,18 @@ class Solver:
     # ------------------------------------------------------------------
 
     def load_run(self, run_id: str) -> ConstraintRun:
+        """Load a constraint run from ``const_dir``.
+
+        Parameters
+        ----------
+        run_id : str
+            The constraint run id.
+
+        Returns
+        -------
+        ConstraintRun
+            The persisted run.
+        """
         logger.info("Loading ConstraintRun '%s' from %s", run_id, self.const_dir)
         cr = self._const_registry.load(run_id)
         logger.info(
@@ -236,8 +305,8 @@ class Solver:
         """``{t: fn(t)}`` over ``labels``. One worker: a plain loop, the first
         exception propagates. Several (cold only): a thread pool of ``min(n_workers,
         periods)`` threads — the backends release the GIL in ``solve()`` (8 periods of
-        const_20261012_113828_12c562c7 took 63.3 s on 8 threads vs 549 s serially,
-        bit-identical, #70). The first failed period cancels the periods not yet
+        measured 8 periods at 63.3 s on 8 threads against 549 s serially, bit-identical).
+        The first failed period cancels the periods not yet
         started; the RuntimeError names every period that failed, and nothing is
         returned."""
         if self.n_workers == 1:
@@ -266,10 +335,20 @@ class Solver:
     # ------------------------------------------------------------------
 
     def feasibility_check(self, period: PeriodQP) -> None:
-        """
-        Halt if the hard rows of ``period`` (equalities + ``≤`` rows) plus its edges'
-        flow bounds are infeasible. Solves the period's feasibility-only QP
-        (:meth:`PeriodQP.probe`) through the backend.
+        """Halt if the hard rows of a period and its edges' flow bounds are infeasible.
+
+        The period's feasibility-only QP (:meth:`pysuto.period.PeriodQP.probe`) is solved
+        through the backend.
+
+        Parameters
+        ----------
+        period : PeriodQP
+            The period to probe.
+
+        Raises
+        ------
+        RuntimeError
+            If the backend does not report ``solved`` or ``solved_inaccurate``.
         """
         res = self.backend.solve(period.probe())
         if res.status not in (SOLVED, SOLVED_INACCURATE):
@@ -294,18 +373,37 @@ class Solver:
         timesteps: Optional[list] = None,
         feasibility_check: str = "all",
     ) -> dict[str, OptimResult]:
-        """
-        Solve every requested timestep. Performs the feasibility probe first;
-        halts if any probed timestep is infeasible.
+        """Solve every requested timestep, after the feasibility probe.
+
+        The run halts if a probed timestep is infeasible.
 
         Parameters
         ----------
-        feasibility_check:
-            Which timesteps the probe covers before any solve: ``"all"`` (default; one
+        run_id : str
+            The constraint run to solve, in ``const_dir``.
+        timesteps : list, optional
+            The period labels to solve, in chain order for a warm run; None takes every
+            period of the run.
+        feasibility_check : {"all", "none"}, default "all"
+            Which timesteps the probe covers before any solve. ``"all"`` runs one
             zero-objective QP per requested period, on the same thread pool as the
-            solves) or ``"none"`` (a sweep point, #104). Without the probe an
-            infeasible period still raises in its own solve — any ``failed`` status
-            does — only not localised by it.
+            solves. ``"none"`` skips it, as a sweep point does. Without the probe an
+            infeasible period still raises in its own solve, as any ``failed`` status
+            does, but the probe does not localise it.
+
+        Returns
+        -------
+        dict
+            Period label to :class:`OptimResult`.
+
+        Raises
+        ------
+        ValueError
+            If ``feasibility_check`` is unknown, or the run has no per-period blocks.
+        KeyError
+            If a requested timestep is not in the run.
+        RuntimeError
+            If a period is infeasible or a solve fails.
         """
         if feasibility_check not in FEASIBILITY_CHECKS:
             raise ValueError(
@@ -418,18 +516,18 @@ class Solver:
         return results
 
     def _warm_prior_acc(self, run: ConstraintRun):
-        """The built AccountingStructure a warm run aligns each year's prior by
-        (#53): its build record checked against the const run's acc ref (the two acc
+        """The built AccountingStructure a warm run aligns each year's prior by:
+        its build record checked against the const run's acc ref (the two acc
         input versions' edge universes, read from ``input_dir``), then loaded from
         ``acc_dir``.
 
         Raises
         ------
         ValueError
-            The const run names no acc id and version, or the structure was built from
+            If the const run names no acc id and version, or the structure was built from
             an acc input version with another edge universe.
         RuntimeError
-            The structure cannot be loaded from ``acc_dir``.
+            If the structure cannot be loaded from ``acc_dir``.
         """
         check_built_acc(self.acc_dir, run.acc_ref,
                         InputRegistry("acc", root=self.input_dir),
@@ -503,11 +601,28 @@ class Solver:
         F:       np.ndarray,
         a_prior: Optional[np.ndarray] = None,
     ) -> dict:
-        """Score a year-local posterior ``F`` (over ``run.edge_cols_by_t[t]``) under
-        period ``t``'s QP, conditioned exactly as :meth:`_solve_period` conditions it
-        (:meth:`PeriodQP.score`, which documents the keys of the result). ``a_prior``
-        defaults to the cold seed; pass ``OptimResult.a_prior`` to score under a warm
-        run's prior. Lets a sweep score each point's answer under the base chain's σ."""
+        """Score a year-local posterior under the QP of period ``t``.
+
+        The period is conditioned exactly as a solve conditions it. A sweep uses this to
+        score each point's answer under the σ of the base chain.
+
+        Parameters
+        ----------
+        run : ConstraintRun
+            The constraint run.
+        t : str
+            The period label.
+        F : numpy.ndarray
+            The posterior flows over ``run.edge_cols_by_t[t]``.
+        a_prior : numpy.ndarray, optional
+            The prior mean; None takes the cold seed. Pass ``OptimResult.a_prior`` to
+            score under the prior of a warm run.
+
+        Returns
+        -------
+        dict
+            The score of :meth:`pysuto.period.PeriodQP.score`, which documents its keys.
+        """
         return PeriodQP(run, t, self.conditioning).score(F, a_prior)
 
     # ------------------------------------------------------------------
@@ -523,22 +638,35 @@ class Solver:
         label:      str = "",
         stage_config: Optional[dict] = None,
     ) -> str:
-        """Delegate to :class:`OptimRunRegistry`.
+        """Persist the results of a solve through ``OptimRunRegistry``.
 
-        The first positional argument (``run_id``) is the *upstream*
-        ``const_run_id`` (kept for backwards-compatible call signature).
-        ``output_dir`` overrides the solver's own ``self._opt_registry``
-        target — useful for tests pinning to a tmpdir. The newly minted
-        *output* id is returned and starts with ``opt_``.
+        ``stage_config`` records how the solve was configured. The ``prior_mode`` cannot
+        be recovered from the artifacts, so it defaults to this solver's own when the
+        caller passes nothing. How the last ``solve_all`` ran is added to it:
+        ``n_workers`` (threads used), ``qp_variables``, the ``backend`` and its
+        ``backend_settings`` and, from a backend that has them, ``max_threads`` and
+        ``direct_solve_method``. Its wall-clock lands in ``stage_summary.solve_wall_s``.
 
-        ``stage_config`` records how the solve was configured. ``prior_mode``
-        in particular is not recoverable from the artifacts, so a run that
-        omits it cannot be compared to another on that axis (Round P, G5); it
-        defaults to this solver's own ``prior_mode`` when the caller passes
-        nothing. How the last ``solve_all`` ran — ``n_workers`` (threads
-        used), ``qp_variables``, the ``backend`` and its ``backend_settings`` (and, from
-        a backend that has them, ``max_threads`` and ``direct_solve_method``) — is
-        added to it, and its wall-clock lands in ``stage_summary.solve_wall_s``.
+        Parameters
+        ----------
+        run_id : str
+            The upstream constraint run id, kept as the first positional argument for the
+            call signature.
+        results : dict
+            Period label to :class:`OptimResult`, from :meth:`solve_all`.
+        output_dir : str, optional
+            The opt run store; None takes the solver's own ``opt_dir``.
+        const_run_id : str, optional
+            The upstream constraint run id; None takes ``run_id``.
+        label : str, default ""
+            The label of the run in the registry.
+        stage_config : dict, optional
+            How the solve was configured; None takes ``{"prior_mode": <this solver's>}``.
+
+        Returns
+        -------
+        str
+            The new opt run id; it starts with ``opt_``.
         """
         stage_config = ({"prior_mode": self.prior_mode}
                         if stage_config is None else stage_config)

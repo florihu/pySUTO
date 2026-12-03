@@ -32,7 +32,19 @@ from .constraints.naming import SENSE_EQ, SENSE_LE
 
 
 def lower_bound_mask(row_meta) -> np.ndarray:
-    """Rows that are ADR 0039 lower bounds (read from ``type`` / ``variant``)."""
+    """Return the mask of the rows that are ADR 0039 lower bounds.
+
+    Parameters
+    ----------
+    row_meta : pandas.DataFrame
+        The row metadata; the ``type`` and ``variant`` columns identify a lower bound.
+        Without them no row is a lower bound.
+
+    Returns
+    -------
+    numpy.ndarray
+        Boolean mask over the rows.
+    """
     if not {"type", "variant"} <= set(row_meta.columns):
         return np.zeros(len(row_meta), dtype=bool)
     is_lower = (row_meta["type"] == "bound") & (row_meta["variant"] == "lower")
@@ -41,8 +53,24 @@ def lower_bound_mask(row_meta) -> np.ndarray:
 
 def lower_bound_values(G_t: sp.csr_matrix, c_t: np.ndarray,
                        lower_bound: np.ndarray) -> np.ndarray:
-    """Each column's lower-bound row ``l`` (NaN without one). An ADR 0039 row
-    reads ``−a ≤ −l``: one nonzero, coefficient −1, so ``l = −c``."""
+    """Return the lower bound ``l`` of each edge column, NaN without one.
+
+    An ADR 0039 row reads ``−a ≤ −l``: one nonzero with coefficient −1, so ``l = −c``.
+
+    Parameters
+    ----------
+    G_t : scipy.sparse.csr_matrix
+        The year's block of ``G``.
+    c_t : numpy.ndarray
+        The right-hand side over the rows of ``G_t``.
+    lower_bound : numpy.ndarray
+        Boolean mask over the rows: the lower-bound rows.
+
+    Returns
+    -------
+    numpy.ndarray
+        The bound ``l`` over the columns of ``G_t``.
+    """
     bound_rows = np.flatnonzero(lower_bound)
     bound_cols = G_t[bound_rows].tocoo()             # one nonzero per bound row
     lower = np.full(G_t.shape[1], np.nan)
@@ -71,8 +99,27 @@ class _WhitenedQR:
 
 @dataclass
 class PeriodRows:
-    """One year's row slices of a ConstraintRun and its opt result, each over the
-    year's ``rows_t`` (``G`` over ``cols_t`` too)."""
+    """One year's row slices of a ConstraintRun and its opt result.
+
+    Each is over the year's ``rows_t``; ``G`` is over ``cols_t`` too.
+
+    Parameters
+    ----------
+    G : scipy.sparse.csr_matrix
+        The year's block of ``G``.
+    c : numpy.ndarray
+        The right-hand side.
+    hard : numpy.ndarray
+        Boolean: the row is hard (σ_c = 0).
+    sense : numpy.ndarray
+        ``"eq"`` or ``"le"`` per row.
+    lower_bound : numpy.ndarray
+        Boolean: the row is an ADR 0039 lower bound.
+    left_out : numpy.ndarray
+        Boolean: the row is left out by the scale-total ablation; all False otherwise.
+    residuals : numpy.ndarray
+        ``G·a* − c`` of the opt result.
+    """
     G:           sp.csr_matrix
     c:           np.ndarray             # rhs
     hard:        np.ndarray             # bool, σ_c = 0
@@ -84,7 +131,21 @@ class PeriodRows:
 
 @dataclass
 class AggregateTerms:
-    """One year's addends of K totals, over the totals ``nz`` it touches."""
+    """One year's addends of K totals, over the totals ``nz`` it touches.
+
+    Parameters
+    ----------
+    nz : numpy.ndarray
+        The indices of the totals that the year touches.
+    value : numpy.ndarray
+        ``W_tᵀ a*``.
+    cov_prior : numpy.ndarray
+        The prior covariance of the totals.
+    cov_post : numpy.ndarray
+        The posterior covariance of the totals.
+    quad2 : numpy.ndarray
+        ``(W∘W)ᵀ σ_a*²``: the squared σ of the totals if the edges were independent.
+    """
     nz:        np.ndarray
     value:     np.ndarray               # W_tᵀ a*
     cov_prior: np.ndarray
@@ -95,22 +156,49 @@ class AggregateTerms:
 class PosteriorSystem:
     """One year's posterior at the QP's active set at ``a*`` (ADR 0044).
 
-    Built by :meth:`at_active_set`: the year is reduced to its kept rows and live
+    Build it with :meth:`at_active_set`: the year is reduced to its kept rows and live
     (not bound-pinned) edges, and ``Mᵀ = Q R`` of the whitened system
-    ``M = [G_k·diag(σ_a), diag(σ_c)]`` (``S = M Mᵀ``) is factored once. Then it
+    ``M = [G_k·diag(σ_a), diag(σ_c)]`` (``S = M Mᵀ``) is factored once. The system then
     serves the marginals (``kappa``, ``sigma_a_star``), :meth:`aggregate` and
     :meth:`draws` off that one QR; ``S`` is never formed.
 
-    Attributes (all year-local, over the year's ``cols_t`` unless noted)
+    Parameters
     ----------
-    keep, bound_active, lower_bound, counts
-        The reduction: kept rows (``m_t``), pinned edges, each edge's bound-row
-        ``l`` (NaN without one) and the JSON-safe counts of the diagnostics.
-    sigma_a2, live, kappa, var_post, sigma_a_star
-        The prior variance, the live edges' indices, the contraction ``κ`` (zero
-        off the live edges), ``σ²_a(1−κ)`` clipped at 0 and its square root.
-    n_live
+    red : ``_PeriodReduction``
+        The year reduced at the active set.
+    G_t : scipy.sparse.csr_matrix
+        The year's block of ``G``.
+    sigma_a2 : numpy.ndarray
+        The prior variance ``σ_a²`` per column.
+    sigma_c : numpy.ndarray
+        σ_c per row; exact 0 on hard rows.
+
+    Attributes
+    ----------
+    keep : numpy.ndarray
+        Boolean over the year's rows: the rows of ``S(t)``.
+    bound_active : numpy.ndarray
+        Boolean over the edges: pinned by a binding lower bound.
+    lower_bound : numpy.ndarray
+        The ``l`` of each edge's bound row, NaN without one.
+    counts : dict
+        The JSON-safe counts of the diagnostics.
+    sigma_a2 : numpy.ndarray
+        The prior variance per edge.
+    live : numpy.ndarray
+        The indices of the live edges.
+    n_live : int
         The number of live edges.
+    kappa : numpy.ndarray
+        The contraction ``κ`` per edge; zero off the live edges.
+    var_post : numpy.ndarray
+        ``σ²_a(1−κ)``, clipped at 0.
+    sigma_a_star : numpy.ndarray
+        The square root of ``var_post``.
+
+    Notes
+    -----
+    The attributes are year-local, over the year's ``cols_t`` unless noted.
     """
 
     def __init__(self, red: "_PeriodReduction", G_t: sp.csr_matrix,
@@ -149,10 +237,28 @@ class PosteriorSystem:
         force_pinned: Optional[np.ndarray] = None,
         force_free:   Optional[np.ndarray] = None,
     ) -> "PosteriorSystem":
-        """The year's system from its rows, the conditioned ``σ_a`` (per column)
-        and ``σ_c`` (per row; exact 0 on hard rows). ``force_pinned`` /
-        ``force_free`` (per column) pin or free an edge whatever its bound's
-        slack."""
+        """Build the year's system at the QP's active set.
+
+        Parameters
+        ----------
+        rows : PeriodRows
+            The year's rows.
+        sigma_a : numpy.ndarray
+            The conditioned σ_a per column.
+        sigma_c : numpy.ndarray
+            The conditioned σ_c per row; exact 0 on hard rows.
+        bind_tol : float
+            The tolerance (kt) below which a hard inequality row binds.
+        rank_tol : float
+            The pivot tolerance for hard rows that depend on the others.
+        force_pinned, force_free : numpy.ndarray, optional
+            Boolean per column: pin or free an edge whatever the slack of its bound.
+
+        Returns
+        -------
+        PosteriorSystem
+            The year's posterior system.
+        """
         sigma_a2 = np.asarray(sigma_a, dtype=float) ** 2
         red = _reduce_at_active_set(rows, sigma_a2, bind_tol, rank_tol,
                                     force_pinned, force_free)
@@ -179,9 +285,23 @@ class PosteriorSystem:
         return fac.Q.T @ V
 
     def aggregate(self, W_t: sp.csr_matrix, F_opt: np.ndarray) -> AggregateTerms:
-        """The year's addends of the totals ``wᵀa*``: ``W_t`` is the year's
-        ``cols_t`` rows of the aggregates' ``W`` (CSR). ``var(wᵀa*) = ‖u‖² −
-        ‖Qᵀv‖²`` with ``u = diag(σ_a)·w`` on the live edges."""
+        """Return the year's addends of the totals ``wᵀa*``.
+
+        The variance is ``var(wᵀa*) = ‖u‖² − ‖Qᵀv‖²`` with ``u = diag(σ_a)·w`` on the
+        live edges.
+
+        Parameters
+        ----------
+        W_t : scipy.sparse.csr_matrix
+            The ``cols_t`` rows of the weights ``W`` of the totals.
+        F_opt : numpy.ndarray
+            The optimal flows of the year over ``cols_t``.
+
+        Returns
+        -------
+        AggregateTerms
+            The value, prior and posterior covariance of the totals the year touches.
+        """
         nz  = np.unique(W_t.indices)                  # the totals this year touches
         W_t = W_t[:, nz].toarray()
         U   = self._sigma_live[:, None] * W_t[self.live]
@@ -195,9 +315,23 @@ class PosteriorSystem:
         )
 
     def draws(self, n: int, rng: np.random.Generator) -> np.ndarray:
-        """``n`` posterior deviations ``diag(σ_a)·(I − QQᵀ)ξ`` over the year's
-        edges, shape (n, n_t): one ``rng.standard_normal((n_rows, n))`` call,
-        ``ξ ~ N(0, I)``. They satisfy every kept hard row and pin exactly."""
+        """Draw ``n`` posterior draws ``diag(σ_a)·(I − QQᵀ)ξ`` over the year's edges.
+
+        ``ξ ~ N(0, I)`` comes from one ``rng.standard_normal((n_rows, n))`` call. The
+        draws satisfy every kept hard row and pin exactly.
+
+        Parameters
+        ----------
+        n : int
+            The number of draws.
+        rng : numpy.random.Generator
+            The generator of ``ξ``.
+
+        Returns
+        -------
+        numpy.ndarray
+            The draws, shape ``(n, n_t)``.
+        """
         n_rows = self.n_live if self._qr is None else self._qr.n_rows
         xi = rng.standard_normal((n_rows, n))
         if self._qr is not None:
@@ -270,7 +404,7 @@ def _dependent_hard_rows(G_t: sp.csr_matrix, live: np.ndarray, hard_rows: np.nda
 
     The Gram is unweighted on purpose: weighted by σ_a², rows that differ
     only on low-σ edges look parallel and an exact pin would be lost. The
-    dense Gram is m_h² floats (≈ 280 MB for copper's ≈ 5,900 hard rows).
+    dense Gram is m_h² floats (8 bytes per pair of hard rows).
     Dropping the dependent rows keeps ``S_t`` non-singular with every kept
     hard row at exactly zero σ_c."""
     if hard_rows.size < 2:
