@@ -44,8 +44,8 @@ from pysuto.registry import (
 
 from pysuto.tutorial.toy import ALPHA, ToyRun, latest_run_id, upstream_run_id
 from pysuto.tutorial.toy_world import (
-    ACC_ID, CONTENT, ENTITY, UNITS, edge_id, is_coproduct, load_acc, planted_edge_id,
-    run_tree, truth, truth_vector, world_totals)
+    ACC_ID, CONTENT, ENTITY, FEED_IDS, UNITS, edge_id, is_coproduct, load_acc,
+    planted_edge_id, run_tree, truth, truth_vector, world_totals)
 
 _log = get_logger("pysuto.tutorial.toy_score")
 
@@ -287,6 +287,47 @@ def check_1_1(run_root: PathLike, cv: float, region: str = "Portua",
     return f"✓ 1.1  the fan-in CV is {expected:.4f}, below the Bureau's own CV"
 
 
+# Exercise 1.2 is multiple choice (the style sheet's predict form): which feeds lower a
+# CV by pooling two source edges, before the chapter's table shows it.
+_OPTIONS_1_2 = {
+    "a": "All three. Not so: a CV only falls where two or more source edges meet on one "
+         "root edge, and the Survey and Customs map every source edge to a root edge of "
+         "its own.",
+    "b": "Only the Bureau. It reports refined output as two series that fan in to one "
+         "root edge; no other feed has an edge with two source edges.",
+    "c": "None. Not so: where two source edges meet, the power mean of the value shares "
+         "is below 1, so that root edge has a CV below the source CV.",
+}
+
+
+def _ref_1_2(run_root) -> str:
+    """The option for the feeds that hold a root edge with a CV below the source CV:
+    ``"b"`` for the Bureau alone, ``"a"`` for all, ``"c"`` for none."""
+    acc   = acc_store.load(ACC_ID, storage_dir=str(run_tree(run_root)["acc"]))
+    feeds = DataFeedRegistry(odir=str(run_tree(run_root)["feed"]))
+    feeds.load_index()
+    lowered = set()
+    for key in FEED_IDS:
+        n   = np.asarray((feeds.load_feed(key, WeightMatrix, acc).weight_matrix
+                          != 0).sum(axis=0)).ravel()
+        res = feeds.load_result(key)
+        if np.any(res["cv_root"][n > 0] < res["cv_src"][0] - 1e-12):
+            lowered.add(key)
+    return {frozenset(FEED_IDS): "a", frozenset({"bureau"}): "b",
+            frozenset(): "c"}[frozenset(lowered)]
+
+
+@_skeleton_aware
+def check_1_2(run_root: PathLike, answer: str) -> str:
+    """Exercise 1.2 (multiple choice): which feeds lower a CV by pooling."""
+    if answer not in _OPTIONS_1_2:
+        raise ValueError(f"{answer!r} is not an option: pick one of "
+                         f"{sorted(_OPTIONS_1_2)}")
+    if answer != _ref_1_2(run_root):
+        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_1_2[answer]}")
+    return f"✓ 1.2  option {answer!r}. {_OPTIONS_1_2[answer]}"
+
+
 def _ref_2_1(run_root) -> set:
     """The region-years the time imputer filled, read off the imputation log."""
     acc = acc_store.load(ACC_ID, storage_dir=str(run_tree(run_root)["acc"]))
@@ -308,6 +349,42 @@ def check_2_1(run_root: PathLike, region_years) -> str:
     return f"✓ 2.1  the time imputer filled {sorted(expected)}"
 
 
+# Exercise 2.2 is multiple choice (predict): which feed gets the larger weight Ω.
+_OPTIONS_2_2 = {
+    "a": "The Survey. Not so: Ω = σ⁻² / Σσ⁻², so a weight grows as σ falls, and the "
+         "Survey states the larger σ of the two.",
+    "b": "The Bureau. Its σ is the smaller of the two, and Ω goes with 1/σ²: a source "
+         "that states less doubt counts more.",
+    "c": "Both the same. Not so: Ω depends on the σ of each observation, and the two σ "
+         "differ.",
+}
+
+
+def _ref_2_2(run_root, region="Isla", year="2003") -> str:
+    """The option for the feed with the larger Ω on the edge ``Deposit → Mining``
+    (``Gross``) that two feeds report: ``"a"`` the Survey, ``"b"`` the Bureau, ``"c"``
+    equal weights."""
+    acc = acc_store.load(ACC_ID, storage_dir=str(run_tree(run_root)["acc"]))
+    imp = ImputationRunRegistry(storage_dir=str(run_tree(run_root)["imp"]))
+    agg = imp.load(latest_run_id(imp))
+    j   = edge_id(acc, "Deposit", region, "Mining", region, year, "Gross")
+    omega = dict(zip(agg.feed_ids, agg.Omega[:, j]))
+    if omega["survey"] == omega["bureau"]:
+        return "c"
+    return "a" if omega["survey"] > omega["bureau"] else "b"
+
+
+@_skeleton_aware
+def check_2_2(run_root: PathLike, answer: str) -> str:
+    """Exercise 2.2 (multiple choice): which feed gets the larger weight Ω."""
+    if answer not in _OPTIONS_2_2:
+        raise ValueError(f"{answer!r} is not an option: pick one of "
+                         f"{sorted(_OPTIONS_2_2)}")
+    if answer != _ref_2_2(run_root):
+        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_2_2[answer]}")
+    return f"✓ 2.2  option {answer!r}. {_OPTIONS_2_2[answer]}"
+
+
 def _ref_3_1(run_root, year="2003") -> tuple:
     """Hard and soft rows of one year, counted from row_meta."""
     const = ConstraintRunRegistry(str(run_tree(run_root)["const"]))
@@ -324,6 +401,41 @@ def check_3_1(run_root: PathLike, n_hard: int, n_soft: int, year: str = "2003") 
         raise AssertionError(f"rows of {year} (hard, soft): expected {expected}, got "
                              f"{(n_hard, n_soft)}")
     return f"✓ 3.1  {year} has {expected[0]} hard and {expected[1]} soft rows"
+
+
+# Exercise 3.2 is multiple choice (predict): how many hard rows the prior breaks.
+_OPTIONS_3_2 = {
+    "a": "None. Not so: the feeds and the fills were written one edge at a time, and "
+         "nothing forced their sums to balance.",
+    "b": "A few. Not so: the observed edges are noisy and the fills carry their own "
+         "errors, so the balances miss on many rows, not on a few.",
+    "c": "Most of them. The prior is made of noisy observations and fills, and no "
+         "stage has forced it to balance yet.",
+}
+
+
+def _ref_3_2(run_root, year="2003", tol=1e-6) -> str:
+    """The option for the share of hard rows of one year that the prior breaks:
+    ``"c"`` above one half, ``"a"`` none, ``"b"`` otherwise."""
+    reg   = ConstraintRunRegistry(str(run_tree(run_root)["const"]))
+    const = reg.load(latest_run_id(reg))
+    rm    = const.row_meta
+    rows  = np.flatnonzero((rm["time"].astype(str) == year).to_numpy()
+                           & rm["is_hard"].to_numpy().astype(bool))
+    resid = const.G[rows] @ const.a0 - np.asarray(const.timestep_data[year]["c"])[rows]
+    share = float(np.mean(np.abs(resid) > tol))
+    return "c" if share > 0.5 else "a" if share == 0.0 else "b"
+
+
+@_skeleton_aware
+def check_3_2(run_root: PathLike, answer: str) -> str:
+    """Exercise 3.2 (multiple choice): how many hard rows the prior breaks."""
+    if answer not in _OPTIONS_3_2:
+        raise ValueError(f"{answer!r} is not an option: pick one of "
+                         f"{sorted(_OPTIONS_3_2)}")
+    if answer != _ref_3_2(run_root):
+        raise AssertionError(f"option {answer!r} is not it. {_OPTIONS_3_2[answer]}")
+    return f"✓ 3.2  option {answer!r}. {_OPTIONS_3_2[answer]}"
 
 
 def _ref_4_1(run_root, constraint_id) -> float:
@@ -527,9 +639,10 @@ def check_10_1(run_root: PathLike, opt_run_id: str, answer: str, year: str = "20
             f"{top[0]} → {top[1]} moved {shifts[top]:+.1%} against its prior.")
 
 
-_REFERENCES = {"0.1": _ref_0_1, "0.2": _ref_0_2, "1.1": _ref_1_1, "2.1": _ref_2_1,
-               "3.1": _ref_3_1, "4.1": _ref_4_1, "5.1": _ref_5_1, "6.1": _ref_6_1,
-               "9.1": _ref_9_1, "10.1": _ref_10_1}
+_REFERENCES = {"0.1": _ref_0_1, "0.2": _ref_0_2, "1.1": _ref_1_1, "1.2": _ref_1_2,
+               "2.1": _ref_2_1, "2.2": _ref_2_2, "3.1": _ref_3_1, "3.2": _ref_3_2,
+               "4.1": _ref_4_1, "5.1": _ref_5_1, "6.1": _ref_6_1, "9.1": _ref_9_1,
+               "10.1": _ref_10_1}
 
 
 def solution(key: str) -> str:

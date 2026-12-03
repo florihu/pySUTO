@@ -30,7 +30,7 @@ PLOT_ID = re.compile(r"[\"']([A-Z]{2}-[A-Z]-\d+[a-z]?)[\"']")
 PLOTLY_MIME = "application/vnd.plotly.v1+json"
 # The chapters written to the conventions of ``docs/agents/tutorial-style.md`` (#205);
 # each chapter joins this set as it is converted, and the set ends as all eleven.
-CONVERTED = {0, 9, 10}
+CONVERTED = {0, 1, 2, 3, 9, 10}
 GOALS = re.compile(r"After this chapter you can")
 TIME_ESTIMATE = re.compile(r"\bAbout \d+ minutes?\b")
 OPENS_ON_STAGE = re.compile(r"^(Stage \d+|Chapter \d+) takes")
@@ -426,9 +426,10 @@ def test_an_exercise_in_the_old_form_fails(tmp_path):
 
 
 def test_an_unconverted_chapter_is_not_held_to_the_conventions():
-    assert 3 not in CONVERTED
-    assert convention_violations(json.loads(
-        (TUTORIAL / "03_constraints.ipynb").read_text(encoding="utf-8"))["cells"])
+    for path in NOTEBOOKS:                      # none left once every chapter converts
+        if int(path.name[:2]) not in CONVERTED:
+            assert convention_violations(json.loads(
+                path.read_text(encoding="utf-8"))["cells"])
 
 
 # =============================================================================
