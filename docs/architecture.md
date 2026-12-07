@@ -2,7 +2,7 @@
 
 How pySUTO is built: the six stages, their mathematics, the modules and the import direction. The README is the entry point; [workflow.md](workflow.md) holds the run ids, the sidecars, the registries and the knobs; the vocabulary is in [GLOSSARY.md](../GLOSSARY.md).
 
-> Contributors / LLM assistants: see [CLAUDE.md](../CLAUDE.md) for behavioural rules.
+> Contributors: see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Table of contents
 
@@ -771,7 +771,7 @@ $$q(t) = \begin{bmatrix} -2\,\Sigma_a^{-1}\mathbf{a}_0(t) \\ \mathbf{0} \end{bma
 
 Cone order: `ZeroConeT(n_free)` for the soft-equality residual rows (ε is a free decision variable; the row `Gx - ε = c` is itself an exact equality), `ZeroConeT(n_zero)` for hard balance rows, `NonnegativeConeT(n_nonneg)` for bound rows. `A` is time-invariant; `P(t)`, `q(t)`, and `b(t)` change per timestep — `P(t)` because $\Sigma_c$ on free rows may vary (e.g. `SumConstraintBuilder` deactivates rows of other years via `SIGMA_C_INACTIVE`), `q(t)` from the per-year prior $\mathbf{a}_0(t)$, `b(t)` from $\mathbf{c}(t)$. `solver.update(P=…, q=…, b=…)` refreshes them between timesteps while Clarabel reuses its solver state for $A$.
 
-**Defects form** (`qp_variables="defects"`, driver knob `QP_VARIABLES`, which ships `"defects"`, as did the reference chain (`opt_20261119_130302_b20f0dba`); `"flows"`, the form above, is the opt-in; the class default is `"defects"` as well; #33). The same QP solved for the defect $\mathbf{d} = \mathbf{a} - \mathbf{a}_0(t)$: $x = [\mathbf{d};\, \boldsymbol{\varepsilon}]$, the same $P(t)$ and $A$, $q = \mathbf{0}$ and $b(t) = \mathbf{c}(t) - \mathbf{G}\,\mathbf{a}_0(t)$, so Clarabel's cost is $J$ itself instead of $J - \sum_i (a_{0,i}/\sigma_{a,i})^2$ (2015 of `const_20261019_170151_13460e94`: a constant of 1,288,065 against an optimal $J$ of 117,282). `F_opt` comes back as $\mathbf{a}_0 + \mathbf{d}$ and `objective` in the flows convention under both forms; Clarabel's relative gap is measured against its own cost, so the same `tol_gap_rel` is ≈ 10× tighter in absolute terms under the defects form. At feas/gap 1e-8 the defects form reached Solved in six probed years within 0.2 of a certified lower bound on $J$, where the flows form stopped 516–4,349 above it (`scripts/explo/issue33_conditioning_probe.py`, `docs/rep/figs/issue33/probe_const_20261019_170151_13460e94.csv`). Block path only; the feasibility pre-check has no σ-weighted cost.
+**Defects form** (`qp_variables="defects"`, driver knob `QP_VARIABLES`, which ships `"defects"`, as did the reference chain (`opt_20261119_130302_b20f0dba`); `"flows"`, the form above, is the opt-in; the class default is `"defects"` as well; #33). The same QP solved for the defect $\mathbf{d} = \mathbf{a} - \mathbf{a}_0(t)$: $x = [\mathbf{d};\, \boldsymbol{\varepsilon}]$, the same $P(t)$ and $A$, $q = \mathbf{0}$ and $b(t) = \mathbf{c}(t) - \mathbf{G}\,\mathbf{a}_0(t)$, so Clarabel's cost is $J$ itself instead of $J - \sum_i (a_{0,i}/\sigma_{a,i})^2$ (2015 of `const_20261019_170151_13460e94`: a constant of 1,288,065 against an optimal $J$ of 117,282). `F_opt` comes back as $\mathbf{a}_0 + \mathbf{d}$ and `objective` in the flows convention under both forms; Clarabel's relative gap is measured against its own cost, so the same `tol_gap_rel` is ≈ 10× tighter in absolute terms under the defects form. At feas/gap 1e-8 the defects form reached Solved in six probed years within 0.2 of a certified lower bound on $J$, where the flows form stopped 516–4,349 above it ([the REP of the probe](rep/analysis_opt_20261020_112726_2f451f31_20261020_issue33-defects.md)). Block path only; the feasibility pre-check has no σ-weighted cost.
 
 ##### Σ_a conditioning
 
@@ -983,7 +983,7 @@ The marginals do not give the σ of a total: the constraints correlate the edges
 
 $$\mathrm{var}(w^\top a^*) = w^\top\Sigma_a w - (G\Sigma_a w)^\top S^{-1} (G\Sigma_a w) = \lVert u\rVert^2 - \lVert Q^\top v\rVert^2 .$$
 
-`compute(..., aggregates=AggregateSpec(names, W))` returns the K×K prior and posterior covariance of K totals, their value at `a*` and the quadrature σ, in memory. `W` carries no valuation: each column keeps to one valuation, and its value and σ are in that valuation's unit (kt CC for `CC`); a column that mixes Mass and CC edges returns a σ in no unit, and nothing checks it. The years are separate QPs, so a total over several years sums the years' contributions, and totals of different years never covary. A ratio or index of totals gets its σ by the delta method on that covariance. `draws={year: k}` returns posterior deviations $\mathrm{diag}(\sigma_a)\,(I - QQ^\top)\,\xi$ from the caller's generator. They satisfy every kept hard row and pin exactly, so a function through the Leontief inverse gets its delta-method σ by finite differences along them. `force_pinned` / `force_free` override the slack rule edge by edge, for the degenerate bounds #99 found at `bind_tol`. [`scripts/report/table3_intervals.py`](../scripts/report/table3_intervals.py) puts Birge-scaled intervals beside Table 3 and SI S18b.
+`compute(..., aggregates=AggregateSpec(names, W))` returns the K×K prior and posterior covariance of K totals, their value at `a*` and the quadrature σ, in memory. `W` carries no valuation: each column keeps to one valuation, and its value and σ are in that valuation's unit (kt CC for `CC`); a column that mixes Mass and CC edges returns a σ in no unit, and nothing checks it. The years are separate QPs, so a total over several years sums the years' contributions, and totals of different years never covary. A ratio or index of totals gets its σ by the delta method on that covariance. `draws={year: k}` returns posterior deviations $\mathrm{diag}(\sigma_a)\,(I - QQ^\top)\,\xi$ from the caller's generator. They satisfy every kept hard row and pin exactly, so a function through the Leontief inverse gets its delta-method σ by finite differences along them. `force_pinned` / `force_free` override the slack rule edge by edge, for the degenerate bounds #99 found at `bind_tol`.
 
 ##### Sanity invariants (checked in tests)
 
@@ -1195,7 +1195,7 @@ The application of the repository is its `scripts/` folder ([ADR
 
 ## Module reference
 
-> Contributors / LLM assistants: see [CLAUDE.md](../CLAUDE.md) for behavioural rules.
+> Contributors: see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 | File | Public API | Responsibility |
 |---|---|---|

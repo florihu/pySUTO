@@ -2,7 +2,7 @@
 
 How a run is made and recorded: the driver walk-through, the run ids, the sidecars, the input registries, the knobs and the sweep. The stages themselves are in [architecture.md](architecture.md); the README holds the quickstarts.
 
-> Contributors / LLM assistants: see [CLAUDE.md](../CLAUDE.md) for behavioural rules.
+> Contributors: see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 > **Tuning knobs are UPPER_CASE names**: the Stage 2 and 3 knobs (`P_PROP`, `Q_REG`, `ALPHA_MIN_REG`, `FLAT_DEFAULT_CV`, time-imputer settings, Stage 3 σ floors) are fields of the case spec (the case module, #120), the others fields of the knob sets `OptKnobs`, `UncpropKnobs` and `PsutKnobs` in the `# USER CONFIGURATION` block of [knobs.py](../src/pysuto/knobs.py) (solver tolerances). [`config/config.yaml`](../config/config.yaml) holds only `pipeline.acc_id`; `load_config()` parses nothing else. Modules keep their existing kwarg signatures, so library use (tests, REPL) still works with module defaults.
 
@@ -350,10 +350,8 @@ driver fails is recorded `failed` with its output tail and the sweep goes on. Un
 sweep points pass `opt.FEASIBILITY_CHECK = "none"` (#104). Before the first point the
 sweep refuses to start when the planned runs (`STEP_GB` per step run) plus a 3 GB reserve
 exceed the free disk; it records the git commit and refuses to `resume` at another one.
-`scripts/sweep.py` declares a sweep in its USER CONFIGURATION block (`--dry-run`,
-`--resume <sweep_id>`).
 
-With `keep_intermediate=False` (`KEEP_INTERMEDIATE` in `scripts/sweep.py`, #108) only the
+With `keep_intermediate=False` (#108) only the
 last step's runs reach `data/proc`. The pipeline writes `imp_dir` / `const_dir` into each step's spec, so each
 point's imp and const runs (≈ 0.93 GB) land in `<scratch_dir>/<sweep_id>/`, a RAM-backed
 tmpfs (`/dev/shm/pysuto-sweep`), and deletes a run as soon as no remaining point reuses

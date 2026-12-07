@@ -129,7 +129,7 @@ The stages are subcommands of the package command, and the copper case is `--cas
 
 ## Sweeps
 
-[sweep.py](sweep.py) runs a set of chains that differ only in knob values. Use `--dry-run` first. [sweep_diag.py](sweep_diag.py) scores a finished sweep.
+[sweep.py](sweep.py) runs a set of chains that differ only in knob values. Declare the sweep in its USER CONFIGURATION block, where `KEEP_INTERMEDIATE` sets the pipeline's `keep_intermediate`. Use `--dry-run` first; `--resume <sweep_id>` continues a sweep. [sweep_diag.py](sweep_diag.py) scores a finished sweep.
 
 `sweep_diag.py` scores every done point against the base chain
 (#107), reading only the base's const run and the points' opt runs. Every point gets the
@@ -172,7 +172,7 @@ scale-free one.
 
 ## Reports
 
-[report/](report/) builds the figures and numbers of the manuscript from one reference run: `results_figs.py`, `manuscript_numbers.py`, `manuscript_checks.py`, `table3_intervals.py` and `copper_metabolism_insights.py`. `make_logo.py` draws the logo.
+[report/](report/) builds the figures and numbers of the manuscript from one reference run: `results_figs.py`, `manuscript_numbers.py`, `manuscript_checks.py`, `table3_intervals.py` (Birge-scaled intervals beside Table 3 and SI S18b) and `copper_metabolism_insights.py`. `make_logo.py` draws the logo.
 
 ## Feeds, trade and re-exports in detail
 
