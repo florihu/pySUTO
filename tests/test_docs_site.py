@@ -170,6 +170,30 @@ class TestExternalLoads:
         assert D.external_loads('<script>var u = "https://plot.ly";</script>') == []
 
 
+class TestEmptyLinks:
+    def test_a_page_link_without_text_is_found(self):
+        html = ('The list is in <a class="reference internal" href="README.html">'
+                '<span class="std std-doc"></span></a>.')
+        assert D.empty_links(html) == ["README.html"]
+
+    def test_an_external_link_without_text_is_found(self):
+        assert D.empty_links('<a class="reference external" href="https://x.org/a"> </a>'
+                             ) == ["https://x.org/a"]
+
+    def test_a_link_with_text_passes(self):
+        html = ('<a class="reference internal" href="README.html">'
+                '<span class="std std-doc">tutorial/README.md</span></a>')
+        assert D.empty_links(html) == []
+
+    def test_a_link_that_holds_an_image_passes(self):
+        html = '<a class="reference external" href="https://x.org"><img src="b.svg"></a>'
+        assert D.empty_links(html) == []
+
+    def test_a_theme_link_that_is_no_reference_passes(self):
+        html = '<a class="nav-link" href="https://github.com/x"><i class="fa"></i></a>'
+        assert D.empty_links(html) == []
+
+
 class TestRootRedirect:
     def test_the_page_refreshes_to_the_target_and_links_it(self):
         page = D.root_redirect("docs/site/index.html")

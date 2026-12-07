@@ -131,6 +131,9 @@ def _write_api_pages(app):
 extensions += ["myst_nb"]
 nb_execution_mode = "off"
 nb_custom_formats = {".ipynb": ["docs_notebook.read_notebook", {}]}
+# The link check has no priority for an output that is only HTML (the figure of chapter 00,
+# the Sankey of chapter 06), so it warns. It reads such an output as raw HTML.
+nb_mime_priority_overrides = [("linkcheck", "text/html", 40)]
 TUTORIAL = "src/pysuto/tutorial"
 TUTORIAL_CHAPTERS = docs_notebook.tutorial_chapters(os.path.join(REPO_ROOT, TUTORIAL))
 include_patterns += [f"{TUTORIAL}/README.md", f"{TUTORIAL}/[0-9][0-9]_*.ipynb"]
@@ -255,21 +258,36 @@ def _warn_stale_exclusions(app):
 extensions += ["sphinx-mathjax-offline"]
 
 
-def _check_no_external_load(app, exception):
-    """Fail the build when a built page loads a script, style sheet or file elsewhere."""
-    if exception is not None or app.builder.format != "html":
-        return
-    found = []
-    for root, _, files in os.walk(app.outdir):
+def _built_pages(outdir):
+    """Yield the path, relative to ``outdir``, and the HTML of each built page."""
+    for root, _, files in os.walk(outdir):
         for name in files:
             if name.endswith(".html"):
                 path = os.path.join(root, name)
                 with open(path, encoding="utf-8") as fh:
-                    found += [(os.path.relpath(path, app.outdir), tag, url)
-                              for tag, url in docs_site.external_loads(fh.read())]
+                    yield os.path.relpath(path, outdir), fh.read()
+
+
+def _check_no_external_load(app, exception):
+    """Fail the build when a built page loads a script, style sheet or file elsewhere."""
+    if exception is not None or app.builder.format != "html":
+        return
+    found = [(page, tag, url) for page, text in _built_pages(app.outdir)
+             for tag, url in docs_site.external_loads(text)]
     if found:
         lines = "; ".join(f"{page}: <{tag}> {url}" for page, tag, url in found[:10])
         raise ExtensionError(f"{len(found)} loads from another host (first 10): {lines}")
+
+
+def _check_links_have_text(app, exception):
+    """Fail the build when a link of a built page shows no text."""
+    if exception is not None or app.builder.format != "html":
+        return
+    found = [(page, href) for page, text in _built_pages(app.outdir)
+             for href in docs_site.empty_links(text)]
+    if found:
+        lines = "; ".join(f"{page}: {href}" for page, href in found[:10])
+        raise ExtensionError(f"{len(found)} links show no text (first 10): {lines}")
 
 
 def _write_root_redirect(app, exception):
@@ -338,6 +356,15 @@ def _tracked() -> "frozenset | None":
 
 TRACKED = _tracked()
 
+# ── Link check (-b linkcheck): each entry gives its reason ────────────────────
+# A link to the repository at the build's ref: the link rewrite checks it against the
+# tracked files of that ref, and GitHub limits the rate of requests to it.
+linkcheck_ignore = ([rf"^{re.escape(REPO_URL)}/(blob|tree)/{re.escape(BUILD_REF)}/"]
+                    if TRACKED is not None else [])
+# GitHub adds the id of a heading of a Markdown file with a script, so the page that
+# linkcheck reads has none. tests/copper/test_readme_links.py checks these anchors.
+linkcheck_anchors_ignore_for_url = [r"^https://github\.com/[^/]+/[^/]+/blob/"]
+
 
 def _repo_path(app, node) -> str:
     """Repo-relative path of the file a node was parsed from (an included file too)."""
@@ -362,8 +389,11 @@ def _rewrite_links(app, doctree):
             ref["internal"] = False
             continue
         target = link.target or app.env.docname
+        # MyST's resolver takes the link text from the children of the first child, as
+        # MyST wraps it itself: bare text there would show an empty link.
+        text = nodes.inline("", "", *ref.children, classes=["xref", "myst"])
         xref = addnodes.pending_xref(
-            "", *ref.children, refdomain="doc", reftarget=target,
+            "", text, refdomain="doc", reftarget=target,
             reftargetid=link.anchor or None, refdoc=app.env.docname, reftype="myst",
             refexplicit=True)
         ref.replace_self(xref)
@@ -403,5 +433,6 @@ def setup(app):
     app.connect("build-finished", _check_lite, priority=900)  # after the lite build
     app.connect("build-finished", _write_root_redirect)
     app.connect("build-finished", _check_no_external_load)
+    app.connect("build-finished", _check_links_have_text)
     app.connect("doctree-resolved", _check_scope)
     return {"parallel_read_safe": True}

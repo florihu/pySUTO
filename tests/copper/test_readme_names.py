@@ -39,12 +39,13 @@ EXEMPT = {
 def _code_names(root: Path) -> tuple:
     """Return the words of the code and the file names of the repository.
 
-    The words come from ``src``, ``scripts``, ``tests``, ``config`` and ``pyproject.toml``;
-    this test file is left out, so its own exemptions do not vouch for themselves.
+    The words come from ``src``, ``scripts``, ``tools``, ``tests``, ``config``,
+    ``pyproject.toml`` and the site's ``docs/site/conf.py``; this test file is left out, so
+    its own exemptions do not vouch for themselves.
     """
     files = [p for d in CODE_DIRS for p in (root / d).rglob("*")
              if p.is_file() and p.suffix in CODE_SUFFIXES]
-    files.append(root / "pyproject.toml")
+    files += [root / "pyproject.toml", root / "docs" / "site" / "conf.py"]
     text = "\n".join(p.read_text(encoding="utf-8", errors="ignore") for p in files
                      if p.is_file() and p.resolve() != Path(__file__).resolve())
     return set(re.findall(r"\w+", text)), {p.name for p in files}

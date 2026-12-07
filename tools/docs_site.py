@@ -1,6 +1,6 @@
 """docs_site.py
 ==============
-The two plain functions behind the documentation site (``docs/site/conf.py`` calls them;
+The plain functions behind the documentation site (``docs/site/conf.py`` calls them;
 the tests in ``tests/test_docs_site.py`` run them without Sphinx).
 
 * ``resolve_link`` sends a relative link of a tracked file to the site page that renders
@@ -8,6 +8,7 @@ the tests in ``tests/test_docs_site.py`` run them without Sphinx).
 * ``scope_violations`` finds the terms of the application in the text of the method pages.
 * ``external_loads`` finds the scripts, style sheets and other files that a built page
   loads from another host. A link (``<a href>``) is not a load.
+* ``empty_links`` finds the links of a built page that show no text.
 * ``root_redirect`` is the page at the root of the built site that sends the reader to
   the home page.
 """
@@ -135,6 +136,29 @@ def external_loads(html: str) -> list[tuple[str, str]]:
             elif attr.group(1).lower() == "href":
                 continue
             found.append((name, attr.group(2)))
+    return found
+
+
+# A link of the page text: docutils gives each one the class ``reference``.
+_REFERENCE = re.compile(
+    r"""<a\b([^>]*\bclass\s*=\s*["'][^"']*\breference\b[^>]*)>(.*?)</a>""",
+    re.IGNORECASE | re.DOTALL)
+_HREF = re.compile(r"""\bhref\s*=\s*["']([^"']*)["']""", re.IGNORECASE)
+
+
+def empty_links(html: str) -> list[str]:
+    """Return the ``href`` of every link of the page text that shows no text.
+
+    A link shows nothing when its content, without its tags, is blank and it holds no
+    image. The links of the theme (navigation icons) are not links of the page text.
+    """
+    found = []
+    for link in _REFERENCE.finditer(html):
+        content = link.group(2)
+        if re.sub(r"<[^>]*>", "", content).strip() or re.search(r"<img\b", content, re.I):
+            continue
+        href = _HREF.search(link.group(1))
+        found.append(href.group(1) if href else "")
     return found
 
 
