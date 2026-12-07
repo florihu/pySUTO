@@ -215,6 +215,7 @@ def acc_spec(coproduct: bool = False, nomine: bool = False) -> dict:
     dict
         The acc spec.
     """
+    _acc_id(coproduct, nomine)
     if not (coproduct or nomine):
         return ACC_SPEC
     spec = copy.deepcopy(ACC_SPEC)
@@ -228,7 +229,7 @@ def acc_spec(coproduct: bool = False, nomine: bool = False) -> dict:
 
 
 def _acc_id(coproduct: bool = False, nomine: bool = False) -> str:
-    """The acc id of a variant of the toy."""
+    """The acc id of a variant of the toy; the one place that refuses the two together."""
     if coproduct and nomine:
         raise ValueError("the co-product and no-mine variants do not combine")
     return ACC_ID_COPRODUCT if coproduct else ACC_ID_NOMINE if nomine else ACC_ID

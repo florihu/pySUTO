@@ -162,7 +162,9 @@ def break_contradiction(run: toy.ToyRun, row_cvs=(0.01, 0.1, 1.0, 10.0),
         per variant (``base`` = the core chain, ``cv=<x>``, ``fixed``): the contradicted
         row's cv, the largest soft-row ``|z|``, the share of edges whose posterior
         interval holds the truth, the planted edge's ``a*`` against its truth and the
-        median and p90 relative error of ``a*`` against the truth over all edges.
+        median and p90 relative error of ``a*`` against the truth over all edges. The
+        table is also written to ``<run root>/contradiction.csv``, which exercise 8.1's
+        check reads.
     """
     base = base or base_ids(run)
     planted = toy_world.reveal()
@@ -192,7 +194,9 @@ def break_contradiction(run: toy.ToyRun, row_cvs=(0.01, 0.1, 1.0, 10.0),
     runs["fixed"]["feed"] = feeds
     rows.append({"variant": "fixed", "row_cv": anchor_cv,
                  **_score(run, runs["fixed"])})
-    return {"table": pd.DataFrame(rows).set_index("variant"), "runs": runs}
+    table = pd.DataFrame(rows).set_index("variant")
+    table.to_csv(Path(run.root) / toy_score.CONTRADICTION_FILE)
+    return {"table": table, "runs": runs}
 
 
 # =============================================================================
@@ -336,12 +340,17 @@ def break_tolerance(run: toy.ToyRun, year: str = "2003", gap_rel: float = 1e-3,
 # Repair it 1: the chain without the planted error
 # =============================================================================
 
-def fix_input(run: toy.ToyRun, base: Optional[dict] = None,
-              label: str = toy_score.FIXED_LABEL) -> dict:
+def fix_input(run: toy.ToyRun) -> dict:
     """Rebuild the Customs feed without the planted error and run Stages 2–5 on it.
 
     The chain has the toy's own builders and no scale totals. The reconciled flows of the
-    two chains are compared in the planted year, category by category.
+    two chains are compared in the planted year, category by category. The chain runs under
+    the label ``toy_score.FIXED_LABEL``, so the core chain stays the latest one.
+
+    Parameters
+    ----------
+    run : ToyRun
+        The core chain, with Stages 1–5 run.
 
     Returns
     -------
@@ -351,7 +360,8 @@ def fix_input(run: toy.ToyRun, base: Optional[dict] = None,
         of the core chain, ``a*/truth, fixed`` of the chain without the error and
         ``moved (pp)``, the first ratio less the second in percentage points.
     """
-    base  = base or base_ids(run)
+    base  = base_ids(run)
+    label = toy_score.FIXED_LABEL
     feeds = run.feed_run_ids(base["imp"])
     customs = toy_world.make_feeds(toy_world.truth(toy_world.SEED), toy_world.SEED,
                                    planted_factor=1.0)["customs"]
@@ -401,9 +411,7 @@ def _by_edge(run: toy.ToyRun, values: np.ndarray) -> pd.Series:
 
 def _astar_by_edge(run: toy.ToyRun, opt_run_id: str) -> pd.Series:
     """The reconciled value of every edge of ``run``, indexed by the edge key."""
-    opt = OptimRunRegistry(str(run.tree["opt"]))
-    return _by_edge(run, toy_score.global_vector(opt.load(opt_run_id), "F_opt",
-                                                 run.acc.n_edges))
+    return _by_edge(run, toy_score.astar_vector(run, opt_run_id))
 
 
 def _edge_at(a: pd.Series, edge: tuple) -> pd.Series:
@@ -436,6 +444,13 @@ def repair_ghost(run: toy.ToyRun, base: Optional[dict] = None) -> dict:
     The variant's accounting structure lacks Portua's mine chain (``toy_world.
     NOMINE_ABSENT``), so no flow can be booked there. It runs Stages 1–5 in a run tree of
     its own, ``<run root>/nomine``, with the toy's feeds, the planted error included.
+
+    Parameters
+    ----------
+    run : ToyRun
+        The core chain, with Stages 1–5 run.
+    base : dict, optional
+        The run ids of the core chain's stages; default: the latest of each.
 
     Returns
     -------

@@ -499,6 +499,7 @@ def check_4_1(run_root: PathLike, constraint_id: str, z: float) -> str:
 # Exercise 4.2 is the commit point of the detective story: the reader names the source
 # that carries the deliberate error and the check keeps the guess in the run tree, for
 # chapter 07 to score. Nothing before chapter 07 reads the answer key.
+CONTRADICTION_FILE = "contradiction.csv"   # the table of ``toy_ext.break_contradiction``
 GUESS_FILE = "guess.json"
 
 
@@ -688,6 +689,12 @@ def score_guess(run_root: PathLike) -> str:
     return (f"· your guess was {guess!r}; the error is in the source {source!r}")
 
 
+def astar_vector(run, opt_run_id: str) -> np.ndarray:
+    """The reconciled value ``a*`` of every edge of ``run``'s structure, in edge order."""
+    opt = OptimRunRegistry(str(run.tree["opt"]))
+    return global_vector(opt.load(opt_run_id), "F_opt", run.acc.n_edges)
+
+
 def _gap_7_1(run_root) -> pd.DataFrame:
     """The reconciled content flow of the core chain and of the chain without the planted
     error, with the year, for every edge: columns ``time``, ``gap`` (``|a*_error −
@@ -695,10 +702,8 @@ def _gap_7_1(run_root) -> pd.DataFrame:
     core  = ToyRun(run_root)
     fixed = core.variant(FIXED_LABEL)
     em    = core.acc.edge_meta
-    a = {}
-    for name, run in (("error", core), ("fixed", fixed)):
-        opt = OptimRunRegistry(str(run.tree["opt"]))
-        a[name] = global_vector(opt.load(run.latest("opt")), "F_opt", core.acc.n_edges)
+    a     = {name: astar_vector(run, run.latest("opt"))
+             for name, run in (("error", core), ("fixed", fixed))}
     hit = (em["valuation"] == core.acc.valuation_roles.content).to_numpy()
     return pd.DataFrame({"time": em["time"].to_numpy()[hit],
                          "gap": np.abs(a["error"] - a["fixed"])[hit]})
@@ -775,8 +780,18 @@ def _ref_8_1(table: pd.DataFrame) -> str:
 
 
 @_skeleton_aware
-def check_8_1(table: pd.DataFrame, answer: str) -> str:
-    """Exercise 8.1 (multiple choice): what the scale totals do to the coverage."""
+def check_8_1(run_root: PathLike, answer: str) -> str:
+    """Exercise 8.1 (multiple choice): what the scale totals do to the coverage.
+
+    The reader predicts before the variants run, so the check reads the table that
+    ``toy_ext.break_contradiction`` leaves in the run tree. Without it the check says so
+    and raises nothing.
+    """
+    path = Path(run_root) / CONTRADICTION_FILE
+    if not path.is_file():
+        return ("· 8.1  the variants have not run yet: run them in the cell below, then "
+                "run this cell again")
+    table = pd.read_csv(path, index_col=0)
     line = _choice("8.1", _OPTIONS_8_1, answer, lambda: _ref_8_1(table))
     low  = _anchored_rows(table)["coverage"].min()
     return f"{line} Coverage: {table.loc['base', 'coverage']:.3f} → {low:.3f}."

@@ -127,21 +127,27 @@ def test_check_8_2_accepts_the_table_s_z_ratio_and_rejects_another(contradiction
     assert toy_score.solution("8.2").startswith("def _ref_8_2(")
 
 
-def test_check_8_1_explains_every_option_and_rejects_the_wrong_ones(contradiction):
+def test_check_8_1_explains_every_option_and_rejects_the_wrong_ones(tree, contradiction):
+    root = tree["root"]
     t = contradiction["table"]
     right = toy_score._ref_8_1(t)
-    assert right == "c"                  # the anchors cost coverage: measured 0.94 → 0.68
-    assert toy_score.check_8_1(t, right).startswith("✓ 8.1")
+    assert right == "c"                  # the anchors cost coverage
+    assert toy_score.check_8_1(root, right).startswith("✓ 8.1")
     feedback = set()
     for option in "ab":
         with pytest.raises(AssertionError) as err:
-            toy_score.check_8_1(t, option)
+            toy_score.check_8_1(root, option)
         feedback.add(str(err.value))
     assert len(feedback) == 2
     with pytest.raises(ValueError, match="'z'"):
-        toy_score.check_8_1(t, "z")
-    assert "not attempted" in toy_score.check_8_1(t, ...)
+        toy_score.check_8_1(root, "z")
+    assert "not attempted" in toy_score.check_8_1(root, ...)
     assert toy_score.solution("8.1").startswith("def _ref_8_1(")
+
+
+def test_check_8_1_before_the_variants_run_says_to_run_them_and_raises_nothing(tmp_path):
+    assert "have not run yet" in toy_score.check_8_1(tmp_path, "c")
+    assert "have not run yet" in toy_score.check_8_1(tmp_path, "z")
 
 
 def test_an_experiment_never_becomes_the_latest_core_run(tree, contradiction):
@@ -164,9 +170,9 @@ def fixed(tree):
 def test_the_planted_error_spreads_over_its_year_and_no_further(tree, fixed):
     run, ids = tree["run"], fixed["runs"]
     em = run.acc.edge_meta
-    opt = OptimRunRegistry(str(run.tree["opt"]))
-    a = {name: toy_score.global_vector(opt.load(i), "F_opt", run.acc.n_edges)
-         for name, i in (("error", tree["base"]["opt"]), ("fixed", ids["opt"]))}
+    a = {name: toy_score.astar_vector(r, i)
+         for name, r, i in (("error", run, tree["base"]["opt"]),
+                            ("fixed", run.variant(toy_score.FIXED_LABEL), ids["opt"]))}
     moved = np.abs(a["error"] - a["fixed"])
     year = toy_world.reveal()["time"]
     assert moved[(em["time"] != year).to_numpy()].max() < 1e-6    # one QP per year
@@ -181,7 +187,7 @@ def test_the_error_free_chain_is_a_little_closer_to_the_truth_upstream_of_the_le
     upstream = t.loc[["Deposit → Mining", "Milling → Concentrate", "Ore → Milling"]]
     assert (upstream["moved (pp)"] < 0).all()        # the error pulls a* down ...
     assert (upstream["moved (pp)"] > -1.0).all()     # ... by well under a percentage point
-    # most of the dip below the prior is there without the error (measured 0.984 → 0.971)
+    # the dip below the prior is there without the error too
     assert (upstream["a*/truth, fixed"] < upstream["prior/truth"]).all()
 
 
@@ -223,7 +229,7 @@ def test_stage_4_refuses_a_leg_larger_than_its_exporters_output(tree):
     assert row["prior"] > row["output"]                 # the leg the exporter cannot make
     assert row["a_star"] < 0.10 * row["prior"]
     assert row["posterior_over_prior"] < 0.10
-    # the refused leg's residual: measured z = -4.51 (seed 59); the bound is about half
+    # the refused leg's residual is several σ; the bound is well inside that
     assert row["z"] < -2.5
     assert _core_latest(tree["root"]) == tree["base"]
 
@@ -237,7 +243,7 @@ def test_the_gap_decides_where_the_solver_stops_on_the_toys_non_negativity_cone(
     s = out["summary"]
     assert s["iterations"][0] < s["iterations"][1]
     assert s["max_abs_diff"] > 1e-3                     # the loose solve is another point
-    assert s["max_diff_over_sigma"] < 1                 # ... yet inside σ (measured 0.24)
+    assert s["max_diff_over_sigma"] < 1                 # ... yet inside σ
     assert s["objective"][0] != s["objective"][1]
     assert len(out["table"]) == 6
     assert out["table"]["diff_over_sigma"].is_monotonic_decreasing
