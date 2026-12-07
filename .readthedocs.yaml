@@ -14,6 +14,11 @@ build:
       html:
         - if [ "$READTHEDOCS_VERSION_TYPE" = tag ]; then export PYSUTO_DOCS_REF="$READTHEDOCS_GIT_IDENTIFIER"; fi; python -m sphinx -b html -c docs/site -W --keep-going -n . "$READTHEDOCS_OUTPUT/html"
 
+# The sphinx key makes Read the Docs create the virtualenv and run python.install;
+# without it those jobs run nothing. build.jobs.build above replaces its build command.
+sphinx:
+  configuration: docs/site/conf.py
+
 python:
   install:
     - method: pip
