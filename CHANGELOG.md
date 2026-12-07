@@ -229,11 +229,12 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
 
 ### Fixed
 - A relative link that the documentation site sends to one of its own pages shows its text.
-  Before, 101 such links on the built site showed none, for example "The chapter list is in
-  ." on Home. The strict build now fails on a link without text (`empty_links` in
-  `tools/docs_site.py`). `-b linkcheck` is clean: it skips the links to the repository at
-  the build's commit, which the build checks against the tracked files, and the anchors of
-  GitHub's Markdown pages, which `tests/copper/test_readme_links.py` now checks (#333).
+  On the site built from 03d7469, 101 such links showed none, for example "The chapter list
+  is in ." on Home. The strict build now fails on a link without text (`empty_links` in
+  `tools/docs_site.py`). `-b linkcheck` is clean. It skips the links to the repository at
+  the build's commit, because the build checks them against the tracked files. It skips the
+  anchors of GitHub's Markdown pages, and `tests/copper/test_readme_links.py` now checks
+  them (#333).
 - The method pages name no script of the application: the solver probe and the report
   script of Stage 5 left `docs/architecture.md`, and the sweep driver's options moved from
   `docs/workflow.md` to the Sweeps section of `scripts/README.md` (#333).

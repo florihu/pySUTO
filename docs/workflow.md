@@ -351,8 +351,8 @@ sweep points pass `opt.FEASIBILITY_CHECK = "none"` (#104). Before the first poin
 sweep refuses to start when the planned runs (`STEP_GB` per step run) plus a 3 GB reserve
 exceed the free disk; it records the git commit and refuses to `resume` at another one.
 
-With `keep_intermediate=False` (#108) only the
-last step's runs reach `data/proc`. The pipeline writes `imp_dir` / `const_dir` into each step's spec, so each
+With `keep_intermediate=False` (#108) only the last step's runs reach `data/proc`. The
+pipeline writes `imp_dir` / `const_dir` into each step's spec, so each
 point's imp and const runs (≈ 0.93 GB) land in `<scratch_dir>/<sweep_id>/`, a RAM-backed
 tmpfs (`/dev/shm/pysuto-sweep`), and deletes a run as soon as no remaining point reuses
 it. A point then costs the opt run's 0.08 GB of disk, and the manifest still names its imp

@@ -271,7 +271,7 @@ would otherwise wrongly absorb — and onto which route-keyed weights of *other*
 - Do not read a mapped self-trade row as a domestic observation: the gross mass and the content
   that the row puts on one edge do not agree.
 
-**Mirror duplicate** ([GLOSSARY.md](../scripts/GLOSSARY.md))
+**Mirror duplicate** ([application glossary](../scripts/GLOSSARY.md))
 
 The decision rule is stated in [ADR 0014](adr/0014-bilateral-feeds-scoped-to-cross-region-edges.md).
 

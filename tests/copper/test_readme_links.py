@@ -30,9 +30,9 @@ def _relative_targets(readme: str) -> list:
 def _heading_ids(text: str) -> set:
     """Return the ids GitHub gives the headings of a Markdown text, and its explicit ids.
 
-    GitHub keeps the text of a heading's links, lowercases it, drops every character but
-    letters, digits, spaces, hyphens and underscores, turns each space into a hyphen, and
-    numbers a repeated id ``-1``, ``-2``. A line in a code fence is no heading.
+    GitHub keeps the text of a heading's links and lowercases it. It drops every character
+    but letters, digits, spaces, hyphens and underscores, and turns each space into a hyphen.
+    A repeated id gets ``-1``, ``-2``. A line in a code fence is no heading.
     """
     ids, seen, fenced = set(), {}, False
     for line in text.splitlines():

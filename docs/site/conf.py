@@ -131,6 +131,9 @@ def _write_api_pages(app):
 extensions += ["myst_nb"]
 nb_execution_mode = "off"
 nb_custom_formats = {".ipynb": ["docs_notebook.read_notebook", {}]}
+# The link check has no priority for an output that is only HTML (the figure of chapter 00,
+# the Sankey of chapter 06), so it warns. It reads such an output as raw HTML.
+nb_mime_priority_overrides = [("linkcheck", "text/html", 40)]
 TUTORIAL = "src/pysuto/tutorial"
 TUTORIAL_CHAPTERS = docs_notebook.tutorial_chapters(os.path.join(REPO_ROOT, TUTORIAL))
 include_patterns += [f"{TUTORIAL}/README.md", f"{TUTORIAL}/[0-9][0-9]_*.ipynb"]
