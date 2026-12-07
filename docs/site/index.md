@@ -32,3 +32,5 @@ Glossary <../../GLOSSARY>
 Tutorial <../../src/pysuto/tutorial/README>
 API reference <api/index>
 ```
+
+<!-- A draft pull request checks the Read the Docs preview build (#323); it is not merged. -->
