@@ -272,6 +272,17 @@ def _check_no_external_load(app, exception):
         raise ExtensionError(f"{len(found)} loads from another host (first 10): {lines}")
 
 
+def _write_root_redirect(app, exception):
+    """Give the root of the site an ``index.html`` that sends the reader to the home page."""
+    if exception is not None or app.builder.format != "html":
+        return
+    path = os.path.join(app.outdir, "index.html")
+    if os.path.exists(path):
+        return
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(docs_site.root_redirect(app.builder.get_target_uri(app.config.root_doc)))
+
+
 # ── Theme: no analytics, no web font, no third-party script ───────────────────
 html_theme = "pydata_sphinx_theme"
 html_theme_options = {
@@ -390,6 +401,7 @@ def setup(app):
     app.connect("builder-inited", _prepare_lite)
     app.connect("html-page-context", _drop_offsite_css)
     app.connect("build-finished", _check_lite, priority=900)  # after the lite build
+    app.connect("build-finished", _write_root_redirect)
     app.connect("build-finished", _check_no_external_load)
     app.connect("doctree-resolved", _check_scope)
     return {"parallel_read_safe": True}

@@ -168,3 +168,17 @@ class TestExternalLoads:
 
     def test_a_url_in_the_text_of_a_script_is_not_a_load(self):
         assert D.external_loads('<script>var u = "https://plot.ly";</script>') == []
+
+
+class TestRootRedirect:
+    def test_the_page_refreshes_to_the_target_and_links_it(self):
+        page = D.root_redirect("docs/site/index.html")
+        assert '<meta http-equiv="refresh" content="0; url=docs/site/index.html">' in page
+        assert '<a href="docs/site/index.html">' in page
+
+    def test_the_page_loads_nothing_from_another_host(self):
+        assert D.external_loads(D.root_redirect("docs/site/index.html")) == []
+
+    def test_the_target_is_escaped(self):
+        page = D.root_redirect('a.html?x=1&y="2"')
+        assert 'content="0; url=a.html?x=1&amp;y=&quot;2&quot;"' in page
