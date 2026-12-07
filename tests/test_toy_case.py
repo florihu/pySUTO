@@ -92,6 +92,33 @@ def test_the_acc_spec_builds_through_from_spec_and_survives_a_reload(tmp_path):
                                   acc.masks["massbal_scope"])
 
 
+def test_the_nomine_acc_lacks_portua_s_mine_chain_and_loses_no_truth_flow(tmp_path):
+    acc = toy_world.build_acc(tmp_path, nomine=True)
+    assert acc.id == toy_world.ACC_ID_NOMINE
+    assert acc.n_nodes == 13 * 3 - 7                   # Portua loses 7 sectors
+    assert acc.n_edges == 420 - 9 * 5 * 2              # and 9 edges a year and valuation
+    em = acc.edge_meta
+    chain = ["Deposit", "Mining", "Ore", "WasteRock", "Milling", "Tailings", "Concentrate"]
+    assert not (em["from_sector"].isin(chain) & (em["from_region"] == "Portua")).any()
+    assert not (em["to_sector"].isin(chain) & (em["to_region"] == "Portua")).any()
+    # the edges it drops carry nothing in the truth: the variant is the same world
+    t = toy_world.truth()
+    key = toy_world.EDGE_KEY
+    kept = t.merge(em[key], on=key, how="inner")
+    dropped = t[~t.set_index(key).index.isin(em.set_index(key).index)]
+    assert len(kept) == acc.n_edges and len(dropped) == 90
+    assert (dropped["value"] == 0.0).all()
+    np.testing.assert_allclose(toy_world.truth_vector(t, acc).sum(), kept["value"].sum())
+    loaded = acc_store.load(toy_world.ACC_ID_NOMINE, storage_dir=str(tmp_path))
+    pd.testing.assert_frame_equal(loaded.edge_index, acc.edge_index)
+
+
+def test_the_base_acc_is_the_nomine_acc_without_the_absent_nodes():
+    base, nomine = toy_world.acc_spec(), toy_world.acc_spec(nomine=True)
+    assert nomine.pop("absent") and "absent" not in base
+    assert nomine == base
+
+
 def test_truth_balances_every_process_and_flow_node_in_both_valuations():
     truth = toy_world.truth()
     assert len(truth) == 420

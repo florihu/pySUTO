@@ -112,6 +112,7 @@ PathLike = Union[str, os.PathLike]
 SEED    = 59
 ACC_ID  = "toy"
 ACC_ID_COPRODUCT = "toy_coproduct"      # the co-product variant's acc id (#130)
+ACC_ID_NOMINE    = "toy_nomine"         # the variant without Portua's mine chain
 REGIONS = ("Montara", "Portua", "Isla")
 YEARS   = ("2001", "2002", "2003", "2004", "2005")
 
@@ -187,37 +188,59 @@ ACC_REF = {"id": ACC_ID, "version": 1,
                                   ).hexdigest()[:8]}
 
 
-def acc_spec(coproduct: bool = False) -> dict:
+#: The nodes of Portua that the no-mine variant leaves out: the mine chain, from the
+#: deposit to the concentrate that a mill would supply. Portua has no mine, a structural zero.
+NOMINE_ABSENT = [{"sector": sector, "region": "Portua"} for sector in
+                 ("Deposit", "Mining", "Ore", "WasteRock", "Milling", "Tailings",
+                  "Concentrate")]
+
+
+def acc_spec(coproduct: bool = False, nomine: bool = False) -> dict:
     """Return the toy's acc spec.
 
     With ``coproduct`` Smelting also supplies ``Dust``, a second Flow product that a
-    ``Use`` edge consumes. The default is ``ACC_SPEC``.
+    ``Use`` edge consumes. With ``nomine`` Portua lacks its mine chain
+    (``NOMINE_ABSENT``): the system definition has no process there to hold a ghost flow.
+    The default is ``ACC_SPEC``.
 
     Parameters
     ----------
     coproduct : bool, default ``False``
         Build the co-product variant.
+    nomine : bool, default ``False``
+        Build the variant without Portua's mine chain.
 
     Returns
     -------
     dict
         The acc spec.
     """
-    if not coproduct:
+    _acc_id(coproduct, nomine)
+    if not (coproduct or nomine):
         return ACC_SPEC
     spec = copy.deepcopy(ACC_SPEC)
-    spec["sectors"].insert(10, {"name": "Dust", "entity": "Flow"})
-    spec["supply"]["Smelting"] = ["Metal", "Dust", "Slag"]
-    spec["use"]["Dust"] = ["Use"]
+    if coproduct:
+        spec["sectors"].insert(10, {"name": "Dust", "entity": "Flow"})
+        spec["supply"]["Smelting"] = ["Metal", "Dust", "Slag"]
+        spec["use"]["Dust"] = ["Use"]
+    if nomine:
+        spec["absent"] = copy.deepcopy(NOMINE_ABSENT)
     return spec
 
 
+def _acc_id(coproduct: bool = False, nomine: bool = False) -> str:
+    """The acc id of a variant of the toy; the one place that refuses the two together."""
+    if coproduct and nomine:
+        raise ValueError("the co-product and no-mine variants do not combine")
+    return ACC_ID_COPRODUCT if coproduct else ACC_ID_NOMINE if nomine else ACC_ID
+
+
 def build_acc(storage_dir: PathLike, ref: Optional[dict] = None,
-              coproduct: bool = False) -> AccountingStructure:
+              coproduct: bool = False, nomine: bool = False) -> AccountingStructure:
     """Build the toy's accounting structure and save it.
 
     The structure is built from ``ACC_SPEC`` (``acc_spec(coproduct)``) and saved under
-    ``storage_dir/toy`` (``toy_coproduct``) with its build record.
+    ``storage_dir/toy`` (``toy_coproduct``, ``toy_nomine``) with its build record.
 
     Parameters
     ----------
@@ -227,17 +250,20 @@ def build_acc(storage_dir: PathLike, ref: Optional[dict] = None,
         The acc input entry of the build record; ``ACC_REF`` when ``None``.
     coproduct : bool, default ``False``
         Build the co-product variant.
+    nomine : bool, default ``False``
+        Build the variant without Portua's mine chain.
 
     Returns
     -------
     AccountingStructure
-        The structure: 420 admissible edges, 480 with the co-product.
+        The structure: 420 admissible edges, 480 with the co-product, 330 without
+        Portua's mine chain.
     """
-    acc = AccountingStructure.from_spec(acc_spec(coproduct),
-                                        ACC_ID_COPRODUCT if coproduct else ACC_ID,
+    acc = AccountingStructure.from_spec(acc_spec(coproduct, nomine),
+                                        _acc_id(coproduct, nomine),
                                         storage_dir=str(storage_dir))
     acc_store.save(acc)
-    write_build_record(str(storage_dir), ref or ACC_REF)
+    write_build_record(str(storage_dir), ref or dict(ACC_REF, id=acc.id))
     return acc
 
 
@@ -909,6 +935,22 @@ def run_tree(run_root: PathLike) -> "dict[str, Path]":
         path.mkdir(parents=True, exist_ok=True)
     return tree
 
+def is_nomine(tree: dict) -> bool:
+    """Return whether the run tree holds the variant without Portua's mine chain.
+
+    Parameters
+    ----------
+    tree : dict
+        The run tree (:func:`run_tree`).
+
+    Returns
+    -------
+    bool
+        ``True`` for the no-mine variant.
+    """
+    return (tree["acc"] / ACC_ID_NOMINE).is_dir()
+
+
 def is_coproduct(tree: dict) -> bool:
     """Return whether the run tree holds the co-product variant's structure.
 
@@ -936,16 +978,18 @@ def load_acc(tree: dict) -> AccountingStructure:
     Returns
     -------
     AccountingStructure
-        The co-product variant's structure when the tree holds it, else the core one.
+        The structure of the variant the tree holds, else the core one.
     """
-    return acc_store.load(ACC_ID_COPRODUCT if is_coproduct(tree) else ACC_ID,
-                                    storage_dir=str(tree["acc"]))
+    return acc_store.load(_acc_id(is_coproduct(tree), is_nomine(tree)),
+                          storage_dir=str(tree["acc"]))
 
-def write_inputs(run_root: PathLike, coproduct: bool = False) -> InputRegistries:
+def write_inputs(run_root: PathLike, coproduct: bool = False,
+                 nomine: bool = False) -> InputRegistries:
     """Lay the toy's inputs out as a data dir's input registries under ``run_root/input``.
 
     The inputs are the acc spec as ``acc/toy/current/acc.json`` (ADR 0046;
-    ``acc/toy_coproduct`` with ``coproduct``) and the :func:`write_params` CSVs.
+    ``acc/toy_coproduct`` with ``coproduct``, ``acc/toy_nomine`` with ``nomine``) and the
+    :func:`write_params` CSVs.
 
     Parameters
     ----------
@@ -953,6 +997,8 @@ def write_inputs(run_root: PathLike, coproduct: bool = False) -> InputRegistries
         The data dir.
     coproduct : bool, default ``False``
         Lay out the co-product variant.
+    nomine : bool, default ``False``
+        Lay out the variant without Portua's mine chain.
 
     Returns
     -------
@@ -960,9 +1006,9 @@ def write_inputs(run_root: PathLike, coproduct: bool = False) -> InputRegistries
         The registries, scanned (v1 on a fresh tree).
     """
     input_root = run_tree(run_root)["input"]
-    acc_dir = input_root / "acc" / (ACC_ID_COPRODUCT if coproduct else ACC_ID) / "current"
+    acc_dir = input_root / "acc" / _acc_id(coproduct, nomine) / "current"
     acc_dir.mkdir(parents=True, exist_ok=True)
-    (acc_dir / "acc.json").write_text(json.dumps(acc_spec(coproduct), indent=2),
+    (acc_dir / "acc.json").write_text(json.dumps(acc_spec(coproduct, nomine), indent=2),
                                       encoding="utf-8")
     write_params(input_root / "params", coproduct)
     return InputRegistries.initialize(root=str(input_root))
@@ -1032,13 +1078,14 @@ def register_synthetic_feed(feed: SyntheticFeed, acc: AccountingStructure, acc_e
 
 @stage_timer()
 def run_stage1(run_root: PathLike, p: float, seed: int = SEED,
-               coproduct: bool = False) -> "dict[str, str]":
+               coproduct: bool = False, nomine: bool = False) -> "dict[str, str]":
     """Run Stage 1: lay out the inputs, build the structure, register the feeds.
 
     The inputs come from :func:`write_inputs`, the accounting structure from the
     registered acc; the three synthetic feeds are registered at Lp exponent ``p``, each
     run's sidecar recording ``seed``. ``coproduct`` is the variant of
-    ``pysuto.tutorial.toy_coproduct``.
+    ``pysuto.tutorial.toy_coproduct``; ``nomine`` is the variant without Portua's mine
+    chain, whose feeds are those of the core toy.
 
     Parameters
     ----------
@@ -1050,6 +1097,8 @@ def run_stage1(run_root: PathLike, p: float, seed: int = SEED,
         The seed of the truth and the feeds.
     coproduct : bool, default ``False``
         Run the co-product variant.
+    nomine : bool, default ``False``
+        Run the variant without Portua's mine chain.
 
     Returns
     -------
@@ -1057,9 +1106,9 @@ def run_stage1(run_root: PathLike, p: float, seed: int = SEED,
         ``{feed_id: feed_run_id}`` for ``survey``, ``bureau`` and ``customs``.
     """
     tree      = run_tree(run_root)
-    acc_id    = ACC_ID_COPRODUCT if coproduct else ACC_ID
-    acc_entry = write_inputs(run_root, coproduct).acc.entry(acc_id)
-    acc       = build_acc(tree["acc"], acc_entry, coproduct)
+    acc_id    = _acc_id(coproduct, nomine)
+    acc_entry = write_inputs(run_root, coproduct, nomine).acc.entry(acc_id)
+    acc       = build_acc(tree["acc"], acc_entry, coproduct, nomine)
     registry  = DataFeedRegistry(odir=str(tree["feed"]))
     registry.load_index()
     run_ids  = {}
