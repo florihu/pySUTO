@@ -15,7 +15,9 @@ Public API
 :func:`scoreboard` — the estimates of every stage scored against the truth
 (:class:`pysuto.diag.truth.TruthDiag`); :func:`soft_residuals` — the solver's soft terms
 as z-scores; :func:`global_vector` — a year-local attribute scattered onto the edge ids;
-:func:`read_guess` — the source the reader committed to in exercise 4.2.
+:func:`read_guess` — the source the reader committed to in exercise 4.2;
+:func:`score_guess` — that guess against the planted source; ``FIXED_LABEL`` — the registry
+label of the chain without the planted error.
 """
 
 from __future__ import annotations
@@ -47,7 +49,7 @@ from pysuto.registry import (
 from pysuto.tutorial.toy import ALPHA, ToyRun, latest_run_id, upstream_run_id
 from pysuto.tutorial.toy_world import (
     ACC_ID, CONTENT, ENTITY, FEED_IDS, UNITS, edge_id, is_coproduct, load_acc,
-    planted_edge_id, run_tree, truth, truth_vector, world_totals)
+    planted_edge_id, reveal, run_tree, truth, truth_vector, world_totals)
 
 _log = get_logger("pysuto.tutorial.toy_score")
 
@@ -655,6 +657,153 @@ def check_6_2(run_root: PathLike, answer: str) -> str:
                    lambda: _ref_6_2(run_root))
 
 
+# Chapter 07 unseals the truth. ``score_guess`` scores the guess of exercise 4.2 against
+# it. Exercise 7.1 is multiple choice: how far the planted error spreads. Its reference
+# compares the core chain with the chain whose Customs feed lacks the error, the runs that
+# ``toy_ext.fix_input`` writes under ``FIXED_LABEL``.
+#: The registry label of the chain whose Customs feed lacks the planted error.
+FIXED_LABEL = "toy_fixed_input"
+
+
+def score_guess(run_root: PathLike) -> str:
+    """Return a line that scores the reader's guess against the planted source.
+
+    Parameters
+    ----------
+    run_root : str or path-like
+        The run tree (the notebooks' ``RUNS``).
+
+    Returns
+    -------
+    str
+        A tick line when the guess names the source of the planted error, else a line that
+        names both sources; "no guess committed" while :func:`read_guess` finds none.
+    """
+    guess, source = read_guess(run_root), reveal()["feed"]
+    if guess is None:
+        return ("· no guess committed: exercise 4.2 keeps one in the run tree, and "
+                f"the error is in the source {source!r}")
+    if guess == source:
+        return f"✓ your guess, {guess!r}, names the source that carries the error"
+    return (f"· your guess was {guess!r}; the error is in the source {source!r}")
+
+
+def _gap_7_1(run_root) -> pd.DataFrame:
+    """The reconciled content flow of the core chain and of the chain without the planted
+    error, with the year, for every edge: columns ``time``, ``gap`` (``|a*_error −
+    a*_fixed|``, ``kt Content``)."""
+    core  = ToyRun(run_root)
+    fixed = core.variant(FIXED_LABEL)
+    em    = core.acc.edge_meta
+    a = {}
+    for name, run in (("error", core), ("fixed", fixed)):
+        opt = OptimRunRegistry(str(run.tree["opt"]))
+        a[name] = global_vector(opt.load(run.latest("opt")), "F_opt", core.acc.n_edges)
+    hit = (em["valuation"] == core.acc.valuation_roles.content).to_numpy()
+    return pd.DataFrame({"time": em["time"].to_numpy()[hit],
+                         "gap": np.abs(a["error"] - a["fixed"])[hit]})
+
+
+_OPTIONS_7_1 = {
+    "a": "The planted year only, and in it only the nodes that the hard balances tie to "
+         "the leg: Montara's concentrate node, the mill and the mine behind it, and "
+         "Portua's smelter. Each year is its own QP, so the other years are the same "
+         "with and without the error.",
+    "b": "Every year. The error leaks along the time axis. This is not so: each year is "
+         "its own QP and no row links two years (assumption 4), so the other four years "
+         "have the same a* with and without the error.",
+    "c": "Nowhere. The solver cuts the leg back to its truth, and the error is gone. The "
+         "leg is close to its truth, but the hard balances of Montara's concentrate node "
+         "tie it to the mill and the mine behind it, and those edges sit lower than "
+         "they do without the error.",
+}
+
+
+def _ref_7_1(run_root) -> str:
+    """The option for how far the planted error spreads, from the chain without it: the
+    other years have the same a*, and the planted year differs, so the answer is
+    ``"a"``."""
+    gap  = _gap_7_1(run_root)
+    year = reveal()["time"]
+    if gap.loc[gap["time"] != year, "gap"].max() > 1e-6:
+        raise AssertionError("a year other than the planted one moved")
+    if not gap.loc[gap["time"] == year, "gap"].max() > 1e-3:
+        raise AssertionError("the planted year did not move")
+    return "a"
+
+
+@_skeleton_aware
+def check_7_1(run_root: PathLike, answer: str) -> str:
+    """Exercise 7.1 (multiple choice): how far the planted error spreads."""
+    line = _choice("7.1", _OPTIONS_7_1, answer, lambda: _ref_7_1(run_root))
+    gap  = _gap_7_1(run_root)
+    year = reveal()["time"]
+    return (f"{line} In {year} the largest difference is "
+            f"{gap.loc[gap['time'] == year, 'gap'].max():.3f} kt {CONTENT}; in the other "
+            f"years it is {gap.loc[gap['time'] != year, 'gap'].max():.1e}.")
+
+
+# Exercise 8.1 is a prediction: the reader says what the scale totals do to the coverage,
+# before the experiment shows it. The reference reads the table that
+# ``toy_ext.break_contradiction`` returns, so the checks of chapter 08 take that table.
+_OPTIONS_8_1 = {
+    "a": "Up. The rows add information, so the posterior should be better. A row adds no "
+         "source: it restates the prior at a σ of 1 %. Where the prior is imputed or "
+         "wrong, the row holds a wrong value tight, and the interval around it misses the "
+         "truth more often.",
+    "b": "Unchanged. The hard balances stay the same, but the rows hold every edge to its "
+         "prior at a σ of 1 %. A prior with a loose σ was free to move before and is not "
+         "now, so the posterior σ shrinks and the coverage changes.",
+    "c": "Down. Each row restates a prior at a σ of 1 %, an imputed prior too. The "
+         "posterior σ shrinks around values that the data do not support, and the 95 % "
+         "interval misses the truth more often.",
+}
+
+
+def _anchored_rows(table: pd.DataFrame) -> pd.DataFrame:
+    """The ``cv=…`` rows of the table of ``toy_ext.break_contradiction``, by row cv."""
+    return table[table.index.str.startswith("cv=")].sort_values("row_cv")
+
+
+def _ref_8_1(table: pd.DataFrame) -> str:
+    """The option for what the scale totals do to the coverage, from the table of
+    ``toy_ext.break_contradiction``: the coverage of every anchored variant is below the
+    base chain's, so the answer is ``"c"``."""
+    if not (_anchored_rows(table)["coverage"] < table.loc["base", "coverage"]).all():
+        raise AssertionError("the scale totals did not cost coverage")
+    return "c"
+
+
+@_skeleton_aware
+def check_8_1(table: pd.DataFrame, answer: str) -> str:
+    """Exercise 8.1 (multiple choice): what the scale totals do to the coverage."""
+    line = _choice("8.1", _OPTIONS_8_1, answer, lambda: _ref_8_1(table))
+    low  = _anchored_rows(table)["coverage"].min()
+    return f"{line} Coverage: {table.loc['base', 'coverage']:.3f} → {low:.3f}."
+
+
+def _ref_8_2(table: pd.DataFrame) -> float:
+    """The factor by which the contradicted row's z falls from the tightest to the
+    loosest row cv of ``toy_ext.break_contradiction``'s ``table``."""
+    rows = _anchored_rows(table)
+    return float(rows["planted_row_z"].iloc[0] / rows["planted_row_z"].iloc[-1])
+
+
+@_skeleton_aware
+def check_8_2(table: pd.DataFrame, factor: float) -> str:
+    """Exercise 8.2: the factor by which the contradicted row's z fell.
+
+    The row's σ_c is ``cv·|c|``, so it grows by the ratio of the two cvs; the tick line
+    states how much of the fall that ratio leaves to the residual itself.
+    """
+    expected = _ref_8_2(table)
+    assert_close(factor, expected, "factor by which z fell")
+    rows = _anchored_rows(table)
+    grew = float(rows["row_cv"].iloc[-1] / rows["row_cv"].iloc[0])
+    return (f"✓ 8.2  z fell {expected:.0f}× while the row's σ grew {grew:.0f}×: the "
+            f"residual itself grew {grew / expected:.2f}×")
+
+
 # Exercise 9.1 is multiple choice: a row that links two years, and the reader says which
 # seam takes it. ``tests/test_toy_ext.py`` checks that the partition of the constraint
 # matrix into years still refuses such a row (assumption 4).
@@ -747,7 +896,8 @@ def check_10_1(run_root: PathLike, opt_run_id: str, answer: str, year: str = "20
 _REFERENCES = {"0.1": _ref_0_1, "0.2": _ref_0_2, "1.1": _ref_1_1, "1.2": _ref_1_2,
                "2.1": _ref_2_1, "2.2": _ref_2_2, "3.1": _ref_3_1, "3.2": _ref_3_2,
                "4.1": _ref_4_1, "4.2": _ref_4_2, "5.1": _ref_5_1, "5.2": _ref_5_2,
-               "6.1": _ref_6_1, "6.2": _ref_6_2, "9.1": _ref_9_1, "10.1": _ref_10_1}
+               "6.1": _ref_6_1, "6.2": _ref_6_2, "7.1": _ref_7_1, "8.1": _ref_8_1,
+               "8.2": _ref_8_2, "9.1": _ref_9_1, "10.1": _ref_10_1}
 
 
 def solution(key: str) -> str:
@@ -756,7 +906,7 @@ def solution(key: str) -> str:
     Parameters
     ----------
     key : str
-        The exercise, ``"0.1"`` … ``"6.2"``.
+        The exercise, ``"0.1"`` … ``"10.1"``.
 
     Returns
     -------

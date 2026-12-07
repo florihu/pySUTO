@@ -47,6 +47,16 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   Chapter 05 lists the edges that the non-negativity rows hold at zero. Chapter 06 names
   Portua's mine a ghost flow and says where it comes from. Exercises 4.2, 5.2 and 6.2
   are not recomputations (#207).
+- Chapters 07 and 08 of the tutorial follow the conventions. Chapter 07 scores the guess of
+  exercise 4.2 (`toy_score.score_guess`; "no guess committed" without one) and measures how far
+  the planted error spreads, with the chain whose Customs feed lacks it (`toy_ext.fix_input`):
+  one year and under 0.25 pp of `a*/truth` upstream, so most of the dip of the 2003 categories
+  below their prior is not the error's. Chapter 08 gains a fourth experiment, which removes
+  Portua's ghost flow through the system definition (`toy_ext.repair_ghost`), and a prediction
+  before experiment 1 (exercise 8.1; the recomputation is now 8.2, in `toy_score`). The acc spec
+  gains an optional `absent` list of `{sector, region}` pairs: a region that lacks a sector has
+  no node and no edge of it, and `absent` is an edge-universe key when two versions are
+  compared. A spec without it builds what it built before (#208).
 - CI builds the documentation site strictly on every push (the `docs` job), and
   `.readthedocs.yaml` builds it on Read the Docs with the same command. `[project.urls]`,
   README.md and README_PYPI.md link the site (#322).

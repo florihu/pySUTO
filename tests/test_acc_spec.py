@@ -246,6 +246,70 @@ def test_from_spec_builds_the_declared_structure():
     assert int((~acc.masks["massbal_scope"]).sum()) == 3 * 2 * 2   # Mining→WR excluded
 
 
+ABSENT = [{"sector": "Mining", "region": "Portua"}, {"sector": "WR", "region": "Portua"},
+          {"sector": "Ore", "region": "Portua"}]
+
+
+def test_a_region_that_lacks_sectors_has_no_node_and_no_edge_of_them():
+    acc = AccountingStructure.from_spec(dict(SPEC, absent=ABSENT), "toy")
+    assert acc.n_nodes == 7 * 3 - 3
+    # 24 edges per year and valuation before; Portua loses Mining → Ore, Mining → WR
+    # and the three legs of its Ore
+    assert acc.n_edges == (24 - 5) * 2 * 2
+    nodes = set(zip(acc.node_index["sector"], acc.node_index["region"]))
+    assert {("Mining", "Portua"), ("WR", "Portua"), ("Ore", "Portua")}.isdisjoint(nodes)
+    assert {("Smelting", "Portua"), ("Metal", "Portua")} <= nodes
+    em = acc.edge_meta
+    for end in ("from", "to"):
+        hit = (em[f"{end}_region"] == "Portua") & em[f"{end}_sector"].isin(
+            ["Mining", "WR", "Ore"])
+        assert not hit.any()
+    # Ore of Portua no longer exports; Portua's smelter still imports
+    assert not ((em["from_sector"] == "Ore") & (em["from_region"] == "Portua")).any()
+    assert ((em["to_sector"] == "Smelting") & (em["to_region"] == "Portua")
+            & (em["from_sector"] == "Ore")).any()
+
+
+def test_a_spec_without_absent_builds_what_it_built_before():
+    acc  = AccountingStructure.from_spec(SPEC, "toy")
+    same = AccountingStructure.from_spec(dict(SPEC, absent=[]), "toy")
+    pd.testing.assert_frame_equal(acc.edge_index, same.edge_index)
+    pd.testing.assert_frame_equal(acc.root_nodes, same.root_nodes)
+
+
+def test_an_absent_node_survives_a_reload(tmp_path):
+    acc = AccountingStructure.from_spec(dict(SPEC, absent=ABSENT), "toy",
+                                        storage_dir=str(tmp_path))
+    acc_store.save(acc)
+    loaded = acc_store.load("toy", storage_dir=str(tmp_path))
+    assert loaded.n_nodes == acc.n_nodes and loaded.n_edges == acc.n_edges
+    pd.testing.assert_frame_equal(loaded.edge_index, acc.edge_index)
+
+
+@pytest.mark.parametrize("record, match", [
+    ({"sector": "Mine", "region": "Portua"}, "sector 'Mine'"),
+    ({"sector": "Mining", "region": "Narnia"}, "region 'Narnia'"),
+    ({"sector": "Mining"}, "absent\\[0\\] is missing required key 'region'"),
+    ({"sector": "Mining", "region": "Portua", "why": "x"}, "unknown key"),
+])
+def test_an_absent_record_naming_an_undeclared_label_or_missing_a_key_raises(record, match):
+    with pytest.raises((ValueError, KeyError), match=match):
+        AccountingStructure.from_spec(dict(SPEC, absent=[record]), "toy")
+
+
+def test_an_absent_node_repeated_raises():
+    with pytest.raises(ValueError, match="more than once"):
+        AccountingStructure.from_spec(dict(SPEC, absent=ABSENT[:1] * 2), "toy")
+
+
+def test_two_specs_that_differ_in_absent_differ_in_the_edge_universe_keys():
+    from pysuto.acc import ALL_SPEC_KEYS, EDGE_UNIVERSE_KEYS, acc_spec_differences
+    other = dict(SPEC, absent=ABSENT)
+    assert acc_spec_differences(SPEC, other, EDGE_UNIVERSE_KEYS) == ["absent"]
+    assert acc_spec_differences(SPEC, other, ALL_SPEC_KEYS) == ["absent"]
+    assert acc_spec_differences(SPEC, dict(SPEC, absent=[]), ALL_SPEC_KEYS) == []
+
+
 def test_from_spec_without_the_optional_keys_has_default_bounds_and_no_user_masks():
     spec = {k: v for k, v in SPEC.items() if k not in ("bounds", "masks")}
     acc = AccountingStructure.from_spec(spec, "toy")

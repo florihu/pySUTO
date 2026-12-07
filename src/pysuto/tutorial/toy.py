@@ -532,7 +532,8 @@ class ToyRun:
             upstream_run_id(sidecar, "const_run_id"))
 
     @_locked("feed")
-    def stage1(self, seed: int = SEED, coproduct: bool = False) -> "dict[str, str]":
+    def stage1(self, seed: int = SEED, coproduct: bool = False,
+               nomine: bool = False) -> "dict[str, str]":
         """Run Stage 1 at the case's Lp exponent, through ``toy_world.run_stage1``.
 
         The core chain only: a variant would write the core's feeds, so it raises
@@ -544,6 +545,8 @@ class ToyRun:
             The seed of the truth and the feeds.
         coproduct : bool, default ``False``
             Build the variant with a co-product.
+        nomine : bool, default ``False``
+            Build the variant without Portua's mine chain.
 
         Returns
         -------
@@ -554,7 +557,7 @@ class ToyRun:
             raise ValueError(f"stage 1 writes the core feeds, not those of "
                              f"{self.label!r}; register a variant's feed with "
                              f"register_feed")
-        return run_stage1(self.root, self.case.imp.P_PROP, seed, coproduct)
+        return run_stage1(self.root, self.case.imp.P_PROP, seed, coproduct, nomine)
 
     def stage2(self, feed_run_ids: Optional[dict] = None) -> str:
         """Run Stage 2: collect and aggregate the feeds, then impute every edge.

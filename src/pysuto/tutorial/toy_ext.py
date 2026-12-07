@@ -24,6 +24,17 @@ frame the notebook displays. The base chain's runs are reused wherever nothing c
 :func:`break_tolerance`
     One year solved at two relative gaps (ADR 0039).
 
+Repair it
+---------
+Two functions of the same pattern repair what a chapter showed.
+
+:func:`fix_input`
+    The Customs feed without the planted error, Stages 2–5 on it, compared with the core
+    chain: how far the one bad datum spread (chapter 07).
+:func:`repair_ghost`
+    Portua's ghost flow removed through the system definition: a variant structure whose
+    Portua lacks the mine chain, Stages 1–5 on it in a run tree of its own (chapter 08).
+
 The bridge
 ----------
 The three seams a user extends, each a few lines: :class:`ScrapShareSeed` (a
@@ -184,23 +195,6 @@ def break_contradiction(run: toy.ToyRun, row_cvs=(0.01, 0.1, 1.0, 10.0),
     return {"table": pd.DataFrame(rows).set_index("variant"), "runs": runs}
 
 
-def check_8_1(table: pd.DataFrame, factor: float) -> str:
-    """Exercise 8.1: the factor by which the contradicted row's z fell from the tightest
-    to the loosest row cv of :func:`break_contradiction`'s ``table``.
-
-    The row's σ_c is ``cv·|c|``, so it grows by the ratio of the two cvs; the tick line
-    states how much of the fall that ratio leaves to the residual itself.
-    """
-    rows     = table[table.index.str.startswith("cv=")].sort_values("row_cv")
-    expected = float(rows["planted_row_z"].iloc[0] / rows["planted_row_z"].iloc[-1])
-    if not np.isclose(factor, expected, rtol=1e-6):
-        raise AssertionError(f"factor by which z fell: expected {expected!r}, "
-                             f"got {factor!r}")
-    grew = float(rows["row_cv"].iloc[-1] / rows["row_cv"].iloc[0])
-    return (f"✓ 8.1  z fell {expected:.0f}× while the row's σ grew {grew:.0f}×: the "
-            f"residual itself grew {grew / expected:.2f}×")
-
-
 # =============================================================================
 # Break it 2: a phantom leg, larger than its exporter's whole output
 # =============================================================================
@@ -336,6 +330,143 @@ def break_tolerance(run: toy.ToyRun, year: str = "2003", gap_rel: float = 1e-3,
                "max_diff_over_sigma": float(ratio.max()),
                "n_over_sigma": int((diff > sigma[cols]).sum())}
     return {"table": table, "summary": summary, "runs": {"const": const_id}}
+
+
+# =============================================================================
+# Repair it 1: the chain without the planted error
+# =============================================================================
+
+def fix_input(run: toy.ToyRun, base: Optional[dict] = None,
+              label: str = toy_score.FIXED_LABEL) -> dict:
+    """Rebuild the Customs feed without the planted error and run Stages 2–5 on it.
+
+    The chain has the toy's own builders and no scale totals. The reconciled flows of the
+    two chains are compared in the planted year, category by category.
+
+    Returns
+    -------
+    dict
+        ``{"table": DataFrame, "runs": {stage: run_id}}``. ``table`` has one row per
+        category of the planted year (content valuation): ``prior/truth`` and ``a*/truth``
+        of the core chain, ``a*/truth, fixed`` of the chain without the error and
+        ``moved (pp)``, the first ratio less the second in percentage points.
+    """
+    base  = base or base_ids(run)
+    feeds = run.feed_run_ids(base["imp"])
+    customs = toy_world.make_feeds(toy_world.truth(toy_world.SEED), toy_world.SEED,
+                                   planted_factor=1.0)["customs"]
+    feeds["customs"] = run.register_feed(customs, f"{label}_customs")
+    fixed = run.variant(label)
+    runs  = _run_stages(fixed, fixed.stage2(feeds), uncprop=True)
+    year  = toy_world.reveal()["time"]
+    ret   = {name: toy_score.scoreboard(r, ids).retention(toy_world.CONTENT
+                                                          ).xs(year, level="year")
+             for name, r, ids in (("error", run, base), ("fixed", fixed, runs))}
+    table = pd.DataFrame({
+        "prior/truth":     ret["error"]["prior/truth"],
+        "a*/truth":        ret["error"]["a*/truth"],
+        "a*/truth, fixed": ret["fixed"]["a*/truth"],
+    }).dropna()
+    table["moved (pp)"] = 100.0 * (table["a*/truth"] - table["a*/truth, fixed"])
+    return {"table": table, "runs": {"feed": feeds, **runs}}
+
+
+# =============================================================================
+# Repair it 2: Portua's ghost flow, removed through the system definition
+# =============================================================================
+
+#: The no-mine variant as a case: the toy's declaration over the structure without
+#: Portua's mine chain.
+NOMINE_CASE = dataclasses.replace(
+    toy.CASE,
+    id     = "toy_nomine",
+    acc_id = toy_world.ACC_ID_NOMINE,
+    stage1 = lambda data_dir: toy.ToyRun(data_dir, NOMINE_CASE).stage1(nomine=True),
+)
+
+_GHOST_EDGE = ("Deposit", "Portua", "Mining", "Portua")   # the first edge of the ghost
+# the edges at Portua's smelter that carry the ghost's mass, the ghost's own first
+_SMELTER    = (("Concentrate", "Portua", "Smelting", "Portua"),
+               ("Concentrate", "Montara", "Smelting", "Portua"),
+               ("Concentrate", "Isla", "Smelting", "Portua"),
+               ("Scrap", "Portua", "Smelting", "Portua"),
+               ("Smelting", "Portua", "Metal", "Portua"))
+
+
+def _by_edge(run: toy.ToyRun, values: np.ndarray) -> pd.Series:
+    """``values``, one per edge of ``run``'s structure, indexed by the edge key."""
+    em = run.acc.edge_meta
+    return pd.Series(values, index=pd.MultiIndex.from_frame(em[toy_world.EDGE_KEY]))
+
+
+def _astar_by_edge(run: toy.ToyRun, opt_run_id: str) -> pd.Series:
+    """The reconciled value of every edge of ``run``, indexed by the edge key."""
+    opt = OptimRunRegistry(str(run.tree["opt"]))
+    return _by_edge(run, toy_score.global_vector(opt.load(opt_run_id), "F_opt",
+                                                 run.acc.n_edges))
+
+
+def _edge_at(a: pd.Series, edge: tuple) -> pd.Series:
+    """The content value of ``edge`` in every year; 0.0 where the structure lacks it."""
+    return pd.Series({t: float(a.get((t, toy_world.CONTENT) + edge, 0.0))
+                      for t in toy_world.YEARS})
+
+
+def _repair_row(run: toy.ToyRun, ids: dict, shared: pd.Index) -> dict:
+    """What the repair table says about one chain: its edges, the content booked on the
+    ghost's first edge, the planted leg's z and a*, and, over the ``shared`` edges, the
+    coverage and the summed error of the content flows against the truth."""
+    diag  = toy_score.scoreboard(run, ids)
+    edge  = toy_world.planted_edge_id(run.acc)
+    soft  = toy_score.soft_residuals(run, ids["opt"])
+    a     = _astar_by_edge(run, ids["opt"])
+    truth = _by_edge(run, diag.truth)
+    content = shared[shared.get_level_values("valuation") == toy_world.CONTENT]
+    return {"edges": run.acc.n_edges,
+            "ghost": float(_edge_at(a, _GHOST_EDGE).sum()),
+            "planted_z": float(soft.loc[soft["edge_id"] == edge, "z"].iloc[0]),
+            "planted_a_star": float(diag.estimates["reconciled"][edge]),
+            "coverage": float(_by_edge(run, diag.covered()).loc[shared].mean()),
+            "error": float((a.loc[content] - truth.loc[content]).abs().sum())}
+
+
+def repair_ghost(run: toy.ToyRun, base: Optional[dict] = None) -> dict:
+    """Remove Portua's ghost flow through the system definition and run the chain on it.
+
+    The variant's accounting structure lacks Portua's mine chain (``toy_world.
+    NOMINE_ABSENT``), so no flow can be booked there. It runs Stages 1–5 in a run tree of
+    its own, ``<run root>/nomine``, with the toy's feeds, the planted error included.
+
+    Returns
+    -------
+    dict
+        ``{"table", "ghost", "moved", "runs", "root"}``. ``table`` has the rows ``base``
+        and ``nomine``: ``edges``, ``ghost`` (kt Content booked on Portua's
+        ``Deposit → Mining`` over the years), ``planted_z``, ``planted_a_star`` (kt,
+        gross mass), ``coverage`` and ``error`` (Σ|a* − truth| in kt Content), the last
+        two over the edges both structures hold. ``ghost`` is that edge by year in each
+        chain. ``moved`` is the change of ``a*`` (kt Content, variant less base) of the
+        edges at Portua's smelter by year, the ghost's own first. ``runs`` are the
+        variant's run ids and ``root`` its run tree.
+    """
+    base   = base or base_ids(run)
+    nomine = toy.ToyRun(Path(run.root) / "nomine", NOMINE_CASE)
+    feeds  = nomine.stage1(nomine=True)
+    runs   = _run_stages(nomine, nomine.stage2(feeds), uncprop=True)
+    shared = _by_edge(nomine, np.zeros(nomine.acc.n_edges)).index
+    a      = {"base": _astar_by_edge(run, base["opt"]),
+              "nomine": _astar_by_edge(nomine, runs["opt"])}
+    labels = run.acc.edge_labels()
+    ids    = [toy_world.edge_id(run.acc, *e, toy_world.YEARS[0], toy_world.CONTENT)
+              for e in _SMELTER]
+    moved  = pd.DataFrame({e: _edge_at(a["nomine"], e) - _edge_at(a["base"], e)
+                           for e in _SMELTER}).T
+    moved.index = labels.loc[ids].to_numpy()
+    return {"table": pd.DataFrame([_repair_row(run, base, shared),
+                                   _repair_row(nomine, runs, shared)],
+                                  index=["base", "nomine"]),
+            "ghost": pd.DataFrame({k: _edge_at(v, _GHOST_EDGE) for k, v in a.items()}),
+            "moved": moved, "runs": {"feed": feeds, **runs}, "root": nomine.root}
 
 
 # =============================================================================

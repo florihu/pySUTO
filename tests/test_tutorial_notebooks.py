@@ -30,7 +30,7 @@ PLOT_ID = re.compile(r"[\"']([A-Z]{2}-[A-Z]-\d+[a-z]?)[\"']")
 PLOTLY_MIME = "application/vnd.plotly.v1+json"
 # The chapters written to the conventions of ``docs/agents/tutorial-style.md`` (#205);
 # each chapter joins this set as it is converted, and the set ends as all eleven.
-CONVERTED = {0, 1, 2, 3, 4, 5, 6, 9, 10}
+CONVERTED = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
 GOALS = re.compile(r"After this chapter you can")
 TIME_ESTIMATE = re.compile(r"\bAbout \d+ minutes?\b")
 OPENS_ON_STAGE = re.compile(r"^(Stage \d+|Chapter \d+) takes")

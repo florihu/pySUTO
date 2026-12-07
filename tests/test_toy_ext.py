@@ -117,12 +117,31 @@ def test_fixing_the_input_removes_the_residual(contradiction):
         < abs(t.loc["cv=0.01", "planted_row_z"]) / 20.0
 
 
-def test_check_8_1_accepts_the_table_s_z_ratio_and_rejects_another(contradiction):
+def test_check_8_2_accepts_the_table_s_z_ratio_and_rejects_another(contradiction):
     t      = contradiction["table"]
     factor = t.loc["cv=0.01", "planted_row_z"] / t.loc["cv=1", "planted_row_z"]
-    assert toy_ext.check_8_1(t, factor).startswith("✓ 8.1")
+    assert toy_score.check_8_2(t, factor).startswith("✓ 8.2")
     with pytest.raises(AssertionError):
-        toy_ext.check_8_1(t, factor * 1.1)
+        toy_score.check_8_2(t, factor * 1.1)
+    assert "not attempted" in toy_score.check_8_2(t, ...)
+    assert toy_score.solution("8.2").startswith("def _ref_8_2(")
+
+
+def test_check_8_1_explains_every_option_and_rejects_the_wrong_ones(contradiction):
+    t = contradiction["table"]
+    right = toy_score._ref_8_1(t)
+    assert right == "c"                  # the anchors cost coverage: measured 0.94 → 0.68
+    assert toy_score.check_8_1(t, right).startswith("✓ 8.1")
+    feedback = set()
+    for option in "ab":
+        with pytest.raises(AssertionError) as err:
+            toy_score.check_8_1(t, option)
+        feedback.add(str(err.value))
+    assert len(feedback) == 2
+    with pytest.raises(ValueError, match="'z'"):
+        toy_score.check_8_1(t, "z")
+    assert "not attempted" in toy_score.check_8_1(t, ...)
+    assert toy_score.solution("8.1").startswith("def _ref_8_1(")
 
 
 def test_an_experiment_never_becomes_the_latest_core_run(tree, contradiction):
@@ -131,6 +150,67 @@ def test_an_experiment_never_becomes_the_latest_core_run(tree, contradiction):
     feeds.load_index()
     assert feeds.latest_by_label("customs").run_id \
         == toy.ToyRun(tree["root"]).feed_run_ids(tree["base"]["imp"])["customs"]
+
+
+# =============================================================================
+# fix_input: the counterfactual chain of chapter 07
+# =============================================================================
+
+@pytest.fixture(scope="module")
+def fixed(tree):
+    return toy_ext.fix_input(tree["run"])
+
+
+def test_the_planted_error_spreads_over_its_year_and_no_further(tree, fixed):
+    run, ids = tree["run"], fixed["runs"]
+    em = run.acc.edge_meta
+    opt = OptimRunRegistry(str(run.tree["opt"]))
+    a = {name: toy_score.global_vector(opt.load(i), "F_opt", run.acc.n_edges)
+         for name, i in (("error", tree["base"]["opt"]), ("fixed", ids["opt"]))}
+    moved = np.abs(a["error"] - a["fixed"])
+    year = toy_world.reveal()["time"]
+    assert moved[(em["time"] != year).to_numpy()].max() < 1e-6    # one QP per year
+    assert moved[(em["time"] == year).to_numpy()].max() > 1e-3
+    assert _core_latest(tree["root"]) == tree["base"]
+
+
+def test_the_error_free_chain_is_a_little_closer_to_the_truth_upstream_of_the_leg(fixed):
+    t = fixed["table"]
+    assert list(t.columns) == ["prior/truth", "a*/truth", "a*/truth, fixed", "moved (pp)"]
+    assert t.loc["Concentrate → Smelting", "prior/truth"] > 100          # the leg ×1000
+    upstream = t.loc[["Deposit → Mining", "Milling → Concentrate", "Ore → Milling"]]
+    assert (upstream["moved (pp)"] < 0).all()        # the error pulls a* down ...
+    assert (upstream["moved (pp)"] > -1.0).all()     # ... by well under a percentage point
+    # most of the dip below the prior is there without the error (measured 0.984 → 0.971)
+    assert (upstream["a*/truth, fixed"] < upstream["prior/truth"]).all()
+
+
+def test_score_guess_says_no_guess_committed_and_names_the_source_of_the_error(tmp_path):
+    assert "no guess committed" in toy_score.score_guess(tmp_path)
+    planted = toy_world.reveal()["feed"]
+    toy_score.check_4_2(tmp_path, planted)
+    assert toy_score.score_guess(tmp_path).startswith("✓")
+    other = next(f for f in toy_world.FEED_IDS if f != planted)
+    toy_score.check_4_2(tmp_path, other)
+    line = toy_score.score_guess(tmp_path)
+    assert not line.startswith("✓") and planted in line and other in line
+
+
+def test_check_7_1_explains_every_option_and_rejects_the_wrong_ones(tree, fixed):
+    root = tree["root"]
+    right = toy_score._ref_7_1(root)
+    assert right == "a"
+    assert toy_score.check_7_1(root, right).startswith("✓ 7.1")
+    feedback = set()
+    for option in "bc":
+        with pytest.raises(AssertionError) as err:
+            toy_score.check_7_1(root, option)
+        feedback.add(str(err.value))
+    assert len(feedback) == 2
+    with pytest.raises(ValueError, match="'z'"):
+        toy_score.check_7_1(root, "z")
+    assert "not attempted" in toy_score.check_7_1("no/such/tree", ...)
+    assert toy_score.solution("7.1").startswith("def _ref_7_1(")
 
 
 # =============================================================================
@@ -163,6 +243,58 @@ def test_the_gap_decides_where_the_solver_stops_on_the_toys_non_negativity_cone(
     assert out["table"]["diff_over_sigma"].is_monotonic_decreasing
     assert out["runs"]["const"] == tree["base"]["const"]   # the base chain's const run
     assert _core_latest(tree["root"]) == tree["base"]
+
+
+# =============================================================================
+# repair_ghost
+# =============================================================================
+
+@pytest.fixture(scope="module")
+def ghost(tree):
+    return toy_ext.repair_ghost(tree["run"])
+
+
+MINE_CHAIN = ["Deposit", "Mining", "Ore", "WasteRock", "Milling", "Tailings", "Concentrate"]
+
+
+def test_the_base_chain_books_a_ghost_on_portua_s_mine_and_the_variant_none(tree, ghost):
+    base = ghost["ghost"]
+    assert list(base.index) == list(toy_world.YEARS)
+    assert (base["base"] > 0.0).all() and base["base"].max() > 0.3     # kt Content
+    assert (base["nomine"] == 0.0).all()
+    vtree = toy_world.run_tree(ghost["root"])
+    em = toy_world.load_acc(vtree).edge_meta
+    for end in ("from", "to"):
+        assert not (em[f"{end}_sector"].isin(MINE_CHAIN)
+                    & (em[f"{end}_region"] == "Portua")).any()
+    # the variant lives in a tree of its own: the core's structure is the core's
+    core = toy_world.run_tree(tree["root"])
+    assert not toy_world.is_nomine(core)
+    assert toy_world.load_acc(core).n_edges == 420 and em.shape[0] == 330
+    assert _core_latest(tree["root"]) == tree["base"]
+
+
+def test_the_mass_of_the_ghost_goes_to_the_real_edges_of_portua_s_smelter(ghost):
+    moved = ghost["moved"]
+    assert list(moved.columns) == list(toy_world.YEARS)
+    labels = moved.index.tolist()
+    assert labels[0] == "Concentrate|Portua → Smelting|Portua (Content)"   # the ghost
+    base = ghost["ghost"]
+    # the ghost's concentrate leaves the smelter's inputs ...
+    assert (moved.iloc[0] <= 0.0).all() and moved.iloc[0].min() < -0.3
+    # ... and something real takes its place in the year of the largest ghost
+    year = base["base"].idxmax()
+    assert moved.loc[:, year].iloc[1:].abs().max() > 0.05
+
+
+def test_the_repair_leaves_the_planted_leg_where_it_was(ghost):
+    t = ghost["table"]
+    assert list(t.index) == ["base", "nomine"]
+    assert t["edges"].tolist() == [420, 330]
+    assert t["planted_z"].iloc[0] == pytest.approx(t["planted_z"].iloc[1], abs=0.01)
+    assert t["planted_z"].iloc[0] < -4.0
+    assert (t["coverage"] > 0.9).all()
+    assert abs(t["coverage"].iloc[1] - t["coverage"].iloc[0]) < 0.02
 
 
 # =============================================================================

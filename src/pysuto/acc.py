@@ -21,7 +21,11 @@ An accounting structure is declared by one dict, the **acc spec** (ADR 0046)::
      "tradable":   ["F1", ...],
      "accounting": [{"from": "Flow", "to": "Process", "same_region": False}, ...],
      "bounds":     [...],    # optional: records with the bounds file's column names
-     "masks":      [...]}    # optional: records with the masks.csv column names
+     "masks":      [...],    # optional: records with the masks.csv column names
+     "absent":     [{"sector": "Mine", "region": "R2"}, ...]}   # optional: nodes left out
+
+A region lacks a sector when the spec lists the pair under ``absent``: the node is not
+built, and no edge starts or ends at it.
 
 ``AccountingStructure.from_spec`` builds from it. Two readers produce it:
 ``read_acc_spec_json`` from one ``acc.json``, ``read_acc_spec_ods`` from the four files
@@ -393,7 +397,7 @@ DEFAULT_STORAGE_DIR: str   = r"data/proc/acc"
 
 _SPEC_REQUIRED: tuple = ("sectors", "regions", "valuations", "times",
                          "supply", "use", "tradable", "accounting")
-_SPEC_OPTIONAL: tuple = ("bounds", "masks")
+_SPEC_OPTIONAL: tuple = ("bounds", "masks", "absent")
 
 # The keys of one entry. A sector's "role" is optional here; _bind_roles requires it on
 # an SB sector and refuses it elsewhere (#119).
@@ -401,6 +405,7 @@ _SECTOR_KEYS:     tuple = ("name", "entity", "sub", "role")
 _SECTOR_OPTIONAL: tuple = ("sub", "role")
 _VALUATION_KEYS:  tuple = ("name", "role")
 _ACCOUNTING_KEYS: tuple = ("from", "to", "same_region")
+_ABSENT_KEYS:     tuple = ("sector", "region")
 
 
 def _read_root_ods(path: str) -> dict:
@@ -600,6 +605,8 @@ def _validate_spec(spec: dict) -> None:
         if not isinstance(rule["same_region"], bool):
             raise TypeError(f"acc spec: accounting[{i}] same_region must be a bool; "
                             f"got {rule['same_region']!r}")
+    for i, record in enumerate(spec.get("absent") or []):
+        _check_keys(record, _ABSENT_KEYS, (), f"absent[{i}]")
 
     labels = ([s[k] for s in spec["sectors"] for k in _SECTOR_KEYS if k in s]
               + list(spec["regions"]) + [v["name"] for v in spec["valuations"]]
@@ -620,6 +627,15 @@ def _validate_spec(spec: dict) -> None:
             raise ValueError(f"acc spec: {key} declares {duplicated} more than once")
 
     sectors = {s["name"] for s in spec["sectors"]}
+    absent  = [(r["sector"], r["region"]) for r in spec.get("absent") or []]
+    for sector, region in absent:
+        if sector not in sectors or region not in spec["regions"]:
+            what = f"sector {sector!r}" if sector not in sectors else f"region {region!r}"
+            raise ValueError(f"acc spec: absent names {what}, which the spec does not "
+                             f"declare")
+    repeated = sorted({pair for pair in absent if absent.count(pair) > 1})
+    if repeated:
+        raise ValueError(f"acc spec: absent lists {repeated} more than once")
     named = {key: set(spec[key]) | {t for tos in spec[key].values() for t in tos}
              for key in ("supply", "use")}
     named["tradable"] = set(spec["tradable"])
@@ -654,10 +670,10 @@ def _rule_tables(spec: dict) -> tuple:
 
 #: The keys that define the edge universe — what Stage 2 checks against its feed runs
 #: (a feed reads no role).
-EDGE_UNIVERSE_KEYS: tuple = _SPEC_REQUIRED
+EDGE_UNIVERSE_KEYS: tuple = _SPEC_REQUIRED + ("absent",)
 #: The edge universe and the roles — what Stages 4 (warm start) and 6 check against the
 #: built acc (the PSUT blocks are read by role).
-EDGE_UNIVERSE_ROLE_KEYS: tuple = _SPEC_REQUIRED + ("role",)
+EDGE_UNIVERSE_ROLE_KEYS: tuple = EDGE_UNIVERSE_KEYS + ("role",)
 #: Every key — what Stages 2 and 3 check against the built acc (Stage 2 clips to the
 #: bounds and reads the recipes by role; bounds and masks enter G).
 ALL_SPEC_KEYS: tuple = _SPEC_REQUIRED + _SPEC_OPTIONAL + ("role",)
@@ -706,6 +722,8 @@ def _canonical(spec: dict, key: str):
         return sorted((f, t) for f, tos in value.items() for t in tos)
     if key == "tradable":
         return sorted(value)
+    if key == "absent":
+        return sorted((r["sector"], r["region"]) for r in value or [])
     if key == "accounting":
         return sorted((r["from"], r["to"], bool(r["same_region"])) for r in value)
     if key in ("bounds", "masks"):
@@ -1274,13 +1292,14 @@ class AccountingStructure:
         )
 
     def _set_root(self, spec: dict) -> None:
-        """Node universe = the spec's ``sectors`` × ``regions``; time and valuation axes;
-        the role bindings (validated, see ``_bind_roles``)."""
+        """Node universe = the spec's ``sectors`` × ``regions`` less its ``absent`` pairs;
+        time and valuation axes; the role bindings (validated, see ``_bind_roles``)."""
         sectors, regions = spec["sectors"], spec["regions"]
         self.boundary_roles, self.valuation_roles = _bind_roles(sectors, spec["valuations"])
+        absent = {(r["sector"], r["region"]) for r in spec.get("absent") or []}
         self.root_nodes = pd.DataFrame(
             [(s["name"], s["entity"], region, s.get("sub"))
-             for s in sectors for region in regions],
+             for s in sectors for region in regions if (s["name"], region) not in absent],
             columns=["sector", "entity", "region", "entity_sub"],
         )
         self.time_range = list(spec["times"])
