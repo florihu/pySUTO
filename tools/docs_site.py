@@ -8,9 +8,12 @@ the tests in ``tests/test_docs_site.py`` run them without Sphinx).
 * ``scope_violations`` finds the terms of the application in the text of the method pages.
 * ``external_loads`` finds the scripts, style sheets and other files that a built page
   loads from another host. A link (``<a href>``) is not a load.
+* ``root_redirect`` is the page at the root of the built site that sends the reader to
+  the home page.
 """
 from __future__ import annotations
 
+import html
 import posixpath
 import re
 from dataclasses import dataclass
@@ -133,3 +136,26 @@ def external_loads(html: str) -> list[tuple[str, str]]:
                 continue
             found.append((name, attr.group(2)))
     return found
+
+
+def root_redirect(target: str) -> str:
+    """Return the HTML of a page that sends the reader to ``target``.
+
+    Read the Docs fails a build that has no ``index.html`` at the root of its output, and
+    the site's root document is deeper in the tree, so the root holds this page.
+
+    Parameters
+    ----------
+    target : str
+        The URL of the home page, relative to the root of the site.
+
+    Returns
+    -------
+    str
+        The page: a refresh to ``target`` and a link to it, with nothing loaded.
+    """
+    url = html.escape(target, quote=True)
+    return ('<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+            f'<meta http-equiv="refresh" content="0; url={url}">\n'
+            '<title>pySUTO documentation</title>\n</head>\n'
+            f'<body><p><a href="{url}">pySUTO documentation</a></p></body>\n</html>\n')

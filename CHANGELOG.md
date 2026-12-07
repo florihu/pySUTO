@@ -59,7 +59,9 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   compared. A spec without it builds what it built before. `build_acc` now records the
   variant's own acc id (`toy_coproduct` where it recorded `toy`) (#208).
 - CI builds the documentation site strictly on every push (the `docs` job), and
-  `.readthedocs.yaml` builds it on Read the Docs with the same command. `[project.urls]`,
+  `.readthedocs.yaml` builds it on Read the Docs with the same command. The built site has
+  an `index.html` at its root that sends the reader to the home page, because Read the
+  Docs fails a build without one (#323). `[project.urls]`,
   README.md and README_PYPI.md link the site (#322).
 - The documentation site (`docs/site/`, built with Sphinx): the pages Home (the README's
   general sections), Method (`docs/architecture.md`), Workflow (`docs/workflow.md`) and
