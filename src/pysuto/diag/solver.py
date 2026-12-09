@@ -18,7 +18,7 @@ Plot catalogue — :attr:`SolverDiag.PLOTS` is the registry (ids are stable)
 Run scope (x = year):
 
 * **SD-R-01** ``sd_r_01_solver_health`` — status strip, iterations, solve time,
-  final KKT residuals (``res_primal``, ``res_dual``, ``gap_rel``).      [hueable]
+  final KKT residuals (``primal_residual``, ``dual_residual``, ``rel_gap``).  [hueable]
 * **SD-R-08** ``sd_r_08_useful_output`` — useful output (Process→Flow) by
   process sector: ``Σa*(t)`` vs ``Σa_prior(t)`` and retention; one column per
   valuation.
@@ -786,10 +786,10 @@ class SolverDiag:
     def _ts_labels_for_xticks(self) -> list[str]:
         return [str(t) for t in self._timesteps]
 
-    def _conv_series(self, key: str) -> np.ndarray:
-        """Pull ``OptimResult.convergence[key]`` over time."""
+    def _telemetry_series(self, key: str) -> np.ndarray:
+        """Pull ``OptimResult.telemetry[key]`` over time (nan where none is recorded)."""
         return np.array(
-            [float((self._run.solution.periods[t].convergence or {}).get(key, np.nan))
+            [float((self._run.solution.periods[t].telemetry or {}).get(key, np.nan))
              for t in self._timesteps]
         )
 
@@ -1103,16 +1103,16 @@ class SolverDiag:
                          color=color, lw=1.6, marker="o", ms=3, label=lbl)
             axes[2].plot(x, dg._scalar_series("solve_time_s"),
                          color=color, lw=1.6, marker="o", ms=3, label=lbl)
-            # Final residuals are backend telemetry (res_primal, res_dual, gap_rel in
-            # ``convergence``): drawn only for a run whose backend reported them.
-            if not any(dg._run.solution.periods[t].convergence for t in dg._timesteps):
+            # Final residuals are the neutral telemetry (primal_residual, dual_residual,
+            # rel_gap): drawn only for a run whose backend reported them.
+            series = {k: dg._telemetry_series(k)
+                      for k in ("primal_residual", "dual_residual", "rel_gap")}
+            if not any(np.isfinite(v).any() for v in series.values()):
                 continue
-            axes[3].semilogy(x, np.maximum(dg._conv_series("res_primal"), 1e-16),
-                             color=color, lw=1.4, ls="-",  label=f"{lbl}: res_primal")
-            axes[3].semilogy(x, np.maximum(dg._conv_series("res_dual"),   1e-16),
-                             color=color, lw=1.4, ls="--", label=f"{lbl}: res_dual")
-            axes[3].semilogy(x, np.maximum(dg._conv_series("gap_rel"),    1e-16),
-                             color=color, lw=1.4, ls=":",  label=f"{lbl}: gap_rel")
+            for (key, ls) in (("primal_residual", "-"), ("dual_residual", "--"),
+                              ("rel_gap", ":")):
+                axes[3].semilogy(x, np.maximum(series[key], 1e-16),
+                                 color=color, lw=1.4, ls=ls, label=f"{lbl}: {key}")
 
         axes[0].set_yticks(range(len(runs)))
         axes[0].set_yticklabels([lbl for lbl, _, _ in runs], fontsize=8)
@@ -1123,7 +1123,7 @@ class SolverDiag:
         axes[0].legend(handles=status_handles, fontsize=7, frameon=False, loc="upper right", ncol=3)
         axes[1].set_ylabel("iterations");     axes[1].set_title("Iterations", loc="left", fontsize=10)
         axes[2].set_ylabel("solve_time (s)"); axes[2].set_title("Solve time", loc="left", fontsize=10)
-        axes[3].set_ylabel("residual");       axes[3].set_title("Final KKT residuals (res_primal, res_dual, gap_rel)", loc="left", fontsize=10)
+        axes[3].set_ylabel("residual");       axes[3].set_title("Final KKT residuals (primal_residual, dual_residual, rel_gap)", loc="left", fontsize=10)
         axes[3].axhspan(1e-9, 1e-7, color=_INK["muted"], alpha=0.10)  # Clarabel's default feasibility band
 
         for ax in axes:

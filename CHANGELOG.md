@@ -14,6 +14,12 @@ Stage 5 now also stores each year's `lower_bound` and `keep` (#256). The check c
 the milestone are in `docs/rep/` (the architecture-fixes check REP).
 
 ### Added
+- Neutral solver telemetry. `QPResult` carries six new fields:
+  - `primal_residual` and `dual_residual`
+  - `rel_gap` and `abs_gap`
+  - `reused` and `cold_restart`
+
+  `OptimResult.telemetry` and the opt sidecar record them for each year. `SolverDiag` reads them, not Clarabel's key names. An old run loads unchanged, because the registry derives `telemetry` from `convergence`.
 - The docstring check of the API reference also fails on a public name without a
   docstring (numpydoc GL08), now that every unit's exclusion file is empty (#326–#329).
 - The public names of the input layer carry numpy docstrings for any case, and `docs/site/api_exclusions/input-layer.txt` is empty: the API pages of the unit come under the scope check (#326).

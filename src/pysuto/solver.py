@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 import numpy as np
@@ -61,6 +61,11 @@ logger = get_logger("pysuto.solver")
 # =============================================================================
 # OptimResult
 # =============================================================================
+
+def _nan_if_none(x: Optional[float]) -> float:
+    """A backend's optional float as a float; nan when it reports none."""
+    return float("nan") if x is None else float(x)
+
 
 @dataclass
 class OptimResult:
@@ -103,6 +108,11 @@ class OptimResult:
         The backend that solved the period; "" when not recorded.
     backend_status : str, default ""
         The raw status string of the backend; "" when not recorded.
+    telemetry : dict
+        The neutral solve telemetry: ``primal_residual``, ``dual_residual``, ``rel_gap``,
+        ``abs_gap`` (floats, nan when the backend reports none), ``reused`` (Clarabel's
+        KKT-factorisation reuse) and ``cold_restart`` (flags). ``convergence`` keeps
+        the backend's own names.
     """
     timestep:      str
     F_opt:         np.ndarray      # (E,)
@@ -129,6 +139,9 @@ class OptimResult:
     # before the split.
     backend:        str = ""
     backend_status: str = ""
+    # The neutral final residuals, gaps and reuse flags of the solve; empty when not
+    # recorded.
+    telemetry:      dict = field(default_factory=dict)
 
 
 # =============================================================================
@@ -593,6 +606,14 @@ class Solver:
             a_prior        = formulated.a_prior,
             backend        = self.backend.name,
             backend_status = res.raw_status,
+            telemetry      = {
+                "primal_residual": _nan_if_none(res.primal_residual),
+                "dual_residual":   _nan_if_none(res.dual_residual),
+                "rel_gap":         _nan_if_none(res.rel_gap),
+                "abs_gap":         _nan_if_none(res.abs_gap),
+                "reused":          bool(res.reused),
+                "cold_restart":    bool(res.cold_restart),
+            },
         )
 
         logger.info(

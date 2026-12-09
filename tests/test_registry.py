@@ -956,6 +956,52 @@ class TestOptimRunRegistry:
         with pytest.raises(KeyError):
             opt_registry.load("opt_nonexistent")
 
+    def test_telemetry_round_trips_through_the_sidecar(self, opt_registry):
+        original = _toy_optim_results()
+        tel = {"primal_residual": 1e-9, "dual_residual": 2e-9, "rel_gap": 3e-9,
+               "abs_gap": 4e-9, "reused": True, "cold_restart": False}
+        original["2020"].telemetry = dict(tel)
+        run_id = opt_registry.register(
+            original, parents={"inputs": {}, "upstream": {"const_run_id": "const_x"}})
+        sc = opt_registry.load_sidecar(run_id)
+        assert sc["stage_summary"]["per_timestep"]["2020"]["telemetry"] == tel
+        loaded = OptimRunRegistry(storage_dir=opt_registry.storage_dir).load(run_id)
+        assert loaded["2020"].telemetry == tel
+
+    def test_old_sidecar_without_telemetry_is_derived_from_convergence(self, opt_registry):
+        original = _toy_optim_results()
+        # Clarabel's keys; the 2021 snapshot lacks gap_abs and the reuse flags (old run).
+        original["2020"].convergence = {"res_primal": 1e-9, "res_dual": 2e-9,
+                                        "gap_rel": 3e-9, "gap_abs": 4e-9,
+                                        "reused": True, "cold_restart": False}
+        original["2021"].convergence = {"res_primal": 5e-9, "res_dual": 6e-9,
+                                        "gap_rel": 7e-9}
+        for r in original.values():
+            r.backend = "clarabel"
+        run_id = opt_registry.register(
+            original, parents={"inputs": {}, "upstream": {"const_run_id": "const_x"}})
+        path = Path(opt_registry.storage_dir) / run_id / "metadata.json"
+        sc = json.loads(path.read_text())
+        for per in sc["stage_summary"]["per_timestep"].values():
+            del per["telemetry"]                     # the sidecar as old runs wrote it
+        path.write_text(json.dumps(sc))
+        loaded = OptimRunRegistry(storage_dir=opt_registry.storage_dir).load(run_id)
+        t20, t21 = loaded["2020"].telemetry, loaded["2021"].telemetry
+        assert (t20["primal_residual"], t20["dual_residual"]) == (1e-9, 2e-9)
+        assert (t20["rel_gap"], t20["abs_gap"]) == (3e-9, 4e-9)
+        assert t20["reused"] is True and t20["cold_restart"] is False
+        assert t21["primal_residual"] == 5e-9 and t21["rel_gap"] == 7e-9
+        assert np.isnan(t21["abs_gap"])
+        assert t21["reused"] is False and t21["cold_restart"] is False
+
+    def test_telemetry_from_convergence_of_an_empty_or_foreign_run(self):
+        from pysuto.registry.optim import telemetry_from_convergence
+        for conv, backend in (({}, "clarabel"), ({"res_primal": 1.0}, "other")):
+            tel = telemetry_from_convergence(conv, backend)
+            assert all(np.isnan(tel[k]) for k in
+                       ("primal_residual", "dual_residual", "rel_gap", "abs_gap"))
+            assert tel["reused"] is False and tel["cold_restart"] is False
+
 
 # =============================================================================
 # ROW-penalty provenance: result.npz round-trips the row_penalized mask

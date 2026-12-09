@@ -101,6 +101,19 @@ class QPResult:
         Backend telemetry as JSON-safe scalars.
     iter_history : numpy.ndarray, optional
         Backend telemetry per iteration, a structured array whose dtype the backend owns.
+    primal_residual : float, optional
+        The final primal residual; None when the backend reports none.
+    dual_residual : float, optional
+        The final dual residual; None when the backend reports none.
+    rel_gap : float, optional
+        The final relative duality gap; None when the backend reports none.
+    abs_gap : float, optional
+        The final absolute duality gap; None when the backend reports none.
+    reused : bool, default False
+        True when the solve continued from the factorisation kept from the previous call
+        (Clarabel's KKT-factorisation reuse, not the ``a_prior(t) = a*(t-1)`` prior).
+    cold_restart : bool, default False
+        True when a reused solve failed and a fresh instance solved the problem.
     """
     x:             np.ndarray
     status:        str
@@ -110,6 +123,12 @@ class QPResult:
     objective:     float
     info:          Optional[dict]       = None
     iter_history:  Optional[np.ndarray] = None
+    primal_residual: Optional[float]    = None
+    dual_residual: Optional[float]      = None
+    rel_gap:       Optional[float]      = None
+    abs_gap:       Optional[float]      = None
+    reused:        bool                 = False
+    cold_restart:  bool                 = False
 
 
 class QPBackend(Protocol):

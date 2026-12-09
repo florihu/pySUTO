@@ -25,6 +25,43 @@ if TYPE_CHECKING:                                  # break Stage-4 import cycle
 _PRE_SPLIT_STATUS  = {"Solved": "solved", "AlmostSolved": "solved_inaccurate"}
 _PRE_SPLIT_BACKEND = "clarabel"
 
+# Neutral telemetry name -> Clarabel's key in ``convergence``.
+_CLARABEL_TELEMETRY_KEYS = {
+    "primal_residual": "res_primal",
+    "dual_residual":   "res_dual",
+    "rel_gap":         "gap_rel",
+    "abs_gap":         "gap_abs",
+}
+
+
+def telemetry_from_convergence(convergence: dict, backend: str) -> dict:
+    """Derive the neutral telemetry of a period from its backend's ``convergence`` dict.
+
+    This is the one place that reads Clarabel's key names from a stored ``convergence``
+    dict. A run written before the
+    ``telemetry`` record (or by another backend) maps through it: a missing float is nan,
+    a missing flag False.
+
+    Parameters
+    ----------
+    convergence : dict
+        The backend's final info snapshot of the period.
+    backend : str
+        The backend name; only ``clarabel`` has a key map.
+
+    Returns
+    -------
+    dict
+        ``primal_residual``, ``dual_residual``, ``rel_gap``, ``abs_gap`` (float) and
+        ``reused``, ``cold_restart`` (bool).
+    """
+    conv = convergence if backend == _PRE_SPLIT_BACKEND and convergence else {}
+    nan = float("nan")
+    out = {k: float(conv.get(src, nan)) for k, src in _CLARABEL_TELEMETRY_KEYS.items()}
+    out["reused"]       = bool(conv.get("reused", False))
+    out["cold_restart"] = bool(conv.get("cold_restart", False))
+    return out
+
 
 class OptimRunRegistry(BaseOutputRegistry):
     """Stage-4 registry — one run = one persisted ``dict[ts, OptimResult]``.
@@ -121,6 +158,7 @@ class OptimRunRegistry(BaseOutputRegistry):
                     "convergence":   res.convergence,
                     "backend":       res.backend,
                     "backend_status": res.backend_status,
+                    "telemetry":     res.telemetry,
                 }
                 for t, res in results.items()
             }
@@ -186,6 +224,10 @@ class OptimRunRegistry(BaseOutputRegistry):
             else:                                    # written before ADR 0042
                 backend, backend_status = _PRE_SPLIT_BACKEND, status
                 status = _PRE_SPLIT_STATUS.get(status, status)
+            convergence = dict(per["convergence"])
+            telemetry = per.get("telemetry")
+            if telemetry is None:                    # written before the telemetry record
+                telemetry = telemetry_from_convergence(convergence, backend)
             results[t] = OptimResult(
                 timestep      = t,
                 F_opt         = npz["F_opt"],
@@ -196,13 +238,14 @@ class OptimRunRegistry(BaseOutputRegistry):
                 iterations    = int(per["iterations"]),
                 solve_time_s  = float(per["solve_time_s"]),
                 solver_status = status,
-                convergence   = dict(per["convergence"]),
+                convergence   = convergence,
                 iter_history  = npz["iter_history"] if "iter_history" in npz.files else None,
                 cols_t        = npz["cols_t"],
                 rows_t        = npz["rows_t"],
                 a_prior       = npz["a_prior"],
                 backend        = backend,
                 backend_status = backend_status,
+                telemetry      = dict(telemetry),
             )
         return results
 
