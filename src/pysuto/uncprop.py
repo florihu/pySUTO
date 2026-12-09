@@ -510,8 +510,7 @@ class KalmanUncProp:
         run solved with ``prior_mode="warm"`` it is conditional on the previous year's
         optimum, and a warning is logged.
 
-        The keyword-only parameters are the interface of this method, not the extension
-        of an abstract one.
+        The keyword-only parameters are part of the interface.
 
         Parameters
         ----------
