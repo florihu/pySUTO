@@ -475,7 +475,7 @@ def test_the_solved_footprints_track_the_planted_truth(chain):
     planted = PSUT.from_results(
         {t: SimpleNamespace(timestep=t, F_opt=truth[cols[t]], cols_t=cols[t])
          for t in solved.periods()}, acc)
-    a, b = solved.to_piot(level="L"), planted.to_piot(level="L")
+    a, b = solved.to_piot(), planted.to_piot()
     gaps = []
     for period in solved.periods():
         for valuation in solved.valuations:

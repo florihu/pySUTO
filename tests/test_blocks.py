@@ -126,7 +126,7 @@ def test_psut_blocks_and_piot_tables_are_the_pivots_of_the_taxonomy():
     from pysuto.psut import PSUT
     acc = _make_toy_acc()
     psut = PSUT.from_results(_year_results(acc, _full_vector(acc)), acc)
-    piot = psut.to_piot(level="L")
+    piot = psut.to_piot()
     for name, (r, c) in B.BLOCK_AXES.items():
         m = psut.block(name, "2020")
         assert m.index.equals(B.axis_labels(psut.nodes, r))

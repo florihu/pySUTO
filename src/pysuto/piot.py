@@ -3,10 +3,10 @@ piot.py
 =======
 Stage 6 — the physical input-output table (PIOT) as a construct family
 (ADR 0037): a **derived view** of a :class:`~pysuto.psut.PSUT`, built by
-``PSUT.to_piot(construct, level)`` and never persisted on its own.
+``PSUT.to_piot(construct)`` and never persisted on its own.
 
 This module ships the **market-share / industry-by-industry**
-construct at level ``'Z'`` — the **process network**: processes are nodes,
+construct — the **process network**: processes are nodes,
 commodity flows are edges. The market-share matrix ``D = S·q̂⁻¹`` gives each
 producer ``p`` its share of commodity ``f``; every use row ``f → q`` of the
 PSUT becomes edges ``p → q`` carrying ``f`` at ``D[p,f]·U[f,q]`` (a single
@@ -15,7 +15,7 @@ producer → one identity edge), every final-use row ``f → d`` becomes
 process) and ``P``/``W`` (out of a process) are carried as they are —
 residual outputs are final outputs, never inter-process edges
 (Altimiras-Martin 2014, fn. 3). ``region_crossed`` travels with the row it
-came from. Levels ``'A'`` and ``'L'`` add the industry-by-industry
+came from. The industry-by-industry
 calculus on that network — ``x = Z·1 + y``, ``A = Z·x̂⁻¹``, ``L = (I−A)⁻¹``
 — and on top of it the consumption-based **footprints** and **embodied
 bilateral trade** of a boundary extension (``E`` extraction, ``O`` secondary
@@ -31,9 +31,8 @@ from_sector, from_entity, to_region, to_sector, to_entity, [region_crossed],
 val`` with ``block ∈ {Z, Y, E, O, P, W}`` (``Z`` = inter-process). ``Z()``
 pivots it to the process-by-process transaction table, ``D()`` returns the
 market shares, and ``sankey()`` draws the process-network Sankey through the
-same renderer as the PSUT's supply-use Sankey. The ``level`` a PIOT was built
-with gates the calculus it serves; ``A`` and ``L`` are computed on demand and
-cached per (period, valuation).
+same renderer as the PSUT's supply-use Sankey. ``A`` and ``L`` are computed on
+demand and cached per (period, valuation).
 """
 from __future__ import annotations
 
@@ -47,7 +46,6 @@ from .psut import PSUT
 from .tidyview import Provenance, TidyView
 
 CONSTRUCTS = ("market_share", "suh_product")
-LEVELS     = ("Z", "A", "L")
 
 _PIOT_TABLE_COLUMNS = [
     "period", "valuation", "block", "commodity_region", "commodity",
@@ -87,51 +85,7 @@ def market_shares(psut: PSUT) -> pd.DataFrame:
     return out[_SHARE_COLUMNS].reset_index(drop=True)
 
 
-def _allocate(rows: pd.DataFrame, shares: pd.DataFrame, block: str,
-              crossed: bool) -> pd.DataFrame:
-    """Re-attribute PSUT rows leaving a Flow node ``f`` to the producers of
-    ``f``: one edge per producer, ``val · share``. Rows of a commodity nobody
-    supplies are dropped silently when they sum to at most ``1e-9`` of the block's
-    total (solver dust) and raise above that."""
-    rows = rows.rename(columns={"from_region": "commodity_region", "from_sector": "commodity"})
-    m = rows.merge(shares, on=_COMMODITY_KEY, how="left")
-    unsupplied = m["share"].isna()
-    lost = float(m.loc[unsupplied, "val"].sum())
-    if lost > 1e-9 * max(float(rows["val"].sum()), 1.0):
-        raise ValueError(
-            f"{int(unsupplied.sum())} {block} row(s) carrying {lost:.4g} use a commodity "
-            f"nobody supplies in that period — the PSUT is not flow-balanced"
-        )
-    m = m[~unsupplied]
-    out = pd.DataFrame({
-        "period":           m["period"].to_numpy(),
-        "valuation":        m["valuation"].to_numpy(),
-        "block":            block,
-        "commodity_region": m["commodity_region"].to_numpy(),
-        "commodity":        m["commodity"].to_numpy(),
-        "from_region":      m["region"].to_numpy(),
-        "from_sector":      m["process"].to_numpy(),
-        "from_entity":      "Process",
-        "to_region":        m["to_region"].to_numpy(),
-        "to_sector":        m["to_sector"].to_numpy(),
-        "to_entity":        m["to_entity"].to_numpy(),
-        "val":              m["val"].to_numpy() * m["share"].to_numpy(),
-    })
-    if crossed:
-        out["region_crossed"] = m["region_crossed"].to_numpy(dtype=bool)
-    return out
-
-
-def _carry(rows: pd.DataFrame, commodity_side: str, crossed: bool) -> pd.DataFrame:
-    """Boundary rows kept as they are; the SB sector names the commodity."""
-    out = rows.copy()
-    out["commodity_region"] = out[f"{commodity_side}_region"].to_numpy()
-    out["commodity"]        = out[f"{commodity_side}_sector"].to_numpy()
-    cols = _PIOT_TABLE_COLUMNS + (["region_crossed"] if crossed else [])
-    return out[cols]
-
-
-def market_share_network(psut: PSUT) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _market_share_network(psut: PSUT) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return the process network of a PSUT under the market-share construct.
 
     Parameters
@@ -147,16 +101,60 @@ def market_share_network(psut: PSUT) -> tuple[pd.DataFrame, pd.DataFrame]:
     shares  = market_shares(psut)
     tbl     = psut.table
     crossed = "region_crossed" in tbl.columns
-    rows_of_block = lambda b: tbl[tbl["block"] == b]
+    cols    = _PIOT_TABLE_COLUMNS + (["region_crossed"] if crossed else [])
+
+    def rows_of_block(b: str) -> pd.DataFrame:
+        return tbl[tbl["block"] == b]
+
+    def allocate(rows: pd.DataFrame, block: str) -> pd.DataFrame:
+        # Re-attribute PSUT rows leaving a Flow node ``f`` to the producers of
+        # ``f``: one edge per producer, ``val · share``. Rows of a commodity nobody
+        # supplies are dropped silently when they sum to at most ``1e-9`` of the
+        # block's total (solver dust) and raise above that.
+        rows = rows.rename(columns={"from_region": "commodity_region",
+                                    "from_sector": "commodity"})
+        m = rows.merge(shares, on=_COMMODITY_KEY, how="left")
+        unsupplied = m["share"].isna()
+        lost = float(m.loc[unsupplied, "val"].sum())
+        if lost > 1e-9 * max(float(rows["val"].sum()), 1.0):
+            raise ValueError(
+                f"{int(unsupplied.sum())} {block} row(s) carrying {lost:.4g} use a commodity "
+                f"nobody supplies in that period — the PSUT is not flow-balanced"
+            )
+        m = m[~unsupplied]
+        out = pd.DataFrame({
+            "period":           m["period"].to_numpy(),
+            "valuation":        m["valuation"].to_numpy(),
+            "block":            block,
+            "commodity_region": m["commodity_region"].to_numpy(),
+            "commodity":        m["commodity"].to_numpy(),
+            "from_region":      m["region"].to_numpy(),
+            "from_sector":      m["process"].to_numpy(),
+            "from_entity":      "Process",
+            "to_region":        m["to_region"].to_numpy(),
+            "to_sector":        m["to_sector"].to_numpy(),
+            "to_entity":        m["to_entity"].to_numpy(),
+            "val":              m["val"].to_numpy() * m["share"].to_numpy(),
+        })
+        if crossed:
+            out["region_crossed"] = m["region_crossed"].to_numpy(dtype=bool)
+        return out
+
+    def carry(rows: pd.DataFrame, commodity_side: str) -> pd.DataFrame:
+        # Boundary rows kept as they are; the SB sector names the commodity.
+        out = rows.copy()
+        out["commodity_region"] = out[f"{commodity_side}_region"].to_numpy()
+        out["commodity"]        = out[f"{commodity_side}_sector"].to_numpy()
+        return out[cols]
+
     parts = [
-        _allocate(rows_of_block("U"), shares, "Z", crossed),
-        _allocate(rows_of_block("Y"), shares, "Y", crossed),
-        _carry(rows_of_block("E"), "from", crossed),
-        _carry(rows_of_block("O"), "from", crossed),
-        _carry(rows_of_block("P"), "to", crossed),
-        _carry(rows_of_block("W"), "to", crossed),
+        allocate(rows_of_block("U"), "Z"),
+        allocate(rows_of_block("Y"), "Y"),
+        carry(rows_of_block("E"), "from"),
+        carry(rows_of_block("O"), "from"),
+        carry(rows_of_block("P"), "to"),
+        carry(rows_of_block("W"), "to"),
     ]
-    cols  = _PIOT_TABLE_COLUMNS + (["region_crossed"] if crossed else [])
     order = [c for c in cols if c != "val"]
     table = (pd.concat([p[cols] for p in parts], ignore_index=True)
                .sort_values(order, ignore_index=True))
@@ -176,8 +174,6 @@ class PIOT(TidyView):
         The market shares ``D`` in tidy form.
     construct : str
         How the table was built.
-    level : str
-        How far it was built: ``'Z'``, ``'A'`` or ``'L'``.
     valuations : sequence of str
         Every valuation in the table.
     primary : str
@@ -196,8 +192,8 @@ class PIOT(TidyView):
     nodes : pandas.DataFrame
         The node universe inherited from the PSUT; ``Z`` is labelled from its
         Process rows, ``D`` from its Process and Flow rows.
-    construct, level
-        How the table was built and how far (``'Z'``, ``'A'`` or ``'L'``).
+    construct : str
+        How the table was built.
     valuations, primary, valuation_units, provenance
         Carried over from the PSUT, the :class:`~pysuto.tidyview.Provenance`
         by reference. Every value is in the unit of its valuation
@@ -213,7 +209,6 @@ class PIOT(TidyView):
         shares: pd.DataFrame,
         *,
         construct:       str,
-        level:           str,
         valuations:      Sequence[str],
         primary:         str,
         valuation_units: Optional[dict] = None,
@@ -223,26 +218,17 @@ class PIOT(TidyView):
                          valuation_units=valuation_units, provenance=provenance)
         self.shares       = shares.reset_index(drop=True)
         self.construct    = construct
-        self.level        = level
         self._cache: dict = {}
 
     def _repr_lead(self) -> str:
-        return f"construct={self.construct!r}, level={self.level!r}, "
-
-    def _require(self, level: str, what: str) -> None:
-        if LEVELS.index(self.level) < LEVELS.index(level):
-            raise ValueError(
-                f"{what} needs level {level!r}; this PIOT was built with level {self.level!r} "
-                f"— use to_piot(level={level!r})"
-            )
+        return f"construct={self.construct!r}, "
 
     def _slice(self, period: str, valuation: str) -> pd.DataFrame:
         t = self.table
         return t[(t["period"] == period) & (t["valuation"] == valuation)]
 
     @classmethod
-    def from_psut(cls, psut: PSUT, *, construct: str = "market_share",
-                  level: str = "Z") -> "PIOT":
+    def from_psut(cls, psut: PSUT, *, construct: str = "market_share") -> "PIOT":
         """Build a PIOT from a PSUT.
 
         Parameters
@@ -251,8 +237,6 @@ class PIOT(TidyView):
             The table to derive from.
         construct : str, default ``"market_share"``
             ``'market_share'``; ``'suh_product'`` raises ``NotImplementedError``.
-        level : str, default ``"Z"``
-            The last level to build: ``'Z'``, ``'A'`` or ``'L'``.
 
         Returns
         -------
@@ -262,21 +246,18 @@ class PIOT(TidyView):
         Raises
         ------
         ValueError
-            If ``construct`` or ``level`` is unknown.
+            If ``construct`` is unknown.
         """
         if construct not in CONSTRUCTS:
             raise ValueError(f"construct must be one of {CONSTRUCTS}, got {construct!r}")
-        if level not in LEVELS:
-            raise ValueError(f"level must be one of {LEVELS}, got {level!r}")
         if construct == "suh_product":
             raise NotImplementedError(
                 "the product-by-product (Suh) construct is issue #20; Slice 5 builds 'market_share'"
             )
-        table, shares = market_share_network(psut)
+        table, shares = _market_share_network(psut)
         return cls(
             table, psut.nodes, shares,
             construct    = construct,
-            level        = level,
             valuations   = psut.valuations,
             primary      = psut.primary,
             valuation_units = psut.valuation_units,
@@ -415,7 +396,6 @@ class PIOT(TidyView):
         pandas.DataFrame
             The matrix over processes, cached per (period, valuation).
         """
-        self._require("A", "A()")
         period, valuation = self.resolve(period, valuation)
         key = ("A", period, valuation)
         if key not in self._cache:
@@ -449,9 +429,8 @@ class PIOT(TidyView):
         Raises
         ------
         ValueError
-            If ``I − A`` is singular, or the PIOT was built below level ``'L'``.
+            If ``I − A`` is singular.
         """
-        self._require("L", "L()")
         period, valuation = self.resolve(period, valuation)
         key = ("L", period, valuation)
         if key not in self._cache:
@@ -539,7 +518,6 @@ class PIOT(TidyView):
         ValueError
             If ``by`` is not ``'fd'``, ``'region'`` or ``None``.
         """
-        self._require("L", "footprint()")
         period, valuation = self.resolve(period, valuation)
         e = self.intensity(extension, period, valuation).to_numpy()
         L = self.L(period, valuation).to_numpy()
@@ -576,7 +554,6 @@ class PIOT(TidyView):
             region whose final demand embodies it, in the unit of ``valuation``
             (:meth:`~pysuto.tidyview.TidyView.unit_of`).
         """
-        self._require("L", "embodied_trade()")
         period, valuation = self.resolve(period, valuation)
         e = self.intensity(extension, period, valuation)
         L = self.L(period, valuation)
@@ -613,7 +590,6 @@ class PIOT(TidyView):
             One row per region, in the unit of ``valuation``
             (:meth:`~pysuto.tidyview.TidyView.unit_of`).
         """
-        self._require("L", "ew_mfa()")
         period, valuation = self.resolve(period, valuation)
         t = self._slice(period, valuation)
         regions = sorted(self.nodes["region"].unique().tolist())
@@ -677,7 +653,6 @@ class PIOT(TidyView):
             One row per process with ``x_a``, ``x_b``, ``technology``,
             ``final_demand`` and ``dx``.
         """
-        self._require("L", "sda()")
         period_a, valuation = self.resolve(period_a, valuation)
         period_b, _         = self.resolve(period_b, valuation)
         La, Lb = self.L(period_a, valuation).to_numpy(), self.L(period_b, valuation).to_numpy()

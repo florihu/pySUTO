@@ -172,7 +172,7 @@ psut_run_id = PsutRunRegistry("data/proc/psut").register(
     },
     label   = "toy",
 )
-piot = psut.aggregate(region="World", keep_crossings=True).to_piot("market_share", level="L")
+piot = psut.aggregate(region="World", keep_crossings=True).to_piot("market_share")
 # psut.table        → one row per edge × period × valuation, in blocks S/U/Y/E/O/P/W
 # piot.footprint("E", "2005"), piot.ew_mfa("2005") → derived views, never persisted
 ```

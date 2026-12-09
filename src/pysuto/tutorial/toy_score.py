@@ -642,8 +642,7 @@ def _ref_6_2(run_root, year="2005") -> str:
     """The option for the output multiplier of Mining in the world PIOT: its column of
     ``A`` is zero and its multiplier is 1, so the answer is ``"b"``."""
     reg   = PsutRunRegistry(str(run_tree(run_root)["psut"]))
-    piot  = reg.load(latest_run_id(reg)).aggregate(region="World").to_piot(
-        "market_share", level="L")
+    piot  = reg.load(latest_run_id(reg)).aggregate(region="World").to_piot("market_share")
     col   = piot.A(year).xs("Mining", axis=1, level="process")
     mult  = piot.multipliers(year).xs("Mining", level="process")
     if not (np.allclose(col.to_numpy(), 0.0) and np.allclose(mult.to_numpy(), 1.0)):

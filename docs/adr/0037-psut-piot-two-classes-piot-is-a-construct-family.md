@@ -62,3 +62,7 @@ defer to #20.
 Finding recorded in [GLOSSARY.md](../../GLOSSARY.md): final-use (`Y`) edges are bilateral in copper (6,486 of
 6,627 cross regions in 2020 — cathode into foreign final use), so `region_crossed` applies to `U` and `Y`,
 not to `U` alone.
+
+**Amendment (2026-12-09):** The `level` flag is removed from `to_piot`, `PIOT.from_psut` and `PIOT`.
+Every view is served from one construction.
+`construct` stays the extension point.

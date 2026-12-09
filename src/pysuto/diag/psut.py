@@ -407,7 +407,7 @@ def export_world_sankeys(psut: "PSUT", periods: Sequence, figs_dir: str, *,
     """Write the World supply-use and process-network Sankeys of a PSUT.
 
     The files are ``sankey_<view>_World_<period>_<primary>`` (HTML, and PNG with
-    ``png``). The process network is the market-share PIOT at level ``Z`` of the World
+    ``png``). The process network is the market-share PIOT of the World
     aggregate, crossings kept.
 
     Parameters
@@ -427,7 +427,7 @@ def export_world_sankeys(psut: "PSUT", periods: Sequence, figs_dir: str, *,
         The paths written.
     """
     world = psut.aggregate(region="World", keep_crossings=True)
-    piot  = world.to_piot("market_share", level="Z")
+    piot  = world.to_piot("market_share")
     os.makedirs(figs_dir, exist_ok=True)
     paths = []
     for period in periods:

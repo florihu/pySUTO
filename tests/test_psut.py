@@ -873,7 +873,7 @@ def test_sankey_hover_unit_follows_the_valuation_role(psut, tmp_path):
     world = psut.aggregate(region="World", keep_crossings=True)
     reg = PsutRunRegistry(str(tmp_path / "psut"))
     loaded = reg.load(reg.register(world, parents={"inputs": {}, "upstream": {}}))
-    for view in (psut, world, world.to_piot(level="Z"), loaded):
+    for view in (psut, world, world.to_piot(), loaded):
         cc = view.sankey("2020").to_dict()
         assert " kt CC · " in cc["data"][0]["link"]["hovertemplate"]
         assert " kt CC<extra>" in cc["data"][0]["node"]["hovertemplate"]
@@ -947,7 +947,7 @@ def test_registering_a_psut_writes_no_piot(tmp_path, psut):
     """ADR 0037: the PIOT is a derived view, never persisted."""
     from pysuto.registry import PsutRunRegistry
     reg = PsutRunRegistry(str(tmp_path / "psut"))
-    psut.to_piot(level="L")                                      # building one writes nothing
+    psut.to_piot()                                      # building one writes nothing
     run_id = reg.register(psut, parents={"inputs": {}, "upstream": {}})
     files = sorted(p.name for p in (tmp_path / "psut" / run_id).rglob("*") if p.is_file())
     assert files == ["metadata.json", "nodes.parquet", "t_2020.parquet", "t_2021.parquet"]
