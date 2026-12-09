@@ -13,6 +13,10 @@ chain from Stage 1 reproduces the 0.1.1 reference chain's 1,102 arrays bit for b
 Stage 5 now also stores each year's `lower_bound` and `keep` (#256). The check chains of
 the milestone are in `docs/rep/` (the architecture-fixes check REP).
 
+Milestone `architecture 2` (#273–#277) changes public names before the v1.0.0 freeze. Its
+copper check chain from Stage 1 reproduces the reference chain's 1,162 arrays bit for bit
+(the architecture-2 check REP in `docs/rep/`).
+
 ### Added
 - Neutral solver telemetry. `QPResult` carries six new fields:
   - `primal_residual` and `dual_residual`
