@@ -94,12 +94,10 @@ def test_the_scope_mask_is_read_and_blank_means_none(tmp_path):
         "cross_region"
 
 
-def test_fill_computed_stamps_a_utc_timestamp_and_the_result_summary(tmp_path):
-    import numpy as np
-    from types import SimpleNamespace
-    meta = DataFeedMetadata(feed_name="x")
-    meta.fill_computed(SimpleNamespace(cv_src=0.1, F_root=np.array([1.0, np.nan, 3.0]),
-                                       sigma_root=np.array([0.5, np.nan, 1.5])))
-    assert (meta.cv_total, meta.F_root_sum, meta.sigma_root_mean) == (0.1, 4.0, 1.0)
-    assert pd.Timestamp(meta.computation_timestamp.rstrip("Z")).year >= 2026
-    assert meta.computation_timestamp.endswith("Z")
+def test_metadata_holds_inputs_only_and_ignores_computed_keys_of_old_sidecars():
+    d = DataFeedMetadata(feed_name="x").to_dict()
+    for key in ("cv_total", "F_root_sum", "sigma_root_mean", "computation_timestamp"):
+        assert key not in d
+    old = dict(d, cv_total=0.1, F_root_sum=4.0, sigma_root_mean=1.0,
+               computation_timestamp="2026-01-01T00:00:00Z")
+    assert DataFeedMetadata.from_dict(old) == DataFeedMetadata(feed_name="x")

@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from pysuto.meta import DataFeedMetadata
 from pysuto.unc import UncertaintyMixin, PropagationResult
 from pysuto.registry import DataFeedRegistry
+from pysuto.registry.feed import propagation_summary
 
 
 # ===========================================================================
@@ -136,15 +137,12 @@ class TestDataFeedMetadata:
             f"Worst-quality CV ({cv_high}) should exceed best-quality CV ({cv_low})"
         )
 
-    def test_cv_total_stored_on_metadata(self, meta_perfect):
-        """cv_total is populated by fill_computed(), not by to_pedigree_scores()."""
+    def test_cv_src_of_the_result_is_non_negative(self, meta_perfect):
         wm = _CsrFeed(W_STD, "cv_check")
         wm.set_pedigree(meta_perfect.to_pedigree_scores())
         wm.set_F_src(F_SRC_STD)
         result = wm.apply_with_uncertainty()
-        meta_perfect.fill_computed(result)
-        assert meta_perfect.cv_total is not None
-        assert meta_perfect.cv_total >= 0.0
+        assert result.cv_src >= 0.0
 
 
 # ===========================================================================
@@ -395,12 +393,11 @@ class TestDataFeedRegistry:
         assert len(df) >= 3
 
     def test_cv_total_persisted_correctly(self, tmp_path):
-        _, _, meta, _ = self._run_and_register(str(tmp_path))
+        _, _, meta, result = self._run_and_register(str(tmp_path))
         registry2 = DataFeedRegistry(odir=str(tmp_path))
         registry2.load_index()
-        meta2 = registry2.load_metadata("test_feed")
-        if hasattr(meta, "cv_total") and hasattr(meta2, "cv_total"):
-            assert abs(meta2.cv_total - meta.cv_total) < 1e-12
+        side = registry2.load_sidecar("test_feed")
+        assert abs(propagation_summary(side)["cv_total"] - result.cv_src) < 1e-12
 
 
 # ===========================================================================

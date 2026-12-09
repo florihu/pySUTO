@@ -8,10 +8,8 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Dict, Optional, Any, Union
+from typing import Dict, Any, Union
 
-import numpy as np
 import pandas as pd
 
 from pysuto.unc import PedigreeScores, SENSITIVITY_PARAMS
@@ -19,7 +17,7 @@ from pysuto.unc import PedigreeScores, SENSITIVITY_PARAMS
 
 @dataclass
 class DataFeedMetadata:
-    """All metadata of one ``DataFeed``, in the layout of its Excel sidecar.
+    """All metadata of one feed, in the layout of its Excel sidecar.
 
     The fields map to the sidecar's columns as follows::
 
@@ -37,10 +35,6 @@ class DataFeedMetadata:
                                date_of_assessment        Date_of_assessment
                                person                    Person
                                dataset_link              Dataset_link
-        Computed outputs       cv_total                  (derived)
-                               F_root_sum                (derived)
-                               sigma_root_mean           (derived)
-                               computation_timestamp     (derived)
 
     Parameters
     ----------
@@ -80,14 +74,6 @@ class DataFeedMetadata:
     row_penalty : bool
         If True, edges that touch ROW propagate with the geographical-correlation
         score at its worst (4), which inflates their σ.
-    cv_total : float, optional
-        Total CV of the pedigree; set by ``fill_computed``.
-    F_root_sum : float, optional
-        Sum of the root flows; set by ``fill_computed``.
-    sigma_root_mean : float, optional
-        Mean σ across the root edges; set by ``fill_computed``.
-    computation_timestamp : str
-        UTC time of ``fill_computed``; "" before.
     """
 
     # --- Identification -----------------------------------------------
@@ -123,12 +109,6 @@ class DataFeedMetadata:
     # propagated with geographical_correlation pushed to its worst score (4),
     # inflating their σ. Default False = no penalty / no behaviour change.
     row_penalty:        bool = False
-
-    # --- Computed (filled in by registry.register()) ------------------
-    cv_total:             Optional[float] = None
-    F_root_sum:           Optional[float] = None   # sum of root flows
-    sigma_root_mean:      Optional[float] = None   # mean sigma across edges
-    computation_timestamp: str            = ""
 
     # ------------------------------------------------------------------
     # Factory: read from the Excel sidecar
@@ -280,18 +260,3 @@ class DataFeedMetadata:
             geographical_sensitivity     = self.geographical_sensitivity,
             other_sensitivity            = self.other_sensitivity,
         )
-
-    def fill_computed(self, result) -> None:
-        """
-        Populate the derived fields from a propagation result.
-
-        Parameters
-        ----------
-        result : PropagationResult
-            Result of ``UncertaintyMixin.apply_with_uncertainty``.
-        """
-        self.cv_total            = float(result.cv_src)
-        self.F_root_sum          = float(np.nansum(result.F_root))
-        self.sigma_root_mean     = float(np.nanmean(result.sigma_root))
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
-        self.computation_timestamp = now.isoformat(timespec="seconds") + "Z"

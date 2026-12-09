@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from pysuto.registry.feed import propagation_summary
 from pysuto.registry import (
     NpEncoder,
     RegistryEntry,
@@ -363,7 +364,22 @@ class TestRegistryRegister:
         assert sc["parents"]["inputs"]["feed"]["id"] == "icsg"
         assert sc["parents"]["inputs"]["acc"]["id"]  == "copper"
         assert sc["feed_metadata"]["feed_name"] == "icsg"
-        assert sc["feed_metadata"]["cv_total"] == pytest.approx(result.cv_src)
+        prop = sc["stage_summary"]["propagation"]
+        assert prop["cv_total"] == pytest.approx(result.cv_src)
+        assert prop["F_root_sum"] == pytest.approx(350.0)
+        assert prop["sigma_root_mean"] == pytest.approx(7.0 / 3.0)
+        for key in ("cv_total", "F_root_sum", "sigma_root_mean", "computation_timestamp"):
+            assert key not in sc["feed_metadata"]
+
+    def test_propagation_keeps_the_callers_stage_summary(self, registry, feed, metadata,
+                                                         result, parents_feed):
+        summary = {"row_penalty": {"n_penalized": 3}}
+        entry = registry.register(feed, metadata, parents=parents_feed, result=result,
+                                  stage_summary=summary)
+        sc = json_load(os.path.join(entry.run_dir, "metadata.json"))
+        assert sc["stage_summary"]["row_penalty"] == {"n_penalized": 3}
+        assert "propagation" in sc["stage_summary"]
+        assert summary == {"row_penalty": {"n_penalized": 3}}
 
     def test_pickle_written(self, registry, feed, metadata, result, parents_feed):
         entry = registry.register(feed, metadata, parents=parents_feed, result=result)
@@ -382,9 +398,12 @@ class TestRegistryRegister:
         entry = registry.register(feed, metadata, parents=parents_feed, result=None)
         assert not os.path.isfile(os.path.join(entry.run_dir, "result.npz"))
 
-    def test_no_result_no_fill_computed(self, registry, feed, metadata, parents_feed):
-        registry.register(feed, metadata, parents=parents_feed, result=None)
-        assert metadata.cv_total is None
+    def test_no_result_no_propagation_block(self, registry, feed, metadata, parents_feed):
+        entry = registry.register(feed, metadata, parents=parents_feed, result=None)
+        sc = json_load(os.path.join(entry.run_dir, "metadata.json"))
+        assert "propagation" not in sc["stage_summary"]
+        assert propagation_summary(sc) == {"cv_total": None, "F_root_sum": None,
+                                           "sigma_root_mean": None}
 
     def test_added_to_index_by_run_id(self, registry, feed, metadata, result, parents_feed):
         entry = registry.register(feed, metadata, parents=parents_feed, result=result)
@@ -516,9 +535,9 @@ class TestRegistryLoaders:
         assert isinstance(m, DataFeedMetadata)
         assert m.feed_name == "icsg"
 
-    def test_load_metadata_cv_total(self, populated_registry, result):
-        m = populated_registry.load_metadata("icsg")
-        assert m.cv_total == pytest.approx(result.cv_src)
+    def test_load_sidecar_propagation_cv_total(self, populated_registry, result):
+        sc = populated_registry.load_sidecar("icsg")
+        assert propagation_summary(sc)["cv_total"] == pytest.approx(result.cv_src)
 
     def test_load_metadata_missing_id_raises(self, populated_registry):
         with pytest.raises(KeyError):
@@ -612,6 +631,25 @@ class TestRegistrySummaryDf:
     def test_empty_registry_returns_empty_df(self, registry):
         df = registry.summary_df()
         assert len(df) == 0
+
+    def test_old_layout_sidecar_gives_the_same_summary(self, populated_registry):
+        """A sidecar with the computed values in ``feed_metadata`` still reads."""
+        new_row = populated_registry.summary_df().iloc[0]
+        run_id = populated_registry.summary_df().index[0]
+        path = os.path.join(populated_registry[run_id].run_dir, "metadata.json")
+        sc = json_load(path)
+        new_prop = propagation_summary(sc)
+        old = dict(sc)
+        old["stage_summary"] = {}
+        old["feed_metadata"] = dict(sc["feed_metadata"], **new_prop,
+                                    computation_timestamp="2026-01-01T00:00:00Z")
+        with open(path, "w") as f:
+            json.dump(old, f)
+        assert propagation_summary(old) == new_prop
+        old_row = populated_registry.summary_df().iloc[0]
+        for col in ("cv_total_%", "F_root_sum", "sigma_root_mean"):
+            assert old_row[col] == pytest.approx(new_row[col])
+        assert populated_registry.load_metadata("icsg").feed_name == "icsg"
 
 
 # =============================================================================

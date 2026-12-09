@@ -1,7 +1,7 @@
 """
 feedpipe.py
 ===========
-Canonical four-step DataFeed lifecycle:
+Canonical four-step feed lifecycle:
 
     A  Read metadata (Excel) → DataFeedMetadata
     B  Build ConcordanceTable

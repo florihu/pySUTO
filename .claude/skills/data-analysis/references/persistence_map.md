@@ -2,13 +2,13 @@
 
 Quick reference for the on-disk layout of a pySUTO run. Re-read before loading any artefact for the first time in a session.
 
-## Stage 1 — DataFeed
+## Stage 1 — datafeed
 
 ```
 data/proc/feed/registry/
 ├── registry.json            # index of all feeds + versions
 ├── metadata.json            # per-feed metadata (pedigree, source, etc.)
-├── <feed_id>.pkl            # full DataFeed object (incl. W, F_src, pedigree)
+├── <feed_id>.pkl            # full WeightMatrix object (incl. W, F_src, pedigree)
 └── <feed_id>.result.npz     # arrays: F_root, sigma_root, W (sparse)
 ```
 

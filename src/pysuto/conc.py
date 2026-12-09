@@ -17,14 +17,14 @@ import pandas as pd
 import scipy.sparse as sp
 
 from pysuto.acc import node_ids_of
-from pysuto.feed import DataFeed
+from pysuto.unc import PedigreeScores, UncertaintyMixin
 
 
 # =============================================================================
 # CONCORDANCE TABLE
 # =============================================================================
 
-class ConcordanceTable(DataFeed):
+class ConcordanceTable:
     """
     Hold the raw src→root edge mapping table that :meth:`from_raw` builds.
 
@@ -63,7 +63,10 @@ class ConcordanceTable(DataFeed):
                  id: str = "ct_test",
                  odir: str = "data/proc/conc"):
 
-        super().__init__(id=id, acc_struct=acc_struct, odir=odir)
+        self.id         = id
+        self.odir       = odir
+        self.acc_struct = acc_struct
+        self.acc_used   = acc_struct.id
 
         self.tab = tab.copy()
 
@@ -720,7 +723,7 @@ def apply_fan_policy(tab, leg_filter=None, drop_unweighted_fans=False):
 # WEIGHT MATRIX
 # =============================================================================
 
-class WeightMatrix(DataFeed):
+class WeightMatrix(UncertaintyMixin):
     """
     Sparse matrix W[src_edge, root_edge] built from a ``ConcordanceTable``.
 
@@ -746,12 +749,16 @@ class WeightMatrix(DataFeed):
                  id: Optional[str] = None,
                  odir: str = "data/proc/conc"):
 
-        # Inherit acc_struct and odir from the concordance table
-        super().__init__(
-            id=id or concordance.id,
-            acc_struct=concordance.acc_struct,
-            odir=odir,
-        )
+        # Inherit acc_struct from the concordance table
+        self.id         = id or concordance.id
+        self.odir       = odir
+        self.acc_struct = concordance.acc_struct
+        self.acc_used   = concordance.acc_struct.id
+
+        # Optional slots — populated lazily
+        self.pedigree:       Optional[PedigreeScores] = None
+        self.F_src:          Optional[np.ndarray]     = None
+        self.weight_matrix:  Optional[sp.csr_matrix]  = None
 
         self.concordance  = concordance
 

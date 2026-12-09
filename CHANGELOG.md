@@ -227,6 +227,14 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
 - **Breaking:** `pysuto.uncprop.BaseUncProp` is removed. Nothing typed against it.
   `KalmanUncProp` is a plain class with `METHOD = "kalman"`. Its `compute` and `persist`
   keep every parameter. The persisted format is unchanged.
+- **Breaking:** the class `pysuto.feed.DataFeed` and the module `pysuto/feed.py` are removed.
+  `ConcordanceTable` has no base class. `WeightMatrix(UncertaintyMixin)` sets its own attributes.
+  `DataFeedMetadata` loses `cv_total`, `F_root_sum`, `sigma_root_mean` and
+  `computation_timestamp`. `DataFeedMetadata.fill_computed` is removed too.
+  The sidecar of a new feed run holds the first three values in `stage_summary.propagation`.
+  Its `feed_metadata` holds the input fields only. `propagation_summary(sidecar)` in
+  `registry.feed` reads both layouts, so runs on disk keep loading.
+  `feed.pkl` and `result.npz` do not change (#273).
 - Three helpers of `toy_ext`: `params_from_template`, `register_feeds` and `run_case`.
   Chapter 10 now does their work with pandas, its own `stage1` hook and a `!` cell.
   The check `check_10_1` moves to `toy_score` (#209).
