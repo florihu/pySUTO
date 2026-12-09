@@ -68,9 +68,8 @@ logs a warning on such a run and the sidecar records ``prior_mode``.
 
 Public API
 ----------
-- :class:`BaseUncProp` — ABC with single :meth:`compute` method (an extension
-  sketch: the one concrete adds keyword-only arguments)
-- :class:`KalmanUncProp` — closed-form GLS concrete subclass
+- :class:`KalmanUncProp` — closed-form GLS class: :meth:`~KalmanUncProp.compute` and
+  :meth:`~KalmanUncProp.persist`
 - :mod:`pysuto.posterior` — one year at the active set (``PosteriorSystem``):
   reduction, QR, κ, aggregates and draws
 - :class:`UncPropResult` / :class:`UncPropTimestep` — return dataclasses; a year
@@ -86,7 +85,6 @@ Public API
 from __future__ import annotations
 
 import time
-from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Mapping, Optional
 
@@ -361,7 +359,7 @@ class AggregateMoments:
 
 @dataclass
 class UncPropResult:
-    """The result of :meth:`BaseUncProp.compute`.
+    """The result of :meth:`KalmanUncProp.compute`.
 
     Parameters
     ----------
@@ -402,46 +400,10 @@ def require_active_set(result, run_id: str = "") -> None:
 
 
 # =============================================================================
-# ABC
+# Kalman / closed-form GLS
 # =============================================================================
 
-class BaseUncProp(ABC):
-    """Abstract base for posterior-uncertainty concretes.
-
-    Every concrete owns its own algorithm (Cholesky / KKT-sensitivity /
-    Monte Carlo / bounds-aware) but produces the same data contract:
-    marginal σ and confidence bounds per (edge, timestep). An extension sketch,
-    not a tested seam: the one concrete, :class:`KalmanUncProp`, adds the
-    keyword-only arguments ``aggregates``, ``draws``, ``rng``, ``force_pinned``
-    and ``force_free`` to the abstract ``compute(opt_run_id, alpha)``.
-    """
-
-    METHOD: str = ""
-
-    @abstractmethod
-    def compute(self, opt_run_id: str, alpha: float = 0.05) -> UncPropResult:
-        """Run posterior uncertainty propagation for one optimisation run.
-
-        Parameters
-        ----------
-        opt_run_id : str
-            The opt run to propagate.
-        alpha : float, default 0.05
-            The interval level: the intervals have coverage ``1 − alpha``.
-
-        Returns
-        -------
-        UncPropResult
-            The marginal σ and the interval of every edge and year.
-        """
-        raise NotImplementedError
-
-
-# =============================================================================
-# Kalman / closed-form GLS concrete
-# =============================================================================
-
-class KalmanUncProp(BaseUncProp):
+class KalmanUncProp:
     """Closed-form posterior covariance: a QR of the whitened system per year.
 
     Parameters
@@ -547,6 +509,9 @@ class KalmanUncProp(BaseUncProp):
         The posterior is the QP's linearisation at its active set at ``a*``. On an opt
         run solved with ``prior_mode="warm"`` it is conditional on the previous year's
         optimum, and a warning is logged.
+
+        The keyword-only parameters are the interface of this method, not the extension
+        of an abstract one.
 
         Parameters
         ----------
