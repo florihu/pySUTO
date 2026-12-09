@@ -15,7 +15,7 @@ Public surface (re-exported here so call sites can keep using
 * :class:`StatsDiagnostic`   — Stage 2: post-imputation val-distribution CSVs
                                 (per (sector, region, valuation) by from/to endpoint).
 * :class:`ConstDiagnostic`   — Stage 3: G-matrix sparsity, prior distribution,
-                                constraint residuals ε₀ = c − G·a₀.
+                                constraint residuals |G·a₀ − c|.
 * :class:`ConstStatsDiagnostic`— Stage 3: prior row-level constraint CSV
                                 (lhs_prior = G·a₀ per constraint_id, all rows).
 * :class:`SolverDiag`        — Stage 4: the opt-run figure portfolio — solver

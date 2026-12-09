@@ -135,7 +135,12 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   `json_dump`, `json_load`, `NpEncoder` (#262).
 
 ### Changed
-- The Stage-3 diagnostics share one prior residual and one loader: `ConstDiagnostic`, `ConstStatsDiagnostic` and `SolverStatsDiagnostic` compute `G·a0` and look up a year's timestep in one place, the figure labels read `|G·a₀ − c|` (the glossary's residual `G·a − c`; no figure value moves), and `ConstDiagnostic.from_saved` loads the run through `ConstraintRunRegistry`, so the run must be listed in its parent directory's `registry.json`. No public name changes.
+- The Stage-3 diagnostics share one prior residual `G·a0 − c` and one loader.
+  `ConstDiagnostic`, `ConstStatsDiagnostic` and `SolverStatsDiagnostic` compute `G·a0` in one place.
+  The figure labels read `|G·a₀ − c|`, the glossary's residual; no figure value moves.
+  `ConstDiagnostic.from_saved` loads the run through `ConstraintRunRegistry`.
+  The run must be listed in its parent directory's `registry.json`.
+  No public name changes.
 - Chapters 09 and 10 of the tutorial follow the chapter style. The Ministry feed of
   chapter 09 reads a table that `toy_ext.write_ministry` writes, through `run_feed`, and the
   chapter points to `toy_coproduct`, the knob sweeps and `scripts/feedprep/`. The case file

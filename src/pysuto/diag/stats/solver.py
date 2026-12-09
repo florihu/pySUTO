@@ -142,7 +142,7 @@ class SolverStatsDiagnostic:
         self._cond = run.conditioning
         self.years = resolve_years(years, results)
         self._all_years = [str(k) for k in results]
-        self._lhs_prior = prior_lhs(self._cr.G, self._cr.a0)   # year-independent
+        self._lhs_prior = None            # cached G·a0 (year-independent)
         self._edge_frame_cache = None
         self._constraint_frame_cache = None
 
@@ -157,6 +157,12 @@ class SolverStatsDiagnostic:
                 return self._res[k]
         raise KeyError(f"no solver result for year {year!r} "
                        f"(have {[str(k) for k in self._res]})")
+
+    def _lhs_prior_full(self) -> np.ndarray:
+        """``G·a0`` over all rows — computed once, cached."""
+        if self._lhs_prior is None:
+            self._lhs_prior = prior_lhs(self._cr.G, self._cr.a0)
+        return self._lhs_prior
 
     def _cold_prior(self) -> np.ndarray:
         """Global cold prior (``a_prior_global``)."""
@@ -293,7 +299,7 @@ class SolverStatsDiagnostic:
             lhs_t[m]   = np.asarray(G.dot(self._prior_vector(y))).ravel()[m]
             resid[m] = np.asarray(self._sol.residuals, dtype=float)[m]
 
-        tbl = constraint_table(rm, c_full, sc_full, self._lhs_prior, None,
+        tbl = constraint_table(rm, c_full, sc_full, self._lhs_prior_full(), None,
                                lhs_post=cs_full, extra_cols=_ROW_EXTRA_COLS)
         tbl["year"]         = time
         tbl["lhs_prior_t"]  = lhs_t
@@ -407,7 +413,7 @@ class SolverStatsDiagnostic:
             td = timestep_for_year(self._cr.timestep_data, str(year))
             self._result_for_year(str(year))      # an unknown year raises
             return constraint_table(self._cr.row_meta, td["c"], td["sigma_c"],
-                                    self._lhs_prior, year,
+                                    self._lhs_prior_full(), year,
                                     lhs_post=self._sol.c_star)
         mask = (cf["year"] == str(year)).to_numpy()
         out = cf.loc[mask, _CONST_CSV_COLS].reset_index(drop=True)

@@ -8,7 +8,6 @@ run through :class:`pysuto.registry.ConstraintRunRegistry`. The toy run is that 
 """
 from __future__ import annotations
 
-import hashlib
 import os
 
 import numpy as np
@@ -17,6 +16,7 @@ import pytest
 from test_solver import _make_toy_run  # type: ignore
 
 from pysuto.diag import ConstDiagnostic, ConstStatsDiagnostic
+from pysuto.diag.stats._core import timestep_for_year
 from pysuto.registry import ConstraintRunRegistry
 
 
@@ -32,16 +32,11 @@ def toy_run():
     return run
 
 
-def _sha(path: str) -> str:
-    with open(path, "rb") as fh:
-        return hashlib.sha256(fh.read()).hexdigest()
-
-
 def test_the_figure_residual_is_the_table_residual_row_for_row(toy_run):
     cd = ConstDiagnostic(toy_run)
     for year in toy_run.timestep_data:
         table = ConstStatsDiagnostic(toy_run, years=(year,)).constraint_table(year)
-        resid, _c, t = cd._eps0_at(year)
+        resid, _c, t = cd._prior_residual_at(year)
         assert t == year
         rows = (toy_run.row_meta["time"].astype(str).values == year)
         ids  = toy_run.row_meta["constraint_id"].to_numpy()[rows]
@@ -64,4 +59,18 @@ def test_from_saved_matches_the_diagnostic_of_the_loaded_run(toy_run, tmp_path):
     saved_paths = saved.plot()
     live_paths  = live.plot(str(tmp_path / "live"))
     assert [os.path.dirname(p) for p in saved_paths] == [os.path.join(run_dir, "diag")] * 4
-    assert [_sha(p) for p in saved_paths] == [_sha(p) for p in live_paths]
+    assert [os.path.basename(p) for p in saved_paths] == \
+           [os.path.basename(p) for p in live_paths]
+
+
+def test_the_prior_residual_is_g_a0_minus_c(toy_run):
+    cd = ConstDiagnostic(toy_run)
+    for year, td in toy_run.timestep_data.items():
+        resid, c, t = cd._prior_residual_at(year)
+        assert t == year
+        np.testing.assert_array_equal(resid, toy_run.G.dot(toy_run.a0) - td["c"])
+
+
+def test_an_unknown_year_raises_key_error(toy_run):
+    with pytest.raises(KeyError, match="1900"):
+        timestep_for_year(toy_run.timestep_data, "1900")

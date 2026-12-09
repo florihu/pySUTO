@@ -48,7 +48,13 @@ class ConstStatsDiagnostic:
             years = (next(iter(constraint_run.timestep_data)),)
         self._cr = constraint_run
         self.years = resolve_years(years, constraint_run.timestep_data)
-        self._lhs_prior = prior_lhs(constraint_run.G, constraint_run.a0)   # year-independent
+        self._lhs_prior = None  # cached G·a0 (year-independent)
+
+    def _lhs_prior_full(self) -> np.ndarray:
+        """``G·a0`` over all rows — computed once, cached."""
+        if self._lhs_prior is None:
+            self._lhs_prior = prior_lhs(self._cr.G, self._cr.a0)
+        return self._lhs_prior
 
     def constraint_table(self, year: str) -> pd.DataFrame:
         """Return one row per constraint row (hard + soft) active in ``year``.
@@ -66,7 +72,7 @@ class ConstStatsDiagnostic:
         td = timestep_for_year(self._cr.timestep_data, year)
         return constraint_table(
             self._cr.row_meta, td["c"], td["sigma_c"],
-            self._lhs_prior, year,
+            self._lhs_prior_full(), year,
         )
 
     def write(self, odir: str) -> list[str]:
