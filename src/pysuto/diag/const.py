@@ -4,25 +4,24 @@ const.py
 ``ConstDiagnostic`` — Stage 3 (constraint-build) diagnostic suite.
 
 G-matrix sparsity, prior distribution, constraint residuals
-ε₀ = c − G·a₀.
+residuals G·a₀ − c.
 """
 
 from __future__ import annotations
 
-import glob
 import os
-import types
 from typing import Optional
 
 import numpy as np
 import pandas as pd
-import scipy.sparse as sp
 
 from pysuto.logging import get_logger
 
 from ..constraints.activation import SIGMA_C_INACTIVE
 from ..constraints.naming import SENSE_EQ, SENSE_LE, soft_row_mask
+from ..registry import ConstraintRunRegistry
 from ._plot import _C, _grouped_box_grid, _savefig
+from .stats._core import prior_lhs
 
 _log = get_logger(__name__)
 
@@ -51,13 +50,13 @@ class ConstDiagnostic:
                                (soft constraints only)
         [0,1]  σ_c by year   — overlapping log₁₀ histograms, light→dark per timestep
                                (soft constraints only)
-        [1,0]  ``|ε₀|`` by row kind — log₁₀ histogram of ``|c − G·a₀|`` over the rows
-                               of the first timestep, coloured by row kind
-        [1,1]  ``|ε₀|`` vs ``|c|``   — log-log scatter of the sum anchors active at the
-                               focus year, coloured by anchor family
+        [1,0]  ``|G·a₀ − c|`` by row kind — log₁₀ histogram over the rows of the first
+                               timestep, coloured by row kind
+        [1,1]  ``|G·a₀ − c|`` vs ``|c|``   — log-log scatter of the sum anchors active at
+                               the focus year, coloured by anchor family
 
     Figure 4 — Sum-anchor residuals  (fig4_sum_residuals.png)
-        Boxplot of log₁₀ ``|ε₀|`` per anchor family for the sum anchors active at the
+        Boxplot of log₁₀ ``|G·a₀ − c|`` per anchor family for the sum anchors active at the
         focus year.
 
     Parameters
@@ -92,6 +91,7 @@ class ConstDiagnostic:
         self.year  = str(next(iter(constraint_run.timestep_data)) if year is None else year)
         # The run's own diag/ — set by from_saved; None for a run built in memory.
         self._default_odir: Optional[str] = None
+        self._lhs_prior: Optional[np.ndarray] = None   # G·a0, computed on first use
 
     # ------------------------------------------------------------------
     # Classmethod — load from disk
@@ -102,7 +102,8 @@ class ConstDiagnostic:
                    year: Optional[str] = None) -> "ConstDiagnostic":
         """Build a ConstDiagnostic from a persisted ConstraintRun directory.
 
-        No registry is required.
+        The run is loaded through its parent directory's ``registry.json``, so the
+        run must be listed there.
 
         Parameters
         ----------
@@ -119,26 +120,11 @@ class ConstDiagnostic:
             The diagnostic, whose default output directory is the run's ``diag/``.
         """
         run_dir = run_dir.rstrip("/\\")
+        parent, run_id = os.path.split(run_dir)
 
-        G        = sp.load_npz(os.path.join(run_dir, "G.npz"))
-        row_meta = pd.read_parquet(os.path.join(run_dir, "row_meta.parquet"))
-        a0       = np.load(os.path.join(run_dir, "a0.npy"))
-        sigma_a  = np.load(os.path.join(run_dir, "sigma_a.npy"))
-
-        ts_dir        = os.path.join(run_dir, "timesteps")
-        timestep_data = {}
-        for path in sorted(glob.glob(os.path.join(ts_dir, "t_*.npz"))):
-            t_label = os.path.basename(path)[2:-4]   # strip "t_" prefix and ".npz"
-            npz     = np.load(path)
-            timestep_data[t_label] = {"c": npz["c"], "sigma_c": npz["sigma_c"]}
-
-        cr         = types.SimpleNamespace()
-        cr.G       = G
-        cr.row_meta      = row_meta
-        cr.a0            = a0
-        cr.sigma_a       = sigma_a
-        cr.timestep_data = timestep_data
-        cr.run_id        = os.path.basename(run_dir)
+        registry = ConstraintRunRegistry(parent)
+        registry.load_index()
+        cr = registry.load(run_id)
 
         instance = cls(cr, label=label, year=year)
         instance._default_odir = os.path.join(run_dir, "diag")
@@ -229,17 +215,17 @@ class ConstDiagnostic:
         if cr.timestep_data:
             t0    = next(iter(cr.timestep_data))
             c_t0  = cr.timestep_data[t0]["c"]
-            eps0  = c_t0 - cr.G.dot(cr.a0)
+            resid  = self._lhs_prior_full() - c_t0
             # the rows of t0 only: other years' rows carry the c = 0 / 1e15 sentinels
             t0_rows = self._time_row_mask(t0)
-            abs_e = np.abs(eps0[t0_rows])
+            abs_e = np.abs(resid[t0_rows])
             finite_e = abs_e[np.isfinite(abs_e)]
             if len(finite_e):
                 soft_mask = (soft_row_mask(rm) & t0_rows) if len(rm) else np.array([], bool)
-                soft_e    = np.abs(eps0[soft_mask]) if soft_mask.any() else np.array([])
+                soft_e    = np.abs(resid[soft_mask]) if soft_mask.any() else np.array([])
                 soft_mean = soft_e[np.isfinite(soft_e)].mean() if len(soft_e) else float("nan")
                 lines += [
-                    f"\n  |ε₀| = |c − G·a₀| at t={t0}:",
+                    f"\n  |G·a₀ − c| at t={t0}:",
                     f"    Mean (all)  : {finite_e.mean():>12.4f}",
                     f"    Max  (all)  : {finite_e.max():>12.4f}",
                     f"    Mean (soft) : {soft_mean:>12.4f}",
@@ -314,26 +300,26 @@ class ConstDiagnostic:
 
         self._panel_c_by_year(axes[0, 0])
         self._panel_sigma_c_by_year(axes[0, 1])
-        self._panel_eps0_dist(axes[1, 0])
-        self._panel_eps0_vs_c(axes[1, 1])
+        self._panel_prior_residual_dist(axes[1, 0])
+        self._panel_prior_residual_vs_c(axes[1, 1])
 
         plt.tight_layout()
         return fig
 
     def _fig4_sum_residuals(self):
-        """Per-family boxplot of log₁₀|ε₀| for the soft sum-anchors active at the
+        """Per-family boxplot of log₁₀|G·a₀ − c| for the soft sum-anchors active at the
         focus year (one panel, labelled with the valuations of its rows)."""
         suffix = f" — {self.label}" if self.label else ""
 
-        eps0, _c, t = self._eps0_at(self.year)
+        resid, _c, t = self._prior_residual_at(self.year)
         rm   = self.cr.row_meta
         mask = ((rm["type"].values == "sum") & self._year_row_mask()
-                if eps0 is not None else np.zeros(len(rm), dtype=bool))
+                if resid is not None else np.zeros(len(rm), dtype=bool))
         vlab = "/".join(sorted(rm.loc[mask, "valuation"].dropna().astype(str).unique()))
 
         if mask.any():
             family = rm["variant"][mask].astype(str).to_numpy()
-            vals   = np.abs(eps0[mask])
+            vals   = np.abs(resid[mask])
             keep   = np.isfinite(vals) & (vals > 0)
             cells  = {(self.year, vlab): (family[keep], np.log10(vals[keep]))}
         else:
@@ -345,7 +331,7 @@ class ConstDiagnostic:
             row_keys=[self.year],
             col_keys=[vlab],
             group_label="anchor family",
-            y_label=f"log₁₀|ε₀| [{_KT_POOLED}]",
+            y_label=f"log₁₀|G·a₀ − c| [{_KT_POOLED}]",
             suptitle=f"Sum-anchor residuals at the prior ({vlab}, {self.year}){suffix}",
             cell_title=lambda r, c: f"{c} · {r}",
         )
@@ -440,20 +426,26 @@ class ConstDiagnostic:
         """Boolean row mask for constraints whose time matches the focus year."""
         return self._time_row_mask(self.year)
 
-    def _eps0_at(self, year: str):
-        """Return (eps0, c, t_label) for ``year`` (or the first timestep when
+    def _lhs_prior_full(self) -> np.ndarray:
+        """``G·a0`` over all rows — computed once, cached."""
+        if self._lhs_prior is None:
+            self._lhs_prior = prior_lhs(self.cr.G, self.cr.a0)
+        return self._lhs_prior
+
+    def _prior_residual_at(self, year: str):
+        """Return (resid = G·a0 − c, c, t_label) for ``year`` (or the first timestep when
         ``year`` is absent), or (None, None, None) when there is no timestep data."""
         cr = self.cr
         if not cr.timestep_data:
             return None, None, None
         t = year if year in cr.timestep_data else next(iter(cr.timestep_data))
         c = cr.timestep_data[t]["c"]
-        eps0 = c - cr.G.dot(cr.a0)
-        return eps0, c, t
+        resid = self._lhs_prior_full() - c
+        return resid, c, t
 
-    def _eps0_ref(self):
-        """Return (eps0, c_t0, t0_label) for the first timestep, or (None, None, None)."""
-        return self._eps0_at(next(iter(self.cr.timestep_data))) \
+    def _prior_residual_ref(self):
+        """Return (resid, c_t0, t0_label) for the first timestep, or (None, None, None)."""
+        return self._prior_residual_at(next(iter(self.cr.timestep_data))) \
             if self.cr.timestep_data else (None, None, None)
 
     def _panel_c_by_year(self, ax) -> None:
@@ -574,12 +566,12 @@ class ConstDiagnostic:
         ax.set_ylabel("density")
         ax.grid(axis="y", alpha=0.3)
 
-    def _panel_eps0_dist(self, ax) -> None:
-        eps0, _c, t0 = self._eps0_ref()
-        if eps0 is None:
+    def _panel_prior_residual_dist(self, ax) -> None:
+        resid, _c, t0 = self._prior_residual_ref()
+        if resid is None:
             ax.text(0.5, 0.5, "No timestep data", ha="center", va="center",
                     transform=ax.transAxes)
-            ax.set_title("|ε₀| by row kind", fontweight="bold")
+            ax.set_title("|G·a₀ − c| by row kind", fontweight="bold")
             return
 
         rm = self.cr.row_meta
@@ -594,7 +586,7 @@ class ConstDiagnostic:
             mask = kind_masks[kind]
             if not mask.any():
                 continue
-            vals = np.abs(eps0[mask])
+            vals = np.abs(resid[mask])
             vals = vals[np.isfinite(vals) & (vals > 0)]
             if not len(vals):
                 continue
@@ -602,24 +594,24 @@ class ConstDiagnostic:
                     histtype="stepfilled", edgecolor="none",
                     label=kind, density=True)
 
-        ax.set_title(f"|ε₀| = |c − G·a₀| by row kind  (t={t0})", fontweight="bold")
-        ax.set_xlabel(f"log₁₀(|ε₀|) [{_KT_POOLED}]")
+        ax.set_title(f"|G·a₀ − c| by row kind  (t={t0})", fontweight="bold")
+        ax.set_xlabel(f"log₁₀(|G·a₀ − c|) [{_KT_POOLED}]")
         ax.set_ylabel("density")
         handles, _labels = ax.get_legend_handles_labels()
         if handles:
             ax.legend(fontsize=8, framealpha=0.6)
         ax.grid(axis="y", alpha=0.3)
 
-    def _panel_eps0_vs_c(self, ax) -> None:
-        """|ε₀| vs |c| for the soft sum-anchors active at the focus year,
+    def _panel_prior_residual_vs_c(self, ax) -> None:
+        """|G·a₀ − c| vs |c| for the soft sum-anchors active at the focus year,
         coloured by anchor family."""
         import matplotlib.pyplot as plt
 
-        eps0, c_t, t = self._eps0_at(self.year)
-        if eps0 is None:
+        resid, c_t, t = self._prior_residual_at(self.year)
+        if resid is None:
             ax.text(0.5, 0.5, "No timestep data", ha="center", va="center",
                     transform=ax.transAxes)
-            ax.set_title("|ε₀| vs |c| (sum anchors)", fontweight="bold")
+            ax.set_title("|G·a₀ − c| vs |c| (sum anchors)", fontweight="bold")
             return
 
         rm   = self.cr.row_meta
@@ -627,11 +619,11 @@ class ConstDiagnostic:
         if not mask.any():
             ax.text(0.5, 0.5, "No sum anchors at year", ha="center", va="center",
                     transform=ax.transAxes)
-            ax.set_title(f"|ε₀| vs |c| (sum anchors)  (t={t})", fontweight="bold")
+            ax.set_title(f"|G·a₀ − c| vs |c| (sum anchors)  (t={t})", fontweight="bold")
             return
 
         cx     = np.abs(c_t)[mask]
-        epsx   = np.abs(eps0)[mask]
+        epsx   = np.abs(resid)[mask]
         family = rm["variant"][mask].astype(str).to_numpy()
 
         fams   = sorted(pd.unique(family))
@@ -649,13 +641,14 @@ class ConstDiagnostic:
         if valid_all.any():
             lo = min(cx[valid_all].min(), epsx[valid_all].min())
             hi = max(cx[valid_all].max(), epsx[valid_all].max())
-            ax.plot([lo, hi], [lo, hi], "k--", lw=0.8, alpha=0.5, label="ε₀ = c")
+            ax.plot([lo, hi], [lo, hi], "k--", lw=0.8, alpha=0.5, label="|G·a₀ − c| = |c|")
 
         ax.set_xscale("log")
         ax.set_yscale("log")
-        ax.set_title(f"|ε₀| vs |c| (sum anchors by family)  (t={t})", fontweight="bold")
+        ax.set_title(f"|G·a₀ − c| vs |c| (sum anchors by family)  (t={t})",
+                     fontweight="bold")
         ax.set_xlabel(f"|c| [{_KT_POOLED}]")
-        ax.set_ylabel(f"|ε₀| [{_KT_POOLED}]")
+        ax.set_ylabel(f"|G·a₀ − c| [{_KT_POOLED}]")
         handles, _labels = ax.get_legend_handles_labels()
         if handles:
             ax.legend(fontsize=6, framealpha=0.6)

@@ -9,8 +9,7 @@ At the constraint stage there is no solution yet (``a* = a0``), so the per-edge
 **defect** ``a*−a0`` is identically zero and the edge table is solver-only. What
 *is* meaningful pre-solve is each constraint's prior misfit: ``residual =
 lhs_prior − c`` with ``lhs_prior = G·a0`` (the same quantity
-:class:`ConstDiagnostic` plots as ``eps0``; note ConstDiagnostic uses the opposite
-sign ``c − G·a0`` — here we follow the codebase-reserved residual convention
+:class:`ConstDiagnostic` plots in absolute value, the codebase-reserved residual
 ``G·a − c``).
 
 The table is built by the shared :func:`pysuto.diag.stats._core.constraint_table`
@@ -27,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from pysuto.logging import get_logger
-from ._core import constraint_table
+from ._core import constraint_table, prior_lhs, timestep_for_year
 from .solver import resolve_years
 
 _log = get_logger(__name__)
@@ -51,17 +50,10 @@ class ConstStatsDiagnostic:
         self.years = resolve_years(years, constraint_run.timestep_data)
         self._lhs_prior = None  # cached G·a0 (year-independent)
 
-    def _timestep_data_for_year(self, year: str) -> dict:
-        for k in self._cr.timestep_data:
-            if str(k) == year:
-                return self._cr.timestep_data[k]
-        raise KeyError(f"no constraint timestep_data for year {year!r}")
-
     def _lhs_prior_full(self) -> np.ndarray:
         """``G·a0`` over all rows — computed once, cached."""
         if self._lhs_prior is None:
-            a0 = np.asarray(self._cr.a0, dtype=float)
-            self._lhs_prior = np.asarray(self._cr.G.dot(a0)).ravel()
+            self._lhs_prior = prior_lhs(self._cr.G, self._cr.a0)
         return self._lhs_prior
 
     def constraint_table(self, year: str) -> pd.DataFrame:
@@ -77,7 +69,7 @@ class ConstStatsDiagnostic:
         pandas.DataFrame
             The prior constraint table, with ``lhs_prior = G·a0`` and the residual.
         """
-        td = self._timestep_data_for_year(year)
+        td = timestep_for_year(self._cr.timestep_data, year)
         return constraint_table(
             self._cr.row_meta, td["c"], td["sigma_c"],
             self._lhs_prior_full(), year,

@@ -17,6 +17,8 @@ diagnostic.
   ``residual = lhs_post − c``). Harmonised schema: ``lhs_prior = G·a0`` appears in
   both stages' tables; ``lhs_post = c_star`` only at the solver stage, and
   ``residual``/``z`` always derive from the stage's achieved LHS.
+* :func:`prior_lhs`, :func:`timestep_for_year` — the one ``G·a0`` and the one
+  year-key lookup that every diagnostic of the constraint run shares.
 * :func:`filter_regions`, :func:`sector_totals`, :func:`boundary_edges` — frame
   aggregators over the Stage-4 all-years edge frame (sector totals + retention,
   system-boundary edge split) consumed by the ``SolverDiag`` figures.
@@ -90,6 +92,50 @@ def grouped_stats(
     out = out[cols]
     out.index.names = ["sector", "region", "valuation"]
     return out
+
+
+def prior_lhs(G, a0) -> np.ndarray:
+    """The prior left-hand side ``G·a0`` over all rows of a constraint run.
+
+    Parameters
+    ----------
+    G : scipy.sparse matrix
+        The constraint matrix, shape ``(M, E)``.
+    a0 : array-like (E,)
+        The prior edge vector.
+
+    Returns
+    -------
+    numpy.ndarray
+        ``G·a0`` as a float64 vector of length ``M``.
+    """
+    return np.asarray(G.dot(np.asarray(a0, dtype=float))).ravel()
+
+
+def timestep_for_year(timestep_data, year) -> dict:
+    """The ``timestep_data`` entry whose key reads ``year`` (key may be int or str).
+
+    Parameters
+    ----------
+    timestep_data : mapping
+        The run's per-period ``{"c": ..., "sigma_c": ...}`` entries.
+    year : str
+        The year to look up.
+
+    Returns
+    -------
+    dict
+        The entry of ``year``.
+
+    Raises
+    ------
+    KeyError
+        If no key of ``timestep_data`` reads ``year``.
+    """
+    for k in timestep_data:
+        if str(k) == year:
+            return timestep_data[k]
+    raise KeyError(f"no constraint timestep_data for year {year!r}")
 
 
 def constraint_table(

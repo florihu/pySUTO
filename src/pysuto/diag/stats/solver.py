@@ -47,7 +47,7 @@ from pysuto.logging import get_logger
 from pysuto.optrun import OptRun
 from pysuto.period import free_rows
 
-from ._core import constraint_table
+from ._core import constraint_table, prior_lhs, timestep_for_year
 from .objective import FAMILIES, family_frame, rank_identities, share_by_region
 
 _log = get_logger("pysuto.diag.stats.solver")
@@ -158,17 +158,10 @@ class SolverStatsDiagnostic:
         raise KeyError(f"no solver result for year {year!r} "
                        f"(have {[str(k) for k in self._res]})")
 
-    def _timestep_data_for_year(self, year: str) -> dict:
-        for k in self._cr.timestep_data:
-            if str(k) == year:
-                return self._cr.timestep_data[k]
-        raise KeyError(f"no constraint timestep_data for year {year!r}")
-
     def _lhs_prior_full(self) -> np.ndarray:
         """``G·a0`` over all rows — computed once, cached."""
         if self._lhs_prior is None:
-            a0 = np.asarray(self._cr.a0, dtype=float)
-            self._lhs_prior = np.asarray(self._cr.G.dot(a0)).ravel()
+            self._lhs_prior = prior_lhs(self._cr.G, self._cr.a0)
         return self._lhs_prior
 
     def _cold_prior(self) -> np.ndarray:
@@ -296,7 +289,7 @@ class SolverStatsDiagnostic:
             m = time == y
             if not m.any():
                 continue
-            td  = self._timestep_data_for_year(y)
+            td  = timestep_for_year(self._cr.timestep_data, y)
             c_full[m]  = np.asarray(td["c"], dtype=float)[m]
             sc = np.asarray(td["sigma_c"], dtype=float)[m]
             soft = soft_all[m]
@@ -417,7 +410,7 @@ class SolverStatsDiagnostic:
         """
         cf = self.constraint_frame()
         if cf is None:  # row_meta without time/type: keep the direct path (raises as before)
-            td = self._timestep_data_for_year(str(year))
+            td = timestep_for_year(self._cr.timestep_data, str(year))
             self._result_for_year(str(year))      # an unknown year raises
             return constraint_table(self._cr.row_meta, td["c"], td["sigma_c"],
                                     self._lhs_prior_full(), year,

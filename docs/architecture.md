@@ -884,8 +884,7 @@ reassembled by the diag when it needs the whole picture."
   units of the row's tolerance `σ_c`.
 - The hard residual lives in `OptimResult.residuals` (frame column `resid_solver`). Do not use an
   unqualified `lhs` column: the files qualify every LHS as `lhs_prior` / `lhs_post` so no column
-  changes meaning between stages. _Note_: `ConstDiagnostic` plots the same prior quantity under the
-  opposite sign (`eps0 = c − G·a0`); the table follows the reserved `G·a − c` sign.
+  changes meaning between stages.
 
 **Objective share** ([GLOSSARY.md](../GLOSSARY.md))
 
