@@ -727,20 +727,17 @@ class PSUT(TidyView):
     # The input-output side (ADR 0037): a derived view, never persisted
     # ------------------------------------------------------------------
 
-    def to_piot(self, construct: str = "market_share", level: str = "Z"):
+    def to_piot(self, construct: str = "market_share"):
         """Return the input-output side of this table as a PIOT.
 
-        The market-share (industry-by-industry) construct is built at level ``'Z'``
-        (the process network, with ``Z()``, ``D()`` and the process-network
-        ``sankey()``) or on to ``'A'`` and ``'L'``; ``'suh_product'`` raises
-        ``NotImplementedError``. A PIOT is a derived view and is never persisted.
+        The market-share (industry-by-industry) construct gives the process network,
+        with ``Z()``, ``D()``, ``A()``, ``L()`` and the process-network
+        ``sankey()``; ``'suh_product'`` raises ``NotImplementedError``. A PIOT is a derived view and is never persisted.
 
         Parameters
         ----------
         construct : str, default ``"market_share"``
             The construct: ``'market_share'``.
-        level : str, default ``"Z"``
-            The last level to build: ``'Z'``, ``'A'`` or ``'L'``.
 
         Returns
         -------
@@ -748,4 +745,4 @@ class PSUT(TidyView):
             The :class:`~pysuto.piot.PIOT` built from this table.
         """
         from .piot import PIOT                              # lazy: piot imports psut
-        return PIOT.from_psut(self, construct=construct, level=level)
+        return PIOT.from_psut(self, construct=construct)

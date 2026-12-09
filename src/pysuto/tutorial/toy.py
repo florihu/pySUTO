@@ -713,7 +713,7 @@ class ToyRun:
             label   = self.label,
         )
         period = psut.latest()
-        piot   = psut.to_piot("market_share", level="L")
+        piot   = psut.to_piot("market_share")
         _log.info("stage 6: %s; PIOT %s — Z %s, A %s, L %s", run_id, period,
                   piot.Z(period).shape, piot.A(period).shape, piot.L(period).shape)
         if png:

@@ -2,7 +2,7 @@
 test_piot.py
 ============
 Stage 6 · Slices 5–6 — the PIOT as a construct family: the market-share process
-network at level 'Z' (issue #25, ADR 0037), then levels A/L with footprints,
+network (issue #25, ADR 0037), then A/L with footprints,
 embodied trade (#21) and the ew-MFA indicators, multipliers and SDA (#22).
 The toy chain is test_psut's.
 """
@@ -54,7 +54,7 @@ def _hand_psut(rows, nodes):
 # ---------------------------------------------------------------------------
 
 def test_single_producer_gives_identity_edges(world):
-    piot = world.to_piot("market_share", level="Z")
+    piot = world.to_piot("market_share")
     D = piot.D("2020")
     assert D.shape == (2, 2)
     assert D.loc[("World", "Mining"), ("World", "Ore")] == 1.0
@@ -78,11 +78,11 @@ def test_single_producer_gives_identity_edges(world):
     assert set(t.loc[t["block"] == "P", "commodity"]) == {"Slag"}
     assert (t.loc[t["block"] == "Z", "to_entity"] == "Process").all()
     assert (t.loc[t["block"] == "Y", "to_entity"] == "SB").all()
-    assert (piot.construct, piot.level, piot.primary) == ("market_share", "Z", "CC")
+    assert (piot.construct, piot.primary) == ("market_share", "CC")
     assert piot.aggregation == world.aggregation and piot.acc_id == "toy"
     assert piot.provenance is world.provenance          # one value, shared by reference
     assert piot.acc_ref == world.acc_ref
-    assert "PIOT(construct='market_share', level='Z'" in repr(piot)
+    assert "PIOT(construct='market_share'" in repr(piot)
 
 
 # ---------------------------------------------------------------------------
@@ -151,23 +151,22 @@ def test_allocation_conserves_every_producers_supply(psut):
 # 4) The family's other members are stubs, loudly
 # ---------------------------------------------------------------------------
 
-def test_other_construct_is_a_stub_and_levels_gate_the_calculus(psut):
+def test_other_construct_is_a_stub(psut):
     with pytest.raises(NotImplementedError, match="#20"):
         psut.to_piot("suh_product")
     with pytest.raises(ValueError, match="construct"):
         psut.to_piot("bogus")
-    with pytest.raises(ValueError, match="level"):
-        psut.to_piot(level="Q")
-    z = psut.to_piot()                                   # level Z: no coefficients
-    with pytest.raises(ValueError, match="level 'A'"):
-        z.A()
-    with pytest.raises(ValueError, match="level 'L'"):
-        z.footprint()
-    a = psut.to_piot(level="A")
-    assert a.A("2020").shape == (6, 6)
-    with pytest.raises(ValueError, match="level 'L'"):
-        a.L()
-    assert psut.to_piot(level="L").L("2020").shape == (6, 6)
+
+
+def test_calculus_works_on_a_plain_piot(psut):
+    piot = psut.to_piot()
+    assert piot.A("2020").shape == (6, 6)
+    assert piot.L("2020").shape == (6, 6)
+
+
+def test_level_argument_is_gone(psut):
+    with pytest.raises(TypeError):
+        psut.to_piot(level="L")
 
 
 def test_periods_and_resolve(psut):
@@ -211,7 +210,7 @@ def test_process_network_sankey(world):
 # ---------------------------------------------------------------------------
 
 def test_leontief_identities_on_the_world_toy(world):
-    piot = world.to_piot(level="L")
+    piot = world.to_piot()
     x, y = piot.x("2020"), piot.y("2020")
     assert x.to_dict() == {("World", "Mining"): 160.0, ("World", "Smelting"): 151.0}
     assert y.to_dict() == {("World", "Mining"): 0.0, ("World", "Smelting"): 151.0}
@@ -226,7 +225,7 @@ def test_leontief_identities_on_the_world_toy(world):
 
 
 def test_leontief_identities_on_the_three_region_toy(psut):
-    piot = psut.to_piot(level="L")
+    piot = psut.to_piot()
     for period in PERIODS:
         for valuation in VALUATIONS:
             A, L = piot.A(period, valuation), piot.L(period, valuation)
@@ -244,7 +243,7 @@ def test_leontief_identities_on_the_three_region_toy(psut):
 # ---------------------------------------------------------------------------
 
 def test_footprint_sums_to_total_extraction(psut):
-    piot = psut.to_piot(level="L")
+    piot = psut.to_piot()
     e = piot.intensity("E", "2020")
     assert e[("A", "Mining")] == 1.0 and e[("B", "Mining")] == 1.0 and e[("A", "Smelting")] == 0.0
     fp = piot.footprint("E", "2020")
@@ -261,7 +260,7 @@ def test_footprint_sums_to_total_extraction(psut):
 
 
 def test_embodied_trade_rows_are_extraction_and_columns_are_rmc(psut):
-    piot = psut.to_piot(level="L")
+    piot = psut.to_piot()
     M = piot.embodied_trade("E", "2020")
     assert list(M.index) == ["A", "B", "C"] and list(M.columns) == ["A", "B"]
     assert M.loc["A", "A"] == pytest.approx(100.0)
@@ -277,7 +276,7 @@ def test_embodied_trade_rows_are_extraction_and_columns_are_rmc(psut):
 # ---------------------------------------------------------------------------
 
 def test_ew_mfa_identities(psut):
-    piot = psut.to_piot(level="L")
+    piot = psut.to_piot()
     m = piot.ew_mfa("2020")
     assert list(m.index) == ["A", "B", "C"]
     assert m.loc["A", "DE"] == 100.0 and m.loc["B", "DE"] == 60.0 and m.loc["C", "DE"] == 0.0
@@ -289,13 +288,13 @@ def test_ew_mfa_identities(psut):
     assert m.loc["B", "DMC"] == pytest.approx(34.0) and m.loc["B", "RMC"] == pytest.approx(33.0 + 1.0 / 3.0)
     assert m["RMC"].sum() == pytest.approx(m["DE"].sum())          # closed world
     # World collapse with crossings: traded rows count as both import and export
-    w = psut.aggregate(region="World", keep_crossings=True).to_piot(level="L").ew_mfa("2020")
+    w = psut.aggregate(region="World", keep_crossings=True).to_piot().ew_mfa("2020")
     assert w.loc["World", "imports"] == w.loc["World", "exports"] == pytest.approx(26.0)
     assert w.loc["World", "DMC"] == w.loc["World", "DE"] == w.loc["World", "RMC"] == pytest.approx(160.0)
 
 
 def test_multipliers_and_sda(psut):
-    piot = psut.to_piot(level="L")
+    piot = psut.to_piot()
     mult = piot.multipliers("2020")
     assert mult[("A", "Smelting")] == pytest.approx(1.0 + 100.0 / 115.0 + 20.0 / 115.0)
     assert mult[("A", "Mining")] == 1.0 and mult[("C", "Mining")] == 1.0
@@ -327,7 +326,7 @@ def _cycle_rows(period, p_to_q, fd):
 
 
 def test_a_closed_cycle_without_leakage_has_no_total_requirements():
-    piot = _hand_psut(_cycle_rows("2020", 10.0, 0.0), _TWO_PROCESS_NODES).to_piot(level="L")
+    piot = _hand_psut(_cycle_rows("2020", 10.0, 0.0), _TWO_PROCESS_NODES).to_piot()
     assert piot.A("2020").to_numpy().tolist() == [[0.0, 1.0], [1.0, 0.0]]
     with pytest.raises(ValueError, match="I − A is singular in 2020/CC"):
         piot.L("2020")
@@ -337,7 +336,7 @@ def test_the_empty_slices_are_zero_frames_and_bad_arguments_raise():
     nodes = [("N", "SB", "A", "Nature"), ("P", "Process", "A", None),
              ("FD", "SB", "A", "FD")]
     rows = [("2020", "CC", "E", 0, "A", "N", "SB", "A", "P", "Process", 5.0)]
-    piot = _hand_psut(rows, nodes).to_piot(level="L")           # extraction only
+    piot = _hand_psut(rows, nodes).to_piot()           # extraction only
     assert piot.Z("2020").to_numpy().tolist() == [[0.0]]
     assert piot.D("2020").shape == (1, 0)
     assert piot.y("2020", by="fd").to_numpy().tolist() == [[0.0]]
@@ -358,7 +357,7 @@ def test_sda_with_a_changed_technology_sums_to_the_change_in_Ly():
              ("2021", "CC", "S", 1, "A", "Q", "Process", "A", "g", "Flow", 10.0),
              ("2021", "CC", "U", 2, "A", "f", "Flow", "A", "Q", "Process", 20.0),
              ("2021", "CC", "Y", 3, "A", "g", "Flow", "A", "FD", "SB", 10.0)]
-    piot = _hand_psut(rows, _TWO_PROCESS_NODES).to_piot(level="L")
+    piot = _hand_psut(rows, _TWO_PROCESS_NODES).to_piot()
     d = piot.sda("2020", "2021")
     assert np.abs(d["technology"].to_numpy()).max() > 1.0
     np.testing.assert_allclose(d["technology"] + d["final_demand"], d["dx"],
@@ -368,5 +367,5 @@ def test_sda_with_a_changed_technology_sums_to_the_change_in_Ly():
 
 
 def test_values_are_in_the_unit_of_their_valuation(psut):
-    piot = psut.to_piot(level="L")
+    piot = psut.to_piot()
     assert (piot.unit_of("CC"), piot.unit_of("Mass")) == ("kt CC", "kt")

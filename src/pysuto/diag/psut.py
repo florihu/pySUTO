@@ -427,7 +427,7 @@ def export_world_sankeys(psut: "PSUT", periods: Sequence, figs_dir: str, *,
         The paths written.
     """
     world = psut.aggregate(region="World", keep_crossings=True)
-    piot  = world.to_piot("market_share", level="Z")
+    piot  = world.to_piot("market_share")
     os.makedirs(figs_dir, exist_ok=True)
     paths = []
     for period in periods:
