@@ -732,7 +732,8 @@ class PSUT(TidyView):
 
         The market-share (industry-by-industry) construct gives the process network,
         with ``Z()``, ``D()``, ``A()``, ``L()`` and the process-network
-        ``sankey()``; ``'suh_product'`` raises ``NotImplementedError``. A PIOT is a derived view and is never persisted.
+        ``sankey()``; ``'suh_product'`` raises ``NotImplementedError``. A PIOT is a
+        derived view and is never persisted.
 
         Parameters
         ----------

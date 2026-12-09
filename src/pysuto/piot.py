@@ -101,14 +101,18 @@ def _market_share_network(psut: PSUT) -> tuple[pd.DataFrame, pd.DataFrame]:
     shares  = market_shares(psut)
     tbl     = psut.table
     crossed = "region_crossed" in tbl.columns
-    rows_of_block = lambda b: tbl[tbl["block"] == b]
+    cols    = _PIOT_TABLE_COLUMNS + (["region_crossed"] if crossed else [])
+
+    def rows_of_block(b: str) -> pd.DataFrame:
+        return tbl[tbl["block"] == b]
 
     def allocate(rows: pd.DataFrame, block: str) -> pd.DataFrame:
         # Re-attribute PSUT rows leaving a Flow node ``f`` to the producers of
         # ``f``: one edge per producer, ``val · share``. Rows of a commodity nobody
         # supplies are dropped silently when they sum to at most ``1e-9`` of the
         # block's total (solver dust) and raise above that.
-        rows = rows.rename(columns={"from_region": "commodity_region", "from_sector": "commodity"})
+        rows = rows.rename(columns={"from_region": "commodity_region",
+                                    "from_sector": "commodity"})
         m = rows.merge(shares, on=_COMMODITY_KEY, how="left")
         unsupplied = m["share"].isna()
         lost = float(m.loc[unsupplied, "val"].sum())
@@ -141,7 +145,6 @@ def _market_share_network(psut: PSUT) -> tuple[pd.DataFrame, pd.DataFrame]:
         out = rows.copy()
         out["commodity_region"] = out[f"{commodity_side}_region"].to_numpy()
         out["commodity"]        = out[f"{commodity_side}_sector"].to_numpy()
-        cols = _PIOT_TABLE_COLUMNS + (["region_crossed"] if crossed else [])
         return out[cols]
 
     parts = [
@@ -152,7 +155,6 @@ def _market_share_network(psut: PSUT) -> tuple[pd.DataFrame, pd.DataFrame]:
         carry(rows_of_block("P"), "to"),
         carry(rows_of_block("W"), "to"),
     ]
-    cols  = _PIOT_TABLE_COLUMNS + (["region_crossed"] if crossed else [])
     order = [c for c in cols if c != "val"]
     table = (pd.concat([p[cols] for p in parts], ignore_index=True)
                .sort_values(order, ignore_index=True))

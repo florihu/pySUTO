@@ -135,7 +135,15 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   `json_dump`, `json_load`, `NpEncoder` (#262).
 
 ### Changed
-- **Breaking:** `PSUT.to_piot` and `PIOT.from_psut` lose the `level` argument, and `PIOT` loses `PIOT.level` and its `level` constructor argument; `pysuto.piot.LEVELS` and `PIOT._require` go with them. `A`, `L`, `footprint`, `embodied_trade`, `ew_mfa` and `sda` work on every PIOT, and `to_piot(level=...)` raises `TypeError`. `pysuto.piot.market_share_network` becomes private (`_market_share_network`, with `_allocate` and `_carry` folded in). No PIOT number moves; `market_shares`, `CONSTRUCTS` and `construct` stay (#277).
+- **Breaking:** `PSUT.to_piot` and `PIOT.from_psut` lose the `level` argument.
+  `PIOT` loses `PIOT.level` and its `level` constructor argument.
+  `pysuto.piot.LEVELS` and `PIOT._require` are removed.
+  `A`, `L`, `footprint`, `embodied_trade`, `ew_mfa` and `sda` work on every PIOT.
+  `to_piot(level=...)` raises `TypeError`.
+  `pysuto.piot.market_share_network` is now private (`_market_share_network`).
+  `_allocate` and `_carry` are folded into it.
+  No PIOT number moves.
+  `market_shares`, `CONSTRUCTS` and `construct` stay (#277).
 - Chapters 09 and 10 of the tutorial follow the chapter style. The Ministry feed of
   chapter 09 reads a table that `toy_ext.write_ministry` writes, through `run_feed`, and the
   chapter points to `toy_coproduct`, the knob sweeps and `scripts/feedprep/`. The case file

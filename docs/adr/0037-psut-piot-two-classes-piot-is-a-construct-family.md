@@ -6,15 +6,15 @@ merged 2026-09-24, `da80fae`; `psut_20261119_133504_4c783a88` on the reference c
 
 Stage 6 splits along the glossary's SUT/PIOT line. **`PSUT`** owns the supply-use world: materialise `a*` into a
 tidy edge table (one period, one valuation), expose the `S/U/Y/E/O/P` block views, and aggregate along
-region/sector. **`PIOT`** owns the input-output world: built on demand via `PSUT.to_piot(construct)`, it
+region/sector. **`PIOT`** owns the input-output world: built on demand via `PSUT.to_piot(construct, level)`, it
 owns the symmetric tables (`Z`/`A`/`L`), footprint calculations, and the IO plots — including the
 process-network **Sankey**. A constructed PIOT is a *derived view* of a PSUT, not a separately-persisted stage.
 
 `to_piot` is parameterised on **two orthogonal axes**: **construct** (table shape — *industry-by-industry /
 market-share* vs *product-by-product*) and **method** (by-product calculus — *Suh* vs *Xu–Zhang*, meaningful only
-on the analytic product-by-product PIOT).
+on the analytic product-by-product PIOT), with a **level** (`Z` | `A` | `L`) gating how much is computed.
 
-The first deliverable builds the **market-share / industry-by-industry** construct — the Sankey
+The first deliverable builds the **market-share / industry-by-industry** construct at `level='Z'` — the Sankey
 substrate — **not Suh**. Although Suh product-by-product is the more important *analytic* method, the Sankey needs
 **processes as nodes**, which is industry-by-industry; Suh, `A`/`L`, and footprints are product-by-product and
 defer to #20.
@@ -63,4 +63,6 @@ Finding recorded in [GLOSSARY.md](../../GLOSSARY.md): final-use (`Y`) edges are 
 6,627 cross regions in 2020 — cathode into foreign final use), so `region_crossed` applies to `U` and `Y`,
 not to `U` alone.
 
-**Amendment (2026-12-09):** the `level` flag is gone from `to_piot`, `PIOT.from_psut` and `PIOT` (`LEVELS`, `PIOT.level`). It gated nothing that costs time: the edge table and `D` are built at every level and `A` and `L` are lazy and cached, so `A`, `L`, `footprint`, `embodied_trade`, `ew_mfa` and `sda` always work. `construct` stays the extension point: the Suh construct of #20 arrives as a new `construct`, not as a level.
+**Amendment (2026-12-09):** The `level` flag is removed from `to_piot`, `PIOT.from_psut` and `PIOT`.
+Every view is served from one construction.
+`construct` stays the extension point.

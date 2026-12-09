@@ -35,7 +35,7 @@ Part A (RQ-A, compatibility) draws from the Stage-4 frames of ``SolverDiag``
 (``objective_decomposition``, ``family_frame``, ``share_by_key``); retention and
 every Part B share come from the per-edge prior / posterior of the run
 (``copper_metabolism_insights.load_run``); the embodied-extraction matrix from
-the persisted PSUT run through the market-share PIOT at level L.
+the persisted PSUT run through the market-share PIOT.
 """
 from __future__ import annotations
 
