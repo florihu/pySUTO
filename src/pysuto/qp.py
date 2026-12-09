@@ -124,11 +124,11 @@ class QPResult:
     info:          Optional[dict]       = None
     iter_history:  Optional[np.ndarray] = None
     primal_residual: Optional[float]    = None
-    dual_residual:   Optional[float]    = None
-    rel_gap:         Optional[float]    = None
-    abs_gap:         Optional[float]    = None
-    reused:          bool               = False
-    cold_restart:    bool               = False
+    dual_residual: Optional[float]      = None
+    rel_gap:       Optional[float]      = None
+    abs_gap:       Optional[float]      = None
+    reused:        bool                 = False
+    cold_restart:  bool                 = False
 
 
 class QPBackend(Protocol):

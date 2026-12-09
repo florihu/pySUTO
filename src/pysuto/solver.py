@@ -139,7 +139,8 @@ class OptimResult:
     # before the split.
     backend:        str = ""
     backend_status: str = ""
-    # The neutral final residuals, gaps and reuse flags of the solve; empty when not recorded.
+    # The neutral final residuals, gaps and reuse flags of the solve; empty when not
+    # recorded.
     telemetry:      dict = field(default_factory=dict)
 
 

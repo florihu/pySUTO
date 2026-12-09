@@ -135,6 +135,10 @@ class TestPlotPortfolio:
             pngs = [p for p in diag.plot(odir=str(tmp_path), plot_ids=["SD-R-01"])
                     if p.endswith(".png")]
             assert pngs
+        nan_tel = {k: float("nan") for k in ("primal_residual", "dual_residual", "rel_gap")}
+        bare = {t: dataclasses.replace(r, telemetry=nan_tel) for t, r in results.items()}
+        fig = SolverDiag(OptRun.from_results(bare, run), label="toy")
+        assert not np.isfinite(fig._telemetry_series("rel_gap")).any()
 
     def test_empty_label_does_not_crash_provenance(self, toy_results, tmp_path):
         from pysuto.diag import SolverDiag

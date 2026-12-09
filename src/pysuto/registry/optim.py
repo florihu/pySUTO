@@ -37,7 +37,8 @@ _CLARABEL_TELEMETRY_KEYS = {
 def telemetry_from_convergence(convergence: dict, backend: str) -> dict:
     """Derive the neutral telemetry of a period from its backend's ``convergence`` dict.
 
-    This is the one place that knows Clarabel's key names. A run written before the
+    This is the one place that reads Clarabel's key names from a stored ``convergence``
+    dict. A run written before the
     ``telemetry`` record (or by another backend) maps through it: a missing float is nan,
     a missing flag False.
 
@@ -55,7 +56,8 @@ def telemetry_from_convergence(convergence: dict, backend: str) -> dict:
         ``reused``, ``cold_restart`` (bool).
     """
     conv = convergence if backend == _PRE_SPLIT_BACKEND and convergence else {}
-    out = {k: float(conv.get(src, float("nan"))) for k, src in _CLARABEL_TELEMETRY_KEYS.items()}
+    nan = float("nan")
+    out = {k: float(conv.get(src, nan)) for k, src in _CLARABEL_TELEMETRY_KEYS.items()}
     out["reused"]       = bool(conv.get("reused", False))
     out["cold_restart"] = bool(conv.get("cold_restart", False))
     return out
