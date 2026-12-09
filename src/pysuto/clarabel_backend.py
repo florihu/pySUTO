@@ -273,6 +273,7 @@ class ClarabelBackend:
             sol, hist = self._run(inst, self.capture_iter_history)
             status = str(sol.status)
         self._kept = (key, inst)
+        info = _info_to_dict(inst.get_info())
 
         return QPResult(
             x            = np.asarray(sol.x),
@@ -281,7 +282,12 @@ class ClarabelBackend:
             iterations   = int(sol.iterations),
             solve_time_s = time.perf_counter() - t0,
             objective    = float(sol.obj_val),
-            info         = {**_info_to_dict(inst.get_info()),
-                            "reused": reused, "cold_restart": cold_restart},
+            info         = {**info, "reused": reused, "cold_restart": cold_restart},
             iter_history = np.array(hist, dtype=ITER_DTYPE) if hist else None,
+            primal_residual = info["res_primal"],
+            dual_residual   = info["res_dual"],
+            rel_gap         = info["gap_rel"],
+            abs_gap         = info["gap_abs"],
+            reused          = reused,
+            cold_restart    = cold_restart,
         )

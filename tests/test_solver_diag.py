@@ -108,12 +108,33 @@ class TestPlotPortfolio:
         import dataclasses
         from pysuto.diag import SolverDiag
         results, run = toy_results
-        bare = {t: dataclasses.replace(r, iter_history=None, convergence={})
+        bare = {t: dataclasses.replace(r, iter_history=None, convergence={},
+                                telemetry={})
                 for t, r in results.items()}
         diag = SolverDiag(OptRun.from_results(bare, run), label="toy")
         pngs = [p for p in diag.plot(odir=str(tmp_path)) if p.endswith(".png")]
         assert len(pngs) == N_FIGURES
         assert "solved=2, almost=0" in diag.summary()
+
+    def test_residual_panel_reads_telemetry_of_a_new_and_an_old_run(self, toy_results,
+                                                                    tmp_path):
+        """The residual panel reads ``telemetry``; a period of an old run, whose telemetry
+        the registry derived from ``convergence``, draws it as well."""
+        import dataclasses
+        import numpy as np
+        from pysuto.diag import SolverDiag
+        from pysuto.registry.optim import telemetry_from_convergence
+        results, run = toy_results
+        old = {t: dataclasses.replace(
+                   r, telemetry=telemetry_from_convergence(r.convergence, r.backend))
+               for t, r in results.items()}
+        for runs in (results, old):
+            diag = SolverDiag(OptRun.from_results(runs, run), label="toy")
+            for key in ("primal_residual", "dual_residual", "rel_gap"):
+                assert np.isfinite(diag._telemetry_series(key)).all()
+            pngs = [p for p in diag.plot(odir=str(tmp_path), plot_ids=["SD-R-01"])
+                    if p.endswith(".png")]
+            assert pngs
 
     def test_empty_label_does_not_crash_provenance(self, toy_results, tmp_path):
         from pysuto.diag import SolverDiag

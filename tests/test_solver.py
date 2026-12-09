@@ -182,6 +182,19 @@ class TestConvergenceCapture:
             assert r.convergence["iterations"] == r.iterations
             assert r.convergence["res_primal"] < 1e-6
 
+    def test_telemetry_is_neutral_and_matches_convergence(self, toy_solver):
+        results = toy_solver.solve_all("toy_run")
+        for r in results.values():
+            tel = r.telemetry
+            assert set(tel) == {"primal_residual", "dual_residual", "rel_gap", "abs_gap",
+                                "reused", "cold_restart"}
+            assert tel["primal_residual"] == r.convergence["res_primal"]
+            assert tel["dual_residual"]   == r.convergence["res_dual"]
+            assert tel["rel_gap"]         == r.convergence["gap_rel"]
+            assert tel["abs_gap"]         == r.convergence["gap_abs"]
+            assert tel["reused"]       == r.convergence["reused"]
+            assert tel["cold_restart"] == r.convergence["cold_restart"]
+
     def test_iter_history_shape_and_dtype(self, toy_solver):
         from pysuto.clarabel_backend import ITER_DTYPE
         results = toy_solver.solve_all("toy_run")
