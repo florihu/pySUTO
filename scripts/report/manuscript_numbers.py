@@ -246,7 +246,8 @@ def sidecar_numbers(N: Numbers, ch: Chain) -> None:
                                          "geographical_correlation", "other_correlation"))
         N.add(f"method:L119.{fid}.pedigree", "(R,C,T,G,O) scores (also Table 1, S2)",
               "(" + ",".join(map(str, ped)) + ")")
-        N.add(f"method:L119.{fid}.cv", "feed CV (also Table 1, S2)", propagation_summary(fm)["cv_total"])
+        N.add(f"method:L119.{fid}.cv", "feed CV (also Table 1, S2)",
+              propagation_summary(fm)["cv_total"])
         N.add(f"method:L119.{fid}.cv_row", "ROW-penalised CV (also Table 1, S2)", rp["cv_pen"])
         N.add(f"method:L119.{fid}.n_row_edges", "Stage-1 edges the ROW CV applies to "
               "(also Table 1, S2)", rp["n_penalized"])
