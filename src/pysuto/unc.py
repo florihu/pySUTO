@@ -222,7 +222,7 @@ class PropagationResult:
 
 
 # =============================================================================
-# EXTENSION MIXIN  –  add to DataFeed (or use directly on WeightMatrix)
+# EXTENSION MIXIN  –  mixed into WeightMatrix (or used standalone)
 # =============================================================================
 
 class UncertaintyMixin:
@@ -231,7 +231,7 @@ class UncertaintyMixin:
 
     The host object owns ``weight_matrix`` (scipy.sparse CSR, N_src × N_root),
     ``F_src`` (np.ndarray, shape (N_src,), optional default) and ``pedigree``
-    (``PedigreeScores``). ``DataFeed`` mixes it in; it also works standalone.
+    (``PedigreeScores``). ``WeightMatrix`` mixes it in; it also works standalone.
     """
 
     # ------------------------------------------------------------------

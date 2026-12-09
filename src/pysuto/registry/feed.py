@@ -26,6 +26,33 @@ from ._sidecar import (
 from .base import BaseOutputRegistry
 
 
+_PROPAGATION_KEYS = ("cv_total", "F_root_sum", "sigma_root_mean")
+
+
+def propagation_summary(sidecar: dict) -> dict:
+    """Read the propagation summary of a feed run from its sidecar.
+
+    A run registered with a result carries it in ``stage_summary["propagation"]``.
+    A run of the earlier layout carries the same three values in ``feed_metadata``;
+    the function reads those when the block is absent.
+
+    Parameters
+    ----------
+    sidecar : dict
+        The run's ``metadata.json`` content.
+
+    Returns
+    -------
+    dict
+        ``cv_total``, ``F_root_sum`` and ``sigma_root_mean``; a value is None when
+        the run was registered without a result.
+    """
+    block = (sidecar.get("stage_summary") or {}).get("propagation")
+    if block is None:
+        block = sidecar.get("feed_metadata") or {}
+    return {k: block.get(k) for k in _PROPAGATION_KEYS}
+
+
 class DataFeedRegistry(BaseOutputRegistry):
     """Stage-1 registry.
 
@@ -110,8 +137,7 @@ class DataFeedRegistry(BaseOutputRegistry):
         feed : object
             Any object with a ``save(path=...)`` method.
         metadata : DataFeedMetadata
-            The feed's metadata; ``fill_computed(result)`` runs when ``result`` is
-            given.
+            The feed's metadata, stored in the sidecar's ``feed_metadata`` block.
         parents : dict
             Required. ``{"inputs": {"acc": {"id": ..., "version": ...},
             "feed": {"id": ..., "version": ...}}, "upstream": {}}``.
@@ -124,7 +150,8 @@ class DataFeedRegistry(BaseOutputRegistry):
         stage_config : dict, optional
             Settings for the sidecar.
         stage_summary : dict, optional
-            Summary for the sidecar.
+            Summary for the sidecar. When ``result`` is given, its ``propagation`` key
+            holds ``cv_total``, ``F_root_sum`` and ``sigma_root_mean`` of the result.
 
         Returns
         -------
@@ -150,7 +177,12 @@ class DataFeedRegistry(BaseOutputRegistry):
         Path(os.path.join(run_dir, "diag")).mkdir(parents=True, exist_ok=True)
 
         if result is not None:
-            metadata.fill_computed(result)
+            stage_summary = dict(stage_summary or {})
+            stage_summary["propagation"] = {
+                "cv_total":        float(result.cv_src),
+                "F_root_sum":      float(np.nansum(result.F_root)),
+                "sigma_root_mean": float(np.nanmean(result.sigma_root)),
+            }
 
         feed.save(path=os.path.join(run_dir, "feed.pkl"))
 
@@ -375,6 +407,7 @@ class DataFeedRegistry(BaseOutputRegistry):
             try:
                 sidecar = self._read_sidecar(run_id)
                 meta = DataFeedMetadata.from_dict(sidecar.get("feed_metadata", {}))
+                prop = propagation_summary(sidecar)
                 row.update({
                     "input_feed_id":   (sidecar.get("parents", {})
                                                 .get("inputs", {})
@@ -386,10 +419,10 @@ class DataFeedRegistry(BaseOutputRegistry):
                                                 .get("id")),
                     "feed_name":       meta.feed_name,
                     "iedc_type":       meta.iedc_type,
-                    "cv_total_%":      round(meta.cv_total * 100, 3)
-                                       if meta.cv_total is not None else None,
-                    "F_root_sum":      meta.F_root_sum,
-                    "sigma_root_mean": meta.sigma_root_mean,
+                    "cv_total_%":      round(prop["cv_total"] * 100, 3)
+                                       if prop["cv_total"] is not None else None,
+                    "F_root_sum":      prop["F_root_sum"],
+                    "sigma_root_mean": prop["sigma_root_mean"],
                     "person":          meta.person,
                     "dataset_link":    meta.dataset_link,
                 })

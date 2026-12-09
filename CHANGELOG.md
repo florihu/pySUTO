@@ -209,6 +209,13 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   names of GLOSSARY.md "Stock-change leg" and "Defect". No alias stays (#347).
 
 ### Removed
+- **Breaking:** `pysuto.feed.DataFeed` and the module `pysuto/feed.py`. `ConcordanceTable`
+  has no base class; `WeightMatrix(UncertaintyMixin)` sets its own attributes. The four
+  computed fields `cv_total`, `F_root_sum`, `sigma_root_mean` and `computation_timestamp`
+  of `DataFeedMetadata`, and `DataFeedMetadata.fill_computed`, go too. The sidecar of a new
+  feed run holds the three values in `stage_summary.propagation`; its `feed_metadata` holds
+  the input fields only. `registry.feed.propagation_summary(sidecar)` reads both layouts,
+  so runs on disk keep loading. `feed.pkl` and `result.npz` are unchanged (#273).
 - Three helpers of `toy_ext`: `params_from_template`, `register_feeds` and `run_case`.
   Chapter 10 now does their work with pandas, its own `stage1` hook and a `!` cell.
   The check `check_10_1` moves to `toy_score` (#209).

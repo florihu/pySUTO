@@ -117,7 +117,7 @@ The stage verbs and the cross-cutting machinery that runs them.
 
 **Datafeed** (feed):
 One external data source. Stage 1 runs once per datafeed, producing a weight matrix `W`, a
-root flow vector `F_root`, and `σ_root` into the `DataFeedRegistry`. The `DataFeed` class.
+root flow vector `F_root`, and `σ_root` into the `DataFeedRegistry`.
 
 **Concordance**:
 The classification mapping that fits a feed's **source (src)** edges onto **root** edges,

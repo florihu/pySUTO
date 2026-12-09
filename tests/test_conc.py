@@ -1049,3 +1049,23 @@ class TestConcordanceUnit:
         assert build_ct(raw_use_only, mock_acc_struct, maps).unit == "kt mass"
         mock_acc_struct.valuation_roles = SimpleNamespace(content="CC", gross="mass")
         assert build_ct(raw_use_only, mock_acc_struct, maps).unit == "kt"
+
+
+def test_weight_matrix_loads_a_feed_pickle_of_the_dict_format(tmp_path):
+    """The pickle is a plain dict of str, csr_matrix and DataFrame, so it needs no class."""
+    import pickle
+    import scipy.sparse as sp
+    src_edges = pd.DataFrame({"a": ["x", "y"], "b": ["u", "u"]})
+    W = sp.csr_matrix(np.array([[1.0, 0.0], [0.5, 0.5]]))
+    path = tmp_path / "old.pkl"
+    with open(path, "wb") as f:
+        pickle.dump({"id": "old", "acc_id": "acc_old", "weight_matrix": W,
+                     "concordance_tab": pd.DataFrame({"src_time": ["2020", "2020"]}),
+                     "concordance_src_edges": src_edges,
+                     "concordance_id": "ct_old"}, f)
+    acc = SimpleNamespace(edge_index=pd.DataFrame({"e": [0, 1]}))
+    wm = WeightMatrix.load("old", acc, path=str(path))
+    assert isinstance(wm, WeightMatrix)
+    assert (wm.id, wm.acc_used, wm.concordance.id) == ("old", "acc_old", "ct_old")
+    assert wm.concordance.n_src_edges == 2 and wm.concordance.n_root_edges == 2
+    assert (wm.weight_matrix != W).nnz == 0
