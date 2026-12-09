@@ -47,7 +47,7 @@ from pysuto.logging import get_logger
 from pysuto.optrun import OptRun
 from pysuto.period import free_rows
 
-from ._core import constraint_table
+from ._core import constraint_table, prior_lhs, timestep_for_year
 from .objective import FAMILIES, family_frame, rank_identities, share_by_region
 
 _log = get_logger("pysuto.diag.stats.solver")
@@ -142,7 +142,7 @@ class SolverStatsDiagnostic:
         self._cond = run.conditioning
         self.years = resolve_years(years, results)
         self._all_years = [str(k) for k in results]
-        self._lhs_prior = None            # cached G·a0 (year-independent)
+        self._lhs_prior = prior_lhs(self._cr.G, self._cr.a0)   # year-independent
         self._edge_frame_cache = None
         self._constraint_frame_cache = None
 
@@ -157,19 +157,6 @@ class SolverStatsDiagnostic:
                 return self._res[k]
         raise KeyError(f"no solver result for year {year!r} "
                        f"(have {[str(k) for k in self._res]})")
-
-    def _timestep_data_for_year(self, year: str) -> dict:
-        for k in self._cr.timestep_data:
-            if str(k) == year:
-                return self._cr.timestep_data[k]
-        raise KeyError(f"no constraint timestep_data for year {year!r}")
-
-    def _lhs_prior_full(self) -> np.ndarray:
-        """``G·a0`` over all rows — computed once, cached."""
-        if self._lhs_prior is None:
-            a0 = np.asarray(self._cr.a0, dtype=float)
-            self._lhs_prior = np.asarray(self._cr.G.dot(a0)).ravel()
-        return self._lhs_prior
 
     def _cold_prior(self) -> np.ndarray:
         """Global cold prior (``a_prior_global``)."""
@@ -296,7 +283,7 @@ class SolverStatsDiagnostic:
             m = time == y
             if not m.any():
                 continue
-            td  = self._timestep_data_for_year(y)
+            td  = timestep_for_year(self._cr.timestep_data, y)
             c_full[m]  = np.asarray(td["c"], dtype=float)[m]
             sc = np.asarray(td["sigma_c"], dtype=float)[m]
             soft = soft_all[m]
@@ -306,7 +293,7 @@ class SolverStatsDiagnostic:
             lhs_t[m]   = np.asarray(G.dot(self._prior_vector(y))).ravel()[m]
             resid[m] = np.asarray(self._sol.residuals, dtype=float)[m]
 
-        tbl = constraint_table(rm, c_full, sc_full, self._lhs_prior_full(), None,
+        tbl = constraint_table(rm, c_full, sc_full, self._lhs_prior, None,
                                lhs_post=cs_full, extra_cols=_ROW_EXTRA_COLS)
         tbl["year"]         = time
         tbl["lhs_prior_t"]  = lhs_t
@@ -417,10 +404,10 @@ class SolverStatsDiagnostic:
         """
         cf = self.constraint_frame()
         if cf is None:  # row_meta without time/type: keep the direct path (raises as before)
-            td = self._timestep_data_for_year(str(year))
+            td = timestep_for_year(self._cr.timestep_data, str(year))
             self._result_for_year(str(year))      # an unknown year raises
             return constraint_table(self._cr.row_meta, td["c"], td["sigma_c"],
-                                    self._lhs_prior_full(), year,
+                                    self._lhs_prior, year,
                                     lhs_post=self._sol.c_star)
         mask = (cf["year"] == str(year)).to_numpy()
         out = cf.loc[mask, _CONST_CSV_COLS].reset_index(drop=True)
