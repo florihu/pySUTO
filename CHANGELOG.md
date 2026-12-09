@@ -209,6 +209,9 @@ the milestone are in `docs/rep/` (the architecture-fixes check REP).
   names of GLOSSARY.md "Stock-change leg" and "Defect". No alias stays (#347).
 
 ### Removed
+- **Breaking:** `pysuto.uncprop.BaseUncProp` is removed. Nothing typed against it.
+  `KalmanUncProp` is a plain class with `METHOD = "kalman"`. Its `compute` and `persist`
+  keep every parameter. The persisted format is unchanged.
 - Three helpers of `toy_ext`: `params_from_template`, `register_feeds` and `run_case`.
   Chapter 10 now does their work with pandas, its own `stage1` hook and a `!` cell.
   The check `check_10_1` moves to `toy_score` (#209).

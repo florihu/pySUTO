@@ -32,7 +32,6 @@ PYFILE = re.compile(r"[\w/.-]+\.py")
 EXEMPT = {
     "./my_case.py",          # the file name of a user's case in the README walk-through
     "conftest.py",           # README says the repo has none, on purpose (CLAUDE.md, Testing)
-    "BoundedKalmanUncProp",  # a future Stage 5 concrete README names beside BaseUncProp
 }
 
 
