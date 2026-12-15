@@ -328,7 +328,17 @@ def _cycle_rows(period, p_to_q, fd):
 def test_a_closed_cycle_without_leakage_has_no_total_requirements():
     piot = _hand_psut(_cycle_rows("2020", 10.0, 0.0), _TWO_PROCESS_NODES).to_piot()
     assert piot.A("2020").to_numpy().tolist() == [[0.0, 1.0], [1.0, 0.0]]
-    with pytest.raises(ValueError, match="I − A is singular in 2020/CC"):
+    with pytest.raises(ValueError, match=r"ρ\(A\) = 1 ≥ 1 in 2020/CC"):
+        piot.L("2020")
+
+
+def test_a_network_that_amplifies_has_no_total_requirements():
+    # P and Q each take more of the other's output than they make: rho(A) = 2 > 1
+    piot = _hand_psut(_cycle_rows("2020", 10.0, 0.0), _TWO_PROCESS_NODES).to_piot()
+    piot._cache[("A", "2020", "CC")] = pd.DataFrame(
+        [[0.0, 2.0], [2.0, 0.0]], index=piot.A("2020").index,
+        columns=piot.A("2020").columns)
+    with pytest.raises(ValueError, match=r"ρ\(A\) = 2 ≥ 1 in 2020/CC"):
         piot.L("2020")
 
 

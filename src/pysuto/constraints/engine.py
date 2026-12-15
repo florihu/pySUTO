@@ -19,11 +19,11 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Optional
 
 import numpy as np
 
+from pysuto._provenance import now_iso
 from pysuto._sigma_lift import SigmaLift
 from pysuto.logging import get_logger
 from pysuto.registry import ConstraintRunRegistry, make_run_id
@@ -314,7 +314,7 @@ class ConstraintEngine:
             run_id         = run_id,
             acc_id         = acc.id,
             agg_id         = agg_id,
-            created_at     = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            created_at     = now_iso(),
             label          = label,
             _p             = self._p,
             G_blocks       = G_blocks,

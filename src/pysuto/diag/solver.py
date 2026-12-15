@@ -51,13 +51,13 @@ touching those regions (filename suffix ``__<region>``); ``plot()`` also writes
 from __future__ import annotations
 
 import os
-import re
 from typing import NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
 
 from pysuto import acc_store
+from pysuto._provenance import now_iso
 from pysuto.acc import BoundaryRole, boundary_role_values
 from pysuto.constraints.naming import (
     SENSE_EQ, SENSE_LE, TYPE_MASSBAL, TYPE_RATIO, TYPE_SUM,
@@ -69,7 +69,8 @@ from pysuto.registry import (
     DataFeedRegistry, ImputationRunRegistry,
 )
 
-from ._plot import _CAT8, _CAT_EXT, _INK, _STATUS, _savefig, _seq_cmap
+from ._plot import (_CAT8, _CAT_EXT, _INK, _STATUS, _apply_modern_style, _savefig,
+                    _seq_cmap, _short, _slug)
 from .stats._core import boundary_edges, filter_regions, sector_totals
 from .stats.objective import (
     FAMILIES, FAMILY_LABELS, family_frame, objective_decomposition, profiles,
@@ -110,22 +111,6 @@ class PlotSpec(NamedTuple):
     filename: str
     desc:     str
     hueable:  bool = False
-
-
-def _apply_modern_style(ax) -> None:
-    """Tighten the look of one axes: no top/right spines, light grid."""
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    ax.grid(alpha=0.25)
-
-
-def _slug(text) -> str:
-    return re.sub(r"[^A-Za-z0-9]+", "_", str(text)).strip("_").lower()
-
-
-def _short(text, n: int = 45) -> str:
-    s = str(text)
-    return s if len(s) <= n else s[: n - 1] + "…"
 
 
 class SolverDiag:
@@ -611,10 +596,8 @@ class SolverDiag:
 
     def _write_provenance(self, odir: str) -> Optional[str]:
         """Write provenance.md to *odir* and log a compact tree."""
-        from datetime import datetime as _dt
-
         out_path  = os.path.join(odir, "provenance.md")
-        now       = _dt.utcnow().isoformat(timespec="seconds") + "Z"
+        now       = now_iso()
 
         cr = self._run.const_run
 

@@ -24,6 +24,7 @@ cv_scale                             The σ multiplier of the inference
 label_row                            The ledger's population label
 check_region_map, check_icsg_baci_version  Refusals of a stale source (#77, #63)
 load_root_trade, rebuild_values      Raw BACI rows <-> root legs in CC
+canonical_codes                      The code pair a new raw row takes per root leg
 """
 
 from __future__ import annotations
@@ -465,7 +466,7 @@ def load_root_trade(src_dir: str, conc_lookup: dict) -> tuple:
     raw["region_to"]   = raw["Region_to"].astype(int).map(r_of)
     raw["time"]        = raw["Year"].astype(str)
     if raw[["sector", "region_from", "region_to"]].isna().any().any():
-        raise SystemExit("unmapped BACI sector or region — check conc.xlsx")
+        raise ValueError("unmapped BACI sector or region — check conc.xlsx")
 
     # Root self-trade is dropped by the feed's cross_region scope (ADR 0014);
     # it is neither trade nor a domestic observation, so it takes no part in
@@ -505,6 +506,11 @@ def rebuild_values(raw: pd.DataFrame, legs_old: pd.DataFrame,
     detail survives; a root leg with no rows gets one new row at canonical
     codes. Scaling (rather than replacing) keeps HS 740110 and 740120 folding
     into Matte in their observed proportion. ``labels.hs_of`` is the code of a new row.
+
+    Raises
+    ------
+    ValueError
+        If a new root leg has a region the raw rows never carry on that side.
     """
     key = ["sector", "region_from", "region_to", "time"]
     chg = legs_old.merge(legs_new, on=key, how="outer",
@@ -524,8 +530,10 @@ def rebuild_values(raw: pd.DataFrame, legs_old: pd.DataFrame,
         for r in born.itertuples(index=False):
             a = cf.get((r.sector, r.region_from))
             z = ct.get((r.sector, r.region_to))
-            if a is None or z is None:      # region never seen on that side
-                continue
+            if a is None or z is None:
+                raise ValueError(
+                    f"born leg {r.sector} {r.region_from} -> {r.region_to} {r.time}: "
+                    "its region has no canonical code on that side of the raw rows")
             rows.append({"Year": int(r.time), "Sector": labels.hs_of[r.sector],
                          "Region_from": a, "Region_to": z,
                          # a born leg's mass is its CC at the ORIGIN's grade —
