@@ -198,7 +198,7 @@ def run_imp(case: CaseSpec, feed_ids: list, label: str,
     # The case's cascade (spec.imputers): its entries as a fixpoint group in
     # CASCADE_ORDER, then each terminal imputer, registered in the order listed.
     logger.info("C  Building imputation engine")
-    engine = ImputationEngine(acc_struct=acc, strict_scope=strict_scope)
+    engine = ImputationEngine(acc_struct=acc, strict_scope=strict_scope, p=spec.P_PROP)
 
     for item in spec.imputers(ctx):
         if isinstance(item, Cascade):

@@ -156,6 +156,14 @@ copper check chain from Stage 1 reproduces the reference chain's 1,162 arrays bi
   BACI code. No copper number moves. The timestamp format of the sidecars is unchanged.
   `ConstraintRun.created_at` and `provenance.md` now come from `now_iso()`. The `uncprop`
   diag logs its per-figure lines in `plot()`, where it printed them (#348).
+- The bounds-clip is one rule for every imputer. A value that the ledger writes outside
+  the edge's bounds is clipped and its σ widens to the clip gap, `Lp(σ, |val − clipped|)`,
+  as the network imputer's clip already did. Before, the write kept σ. `PriorLedger` and
+  `ImputationEngine` take the exponent `p` (default `P_DEFAULT`; the case's `P_PROP` in a
+  run). A case that clips no edge in the engine is unchanged (ADR 0004 am.).
+- The flat prior's level-3 scale is the median of the edge's own valuation, not of Mass
+  and CC together. A valuation with no finite non-zero value keeps the unit scale. A case
+  in `noisy_zero` mode is unchanged (ADR 0013 am.).
 - The Stage-3 diagnostics share one prior residual `G·a0 − c` and one loader.
   `ConstDiagnostic`, `ConstStatsDiagnostic` and `SolverStatsDiagnostic` compute `G·a0` in one place.
   The figure labels read `|G·a₀ − c|`, the glossary's residual; no figure value moves.

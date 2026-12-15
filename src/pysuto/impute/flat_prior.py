@@ -54,7 +54,8 @@ class FlatPriorImputer(BaseImputer):
             σ_j     = CV(j) · scale(j)
 
         The CV is interpolated by the coverage of the neighbourhood and the scale
-        comes from a 3-level cascade of edge groups.
+        comes from a 3-level cascade of edge groups; level 3 is the median of the
+        edge's own valuation (1.0 for a valuation without a finite non-zero value).
 
     ``mode='noisy_zero'`` (test mode for the scale-collapse hypothesis)
         Fills every residual-NaN edge with ``f_j = 0, σ_j = sigma_high``
@@ -220,6 +221,7 @@ class FlatPriorImputer(BaseImputer):
         self._density_group_id, self._n_density_groups = _build_group_ids(
             list(zip(sec_from, reg_from))
         )
+        self._val_id, self._n_valuations = _build_group_ids(list(val_arr))
 
     def attach(self, agg_result) -> None:
         """Receive the current aggregation result for density-aware CV.
@@ -358,17 +360,19 @@ class FlatPriorImputer(BaseImputer):
         with np.errstate(divide="ignore", invalid="ignore"):
             mean2 = np.where(counts2 > 0, sums2 / counts2, 0.0)
 
-        # Level 3 — global median of finite, non-zero |f|
-        if finite_nonzero.any():
-            global_scale = float(np.median(abs_f[finite_nonzero]))
-        else:
-            global_scale = 1.0  # whole array empty → trivial unit scale
+        # Level 3 — median of finite, non-zero |f| of the edge's own valuation
+        scale_l3 = np.ones(self._n_edges)      # a valuation with no value: unit scale
+        for v in range(self._n_valuations):    # a loop over valuations, not edges
+            own = self._val_id == v
+            seen = own & finite_nonzero
+            if seen.any():
+                scale_l3[own] = float(np.median(abs_f[seen]))
 
         scale_l1 = mean1[self._group_id]
         scale_l2 = mean2[self._group_id_level2]
 
         scale = np.where(scale_l1 > 0, scale_l1,
-                         np.where(scale_l2 > 0, scale_l2, global_scale))
+                         np.where(scale_l2 > 0, scale_l2, scale_l3))
         return scale
 
     def writer_scope(self, acc) -> np.ndarray:

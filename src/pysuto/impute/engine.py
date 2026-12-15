@@ -17,6 +17,7 @@ import pandas as pd
 
 from pysuto.agg import AggregationResult
 from pysuto.logging import get_logger
+from pysuto.lp import P_DEFAULT
 from pysuto.relation.edge_catalog import edge_catalog
 
 from .base import BaseImputer
@@ -165,9 +166,14 @@ class ImputationEngine:
         The structure the imputers run on.
     strict_scope : bool, default False
         Raise on an out-of-scope write instead of dropping it.
+    p : float, default ``P_DEFAULT``
+        The Lp exponent with which the ledger widens σ to the gap of a clipped write;
+        the case's ``P_PROP``.
     """
 
-    def __init__(self, acc_struct, strict_scope: bool = False) -> None:
+    def __init__(self, acc_struct, strict_scope: bool = False,
+                 p: float = P_DEFAULT) -> None:
+        self._p = float(p)
         self._acc_struct = acc_struct
         self._strict_scope = bool(strict_scope)
         self._imputers: list[BaseImputer] = []       # terminal (run once)
@@ -228,7 +234,7 @@ class ImputationEngine:
         sigma = agg_result.sigma_agg.copy()
         ledger = PriorLedger(f, sigma, self._acc_struct.bounds,
                              strict_scope=self._strict_scope,
-                             edge_label=self._edge_label)
+                             edge_label=self._edge_label, p=self._p)
         log   = ImputationLog()
         meta  = ImputationMetadata()
         run_ts = datetime.now().isoformat(timespec="seconds")

@@ -28,6 +28,8 @@ with the same `ParamRelationResolver` the constraint builders use. It is a new *
 new *engine* — it reuses the engine cascade/fixpoint, the Lp/σ machinery, `_reg_sensitivity`,
 the `ImputationLog`, and the bounds-clip.
 
+**Amended 2026-12-15 (#238) — every clip widens σ.** The bounds-clip is one rule for every writer: a value outside the edge's `[lower, upper]` is clipped and σ is widened to the clip gap, `Lp(σ, |val − clipped|)` with the case's exponent `P_PROP`. Before, only the network imputer's in-imputer clip widened σ; the ledger's write-time clip of every other imputer (and `write_many`) kept σ. The ledger takes `p` from the engine, which takes it from the case; the network imputer bounds first, so its write lies inside the bounds and σ is widened once. Copper clips 0 edges in the engine, so the change is latent there; to be measured (#355).
+
 **Amended 2026-11-12 (#131, #136) — "sole writer" is a writer scope.** The network is the *only
 permitted* writer of process-incident same-region chain edges against the trade fill, but not the
 only one of every same-region edge: scopes may overlap, and the cascade order decides which source
