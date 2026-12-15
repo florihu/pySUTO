@@ -742,7 +742,7 @@ def test_the_imp_diag_rebuilds_from_the_saved_run(chain):
 def test_the_problem_stats_diag_rebuilds_from_the_opt_run_id(chain):
     """``ProblemStatsDiagnostic.from_opt_id`` follows opt -> const -> imp from disk, and
     its block is the year's block of the const run."""
-    root, ids, acc = chain["root"], chain["ids"], chain["acc"]
+    root, ids = chain["root"], chain["ids"]
     const = ConstraintRunRegistry(str(root / "proc" / "const")).load(ids["const"])
     year = toy_world.YEARS[0]
     dirs = {k: str(root / "proc" / s) for k, s in

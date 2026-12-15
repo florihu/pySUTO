@@ -29,7 +29,7 @@ import pickle
 import numpy as np
 import pandas as pd
 
-from .acc import (DEFAULT_STORAGE_DIR, DEFAULT_UPPER_BOUND, AccountingStructure,
+from .acc import (DEFAULT_STORAGE_DIR, AccountingStructure,
                   EdgeBounds, RuleSet, ValuationRole, _bind_roles,
                   require_compatible_acc)
 from .logging import get_logger
