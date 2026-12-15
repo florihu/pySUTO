@@ -53,8 +53,9 @@ from pysuto.registry import (
 )
 from pysuto.uncprop import UncPropConfig, require_active_set
 
-from ._plot import _CAT8, _INK, _savefig, _seq_cmap
-from .solver import PlotSpec, _apply_modern_style, _short, _slug
+from ._plot import (_CAT8, _INK, _apply_modern_style, _savefig, _seq_cmap, _short,
+                    _slug)
+from .solver import PlotSpec
 from .stats._core import filter_regions
 from .stats.uncprop import (
     CALIB_EXPECTED_SHARE, CALIB_KAPPA_MIN, CALIB_QUANTILES, KAPPA_CUT, PRIOR_CLASSES,
@@ -515,11 +516,11 @@ class UncPropDiag:
             if pid not in selected:
                 continue
             if pid == _CALIBRATION_ID and self.stats.ablation:
-                print(f"   {pid}  {_ABLATION_NOTE}")
+                logger.info("   %s  %s", pid, _ABLATION_NOTE)
                 continue
             fig = getattr(self, spec.method)(regions=regions, timesteps=timesteps)
             p = _savefig(fig, os.path.join(odir, f"{spec.filename}{suffix}.png"), dpi=dpi)
-            print(f"   {pid}  → {p}  ✓")
+            logger.info("   %s  → %s  ✓", pid, p)
             paths.append(p)
             if not show:
                 plt.close(fig)

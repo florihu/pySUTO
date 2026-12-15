@@ -429,13 +429,21 @@ class PIOT(TidyView):
         Raises
         ------
         ValueError
-            If ``I − A`` is singular.
+            If ``I − A`` is singular or the spectral radius of ``A`` is 1 or more.
         """
         period, valuation = self.resolve(period, valuation)
         key = ("L", period, valuation)
         if key not in self._cache:
             A = self.A(period, valuation)
             eye = np.eye(len(A))
+            # no sign check: the solver's noise leaves entries of A down to -3e-9
+            rho = float(np.abs(np.linalg.eigvals(A.to_numpy())).max(initial=0.0))
+            if rho >= 1.0:
+                raise ValueError(
+                    f"ρ(A) = {rho:.9g} ≥ 1 in {period}/{valuation}: (I − A)⁻¹ is not "
+                    "a sum of non-negative requirements, the process network has "
+                    "no leakage to final demand"
+                )
             try:
                 inv = np.linalg.inv(eye - A.to_numpy())
             except np.linalg.LinAlgError as exc:

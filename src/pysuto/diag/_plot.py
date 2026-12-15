@@ -1,14 +1,15 @@
 """
 _plot.py
 ========
-Shared plotting palette + figure-save helper used by every diagnostic
-in this subpackage. Solver-specific palette + styling lives next to
+Shared plotting palette, axes style, label helpers and figure-save helper used by every
+diagnostic in this subpackage. Solver-specific palette + styling lives next to
 :class:`SolverDiag` in :mod:`.solver`.
 """
 
 from __future__ import annotations
 
 import os
+import re
 
 import numpy as np
 
@@ -44,6 +45,22 @@ _CAT_EXT = ["#8c5a2b", "#00a3c7", "#9d2bb3", "#6b7d00"]
 # Its fixed status colours (distinct from the categorical slots) and ink.
 _STATUS = {"good": "#0ca30c", "warning": "#fab219", "critical": "#d03b3b"}
 _INK    = {"primary": "#0b0b0b", "muted": "#898781"}
+
+
+def _apply_modern_style(ax) -> None:
+    """Tighten the look of one axes: no top/right spines, light grid."""
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.grid(alpha=0.25)
+
+
+def _slug(text) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "_", str(text)).strip("_").lower()
+
+
+def _short(text, n: int = 45) -> str:
+    s = str(text)
+    return s if len(s) <= n else s[: n - 1] + "…"
 
 
 def _hist_bins(values: np.ndarray, n: int) -> int:

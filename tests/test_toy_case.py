@@ -25,7 +25,9 @@ from pysuto import acc_store
 from pysuto.acc import ALL_SPEC_KEYS
 from pysuto.acc_store import check_built_acc
 from pysuto.tutorial import toy, toy_score, toy_world
-from pysuto.diag import FeedDiagnostics, SankeySpec, TruthDiag, sankey_tables
+from pysuto.diag import (FeedDiagnostics, ImpDiagnostic, SankeySpec, TruthDiag,
+                         sankey_tables)
+from pysuto.diag.stats import ProblemStatsDiagnostic
 from pysuto.registry import (ConstraintRunRegistry, DataFeedRegistry,
                              ImputationRunRegistry, OptimRunRegistry, PsutRunRegistry,
                              UncPropRunRegistry)
@@ -723,3 +725,36 @@ def test_stage_5_conditions_the_same_prior_vector_as_stage_4(chain):
     const = ConstraintRunRegistry(str(root / "proc" / "const")).load(ids["const"])
     assert const.G_blocks
     np.testing.assert_array_equal(const.a_prior_global, np.asarray(const.a0, dtype=float))
+
+
+def test_the_imp_diag_rebuilds_from_the_saved_run(chain):
+    """U2-G6-4: ``ImpDiagnostic.from_saved`` reads the registered run and its summary
+    counts the run's own edges."""
+    root, ids, acc = chain["root"], chain["ids"], chain["acc"]
+    diag = ImpDiagnostic.from_saved(ids["imp"], storage_dir=str(root / "proc" / "imp"),
+                                    acc_struct=acc)
+    res = ImputationRunRegistry(str(root / "proc" / "imp")).load(ids["imp"])
+    assert diag.label == ids["imp"]
+    np.testing.assert_array_equal(diag.agg_result.f_agg, res.f_agg)
+    assert f"{len(res.f_agg)}" in diag.summary()
+
+
+def test_the_problem_stats_diag_rebuilds_from_the_opt_run_id(chain):
+    """U4-G6-4: ``ProblemStatsDiagnostic.from_opt_id`` follows opt -> const -> imp from disk
+    and its block is the year's block of the const run."""
+    root, ids, acc = chain["root"], chain["ids"], chain["acc"]
+    const = ConstraintRunRegistry(str(root / "proc" / "const")).load(ids["const"])
+    year = toy_world.YEARS[0]
+    diag = ProblemStatsDiagnostic.from_opt_id(
+        ids["opt"], year, ["Mining", "Ore", "Concentrate"], opt_dir=str(root / "proc" / "opt"),
+        const_dir=str(root / "proc" / "const"), imp_dir=str(root / "proc" / "imp"),
+        acc_dir=str(root / "proc" / "acc"))
+    G = const.G_blocks[year]
+    sizes = diag.block_sizes()
+    assert (sizes["rows"], sizes["edges"]) == G.shape
+    assert sizes["nnz"] == int((G != 0).sum())
+    with pytest.raises(KeyError, match="no period '1900'"):
+        ProblemStatsDiagnostic.from_opt_id(
+            ids["opt"], "1900", ["Mining", "Ore", "Concentrate"], opt_dir=str(root / "proc" / "opt"),
+            const_dir=str(root / "proc" / "const"), imp_dir=str(root / "proc" / "imp"),
+            acc_dir=str(root / "proc" / "acc"))

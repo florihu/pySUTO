@@ -966,16 +966,14 @@ class TestEdgeBoundsPersistence:
         loaded = acc_store.load("bounds_save_test", storage_dir=str(tmp_path))
         assert loaded.bounds.n_exceptions == acc.bounds.n_exceptions
  
-    def test_load_without_npy_files_gives_defaults(self, tmp_path, root_bounds):
-        """If .npy files are absent (legacy save), load falls back to defaults."""
+    @pytest.mark.parametrize("name", ["bounds_l.npy", "bounds_u.npy"])
+    def test_load_without_a_bounds_file_raises(self, tmp_path, root_bounds, name):
+        """A structure saved without its bounds does not load with default bounds."""
         acc = _acc(root_bounds, id="legacy_test", storage_dir=str(tmp_path))
         acc_store.save(acc)
-        # Remove the bounds .npy files to simulate a legacy save
-        os.remove(tmp_path / "legacy_test" / "bounds_l.npy")
-        os.remove(tmp_path / "legacy_test" / "bounds_u.npy")
-        loaded = acc_store.load("legacy_test", storage_dir=str(tmp_path))
-        assert np.all(loaded.l == 0.0)
-        assert np.all(loaded.u == 1e9)
+        os.remove(tmp_path / "legacy_test" / name)
+        with pytest.raises(ValueError, match=name):
+            acc_store.load("legacy_test", storage_dir=str(tmp_path))
  
     def test_npy_files_exist_after_save(self, tmp_path, root_bounds):
         acc = _acc(root_bounds, id="npy_test", storage_dir=str(tmp_path))

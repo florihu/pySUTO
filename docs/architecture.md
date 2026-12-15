@@ -1291,8 +1291,8 @@ The one private module a case reaches for is `pysuto._conditioning` (`condition_
 | `compare` | `layout`, `steps` |  |
 | `conc` | `acc`, `unc` |  |
 | `config` |  |  |
-| `constraints` | `_sigma_lift`, `acc`, `flow_node_balance`, `logging`, `lp`, `registry`, `relation` |  |
-| `diag` | `_conditioning`, `acc`, `acc_store`, `clarabel_backend`, `constraints`, `logging`, `optrun`, `period`, `posterior`, `registry`, `relation`, `solver`, `uncprop` | `psut`, `tidyview` |
+| `constraints` | `_provenance`, `_sigma_lift`, `acc`, `flow_node_balance`, `logging`, `lp`, `registry`, `relation` |  |
+| `diag` | `_conditioning`, `_provenance`, `acc`, `acc_store`, `clarabel_backend`, `constraints`, `logging`, `optrun`, `period`, `posterior`, `registry`, `relation`, `solver`, `uncprop` | `psut`, `tidyview` |
 | `feedpipe` | `acc`, `acc_store`, `conc`, `input_registry`, `logging`, `lp`, `meta`, `registry`, `unc` |  |
 | `flow_node_balance` | `relation` |  |
 | `impute` | `acc`, `agg`, `flow_node_balance`, `logging`, `lp`, `relation` |  |

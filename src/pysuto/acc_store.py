@@ -147,7 +147,8 @@ def load(id: str, storage_dir: str = DEFAULT_STORAGE_DIR) -> AccountingStructure
     FileNotFoundError
         If the directory does not exist.
     ValueError
-        If the header records no roles or rule tables (saved by an older version), a
+        If ``bounds_l.npy`` or ``bounds_u.npy`` is missing, the header records no roles
+        or rule tables (saved by an older version), a
         persisted role fails the build's validation, or a user mask's shape does not
         match the edge index.
     """
@@ -213,12 +214,14 @@ def load(id: str, storage_dir: str = DEFAULT_STORAGE_DIR) -> AccountingStructure
     u_path = os.path.join(path, "bounds_u.npy")
     bounds = EdgeBounds.__new__(EdgeBounds)
     bounds.n_edges = obj.n_edges
-    if os.path.exists(l_path) and os.path.exists(u_path):
-        bounds.l = np.load(l_path)
-        bounds.u = np.load(u_path)
-    else:
-        bounds.l = np.zeros(obj.n_edges,  dtype=float)
-        bounds.u = np.full(obj.n_edges, DEFAULT_UPPER_BOUND, dtype=float)
+    absent = [p for p in (l_path, u_path) if not os.path.exists(p)]
+    if absent:
+        raise ValueError(
+            f"acc {id!r} at {path} has no {[os.path.basename(p) for p in absent]}: "
+            f"rebuild it with python -m pysuto acc --id {id} --data-dir <data-dir>"
+        )
+    bounds.l = np.load(l_path)
+    bounds.u = np.load(u_path)
     non_default = (
         (bounds.l != EdgeBounds.DEFAULT_LOWER) |
         (bounds.u != EdgeBounds.DEFAULT_UPPER)

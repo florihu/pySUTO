@@ -387,7 +387,7 @@ def test_born_leg_mass_uses_the_origin_grade_not_the_hub():
     """
     conc = {("Concentrate", "*"): 0.275, ("Concentrate", "Chile"): 0.32}
     # Japan must already appear as a destination, or canonical_codes has no
-    # src code for it and the born leg is skipped.
+    # src code for it and the born leg raises.
     raw = _raw([{"sector": "Concentrate", "region_from": "Chile",
                  "region_to": "Spain", "time": T2015, "mass": 100.0,
                  "code_from": 152, "code_to": 724},
@@ -404,6 +404,33 @@ def test_born_leg_mass_uses_the_origin_grade_not_the_hub():
     assert len(japan) == 1, f"expected a leg at 16/0.32 = 50 kt, got:\n{out}"
     # and emphatically NOT 16/0.275 = 58.2 kt
     assert not np.isclose(out["Value"], 16.0 / 0.275).any()
+
+
+def test_a_born_leg_whose_region_the_raw_rows_never_carry_raises():
+    """No canonical code exists for a destination that no raw row names: the leg
+    cannot be written, and a skip would drop its mass silently."""
+    raw = _raw([{"sector": "Concentrate", "region_from": "Chile",
+                 "region_to": "Spain", "time": T2015, "mass": 100.0,
+                 "code_from": 152, "code_to": 724}])
+    legs_old = _trade([_leg("Concentrate", "Chile", "Spain", 32.0)])
+    legs_new = _trade([_leg("Concentrate", "Chile", "Spain", 32.0),
+                       _leg("Concentrate", "Chile", "Japan", 16.0)])   # born
+    with pytest.raises(ValueError, match="born leg Concentrate Chile -> Japan"):
+        rebuild_values(raw, legs_old, legs_new, {("Concentrate", "*"): 0.275}, LABELS)
+
+
+def test_an_unmapped_baci_code_raises_a_value_error(tmp_path):
+    """A BACI region code the concordance lacks is a ValueError, not a process exit."""
+    with pd.ExcelWriter(tmp_path / "conc.xlsx") as xl:
+        pd.DataFrame({"src_sector": [740311], "root_sector": ["Cathode"]}) \
+          .to_excel(xl, sheet_name="sector_map", index=False)
+        pd.DataFrame({"src_region": [152], "root_region": ["Chile"]}) \
+          .to_excel(xl, sheet_name="region_map", index=False)
+    pd.DataFrame({"Year": [2004], "Sector": [740311], "Region_from": [152],
+                  "Region_to": [999], "Value": [10.0], "Unit": ["kt"]}) \
+      .to_csv(tmp_path / "values.csv", index=False)
+    with pytest.raises(ValueError, match="unmapped BACI sector or region"):
+        load_root_trade(str(tmp_path), {("Cathode", "*"): 1.0})
 
 
 def test_existing_leg_scaling_stays_grade_invariant():

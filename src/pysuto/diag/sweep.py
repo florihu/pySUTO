@@ -43,8 +43,9 @@ import textwrap
 import numpy as np
 import pandas as pd
 
-from ._plot import _CAT8, _CAT_EXT, _INK, _savefig, _seq_cmap
-from .solver import PlotSpec, _apply_modern_style, _short
+from ._plot import (_CAT8, _CAT_EXT, _INK, _apply_modern_style, _savefig, _seq_cmap,
+                    _short)
+from .solver import PlotSpec
 from .stats.sweep import (R2_MIN, SRRC_MIN, SweepStatsDiagnostic, axis_label, influential,
                           rank_statistic, top_axis)
 
