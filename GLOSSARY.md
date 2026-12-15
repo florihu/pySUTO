@@ -467,10 +467,12 @@ are **not** real; observed values — *including a genuine `0.0`* — and fan / 
 **network** (including a bounds-**clipped** fill, below) imputations **are**. _Avoid_: deciding
 val-coverage from `f == 0` — a flat-prior fill is `0` but so is a real observed zero.
 
-**Bounds-clip (in-imputer) — `network_*_clipped` fill.** The NetworkImputer floors every fill to the
-edge's `[lower, upper]` bounds **before** it propagates through the recipe/balance fixpoint. The clipped
-value is a **saturated estimate**, not a precise bound: σ is widened to the clip gap and the fill is
-tagged `network_*_clipped`. A clipped network fill still **counts as real val-coverage**.
+**Bounds-clip (in-imputer) — `network_*_clipped` fill.** Every written prior value is clipped to the
+edge's `[lower, upper]` bounds by one rule: σ is widened to the clip gap, `Lp(σ, |val − clipped|)` with the
+case's exponent `P_PROP`, and the log records the clipped value and the widened σ. The clipped value is a
+**saturated estimate**, not a precise bound. The NetworkImputer clips **before** it propagates through the
+recipe/balance fixpoint, and tags the fill `network_*_clipped`; the value it then writes lies inside the
+bounds, so σ is widened once. A clipped network fill still **counts as real val-coverage**.
 
 **Coverage** (glossary, the `agg_result.coverage` boolean) — *did any feed observe this
 edge?* — a **pre-imputation** notion, strictly **narrower** than val-coverage: it credits
