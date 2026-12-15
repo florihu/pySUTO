@@ -17,6 +17,10 @@ Milestone `architecture 2` (#273–#277) changes public names before the v1.0.0 
 copper check chain from Stage 1 reproduces the reference chain's 1,162 arrays bit for bit
 (the architecture-2 check REP in `docs/rep/`).
 
+The audit raises (#348) and the two imputer σ rules (#238, #239) also land before the
+freeze. They move no copper number: the pre-tag check chain from Stage 1 reproduces the
+reference chain's 1,162 arrays bit for bit (the #355 REP in `docs/rep/`).
+
 ### Added
 - Neutral solver telemetry. `QPResult` carries six new fields:
   - `primal_residual` and `dual_residual`
