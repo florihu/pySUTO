@@ -251,4 +251,4 @@ To cite pySUTO, use [CITATION.cff](CITATION.cff). GitHub shows it under "Cite th
 - Documentation: <https://pysuto.readthedocs.io/>
 - Package: <https://pypi.org/project/pysuto/>
 - Architecture: [docs/architecture.md](docs/architecture.md) · Workflow: [docs/workflow.md](docs/workflow.md) · Glossary: [GLOSSARY.md](GLOSSARY.md)
-- References (Laner et al. 2016; Lenzen et al. 2009; Pauliuk et al. 2019): [docs/architecture.md](docs/architecture.md#references)
+- References: [docs/architecture.md](docs/architecture.md#references)

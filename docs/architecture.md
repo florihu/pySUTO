@@ -736,7 +736,7 @@ at a prior on the ratio is `σ·Σ|a₀,denom|`. The imputers read `σ` itself, 
 
 ### Stage 4 — Solver
 
-**What this stage does.** Loads a persisted `ConstraintRun`, runs a per-period feasibility probe on the hard rows, and solves a σ-weighted QP per timestep. The work is split in two ([ADR 0042](adr/0042-stage-4-owns-the-model-a-qp-backend-solves-a-standard-form-qp.md)): the orchestrator `Solver` owns the model — it conditions σ, chooses the prior, and builds one neutral standard-form QP per period (`pysuto.qp.QPProblem`: `P`, `q`, equality rows, `≤` rows over `x = [a; ε]`, with every soft row realised as `G a − ε = c` there) — and an injected **QP backend** (`ClarabelBackend` in [clarabel_backend.py](../src/pysuto/clarabel_backend.py), the only module that imports `clarabel`) solves it and reports a neutral status, `solved`, `solved_inaccurate` or `failed`, beside its raw one. The orchestrator raises `RuntimeError` on `failed`, quoting the raw status; there is no fallback. The per-year prior is the conditioned `f_agg` slice (`prior_mode="cold"`, the default of the `Solver` class and of `python -m pysuto opt`) or the previous year's solution `a_0(t) = F_opt(t-1)` (`prior_mode="warm"`, opt-in). A serial run asks the backend to `reuse` its factorisation: `ClarabelBackend` then calls `solver.update(P=…, q=…, b=…)` on the previous period's instance when that period's `A` and the sparsity of `P` are identical (`P` itself is rebuilt each year because σ_c on free rows can vary), and otherwise builds a fresh one; a stalled solve on a reused instance is retried cold inside the backend.
+**What this stage does.** Loads a persisted `ConstraintRun`, runs a per-period feasibility probe on the hard rows, and solves a σ-weighted QP per timestep. The work is split in two ([ADR 0042](adr/0042-stage-4-owns-the-model-a-qp-backend-solves-a-standard-form-qp.md)): the orchestrator `Solver` owns the model — it conditions σ, chooses the prior, and builds one neutral standard-form QP per period (`pysuto.qp.QPProblem`: `P`, `q`, equality rows, `≤` rows over `x = [a; ε]`, with every soft row realised as `G a − ε = c` there) — and an injected **QP backend** (`ClarabelBackend` in [clarabel_backend.py](../src/pysuto/clarabel_backend.py), the only module that imports `clarabel`, the interior-point solver of Goulart & Chen, 2024) solves it and reports a neutral status, `solved`, `solved_inaccurate` or `failed`, beside its raw one. The orchestrator raises `RuntimeError` on `failed`, quoting the raw status; there is no fallback. The per-year prior is the conditioned `f_agg` slice (`prior_mode="cold"`, the default of the `Solver` class and of `python -m pysuto opt`) or the previous year's solution `a_0(t) = F_opt(t-1)` (`prior_mode="warm"`, opt-in). A serial run asks the backend to `reuse` its factorisation: `ClarabelBackend` then calls `solver.update(P=…, q=…, b=…)` on the previous period's instance when that period's `A` and the sparsity of `P` are identical (`P` itself is rebuilt each year because σ_c on free rows can vary), and otherwise builds a fresh one; a stalled solve on a reused instance is retried cold inside the backend.
 
 **Inputs:** `ConstraintRun` run ID (loaded from `data/proc/const/`).
 **Outputs per timestep:** `OptimResult` plus solver telemetry (`objective`, `iterations`, `solve_time_s`, `solver_status` — the neutral status — with `backend` and `backend_status`, the neutral `telemetry` and the backend's `convergence` dict and optional `iter_history`, whose columns the backend owns). The arrays are **year-local** slices; see [Per-t block solve & year-local persistence](#per-t-block-solve--year-local-persistence). Opt runs written before the split load with `solver_status` mapped (`Solved` → `solved`, `AlmostSolved` → `solved_inaccurate`) and `backend = "clarabel"`.
@@ -757,6 +757,8 @@ An opt run written before the record loads with `telemetry` derived from `conver
 $$\min_{\mathbf{a},\,\boldsymbol{\varepsilon}} \quad (\mathbf{a} - \mathbf{a}_0(t))^\top \Sigma_a^{-1} (\mathbf{a} - \mathbf{a}_0(t)) \;+\; \boldsymbol{\varepsilon}^\top \Sigma_c(t)^{-1} \boldsymbol{\varepsilon}$$
 
 $$\text{s.t.} \quad \mathbf{G}\,\mathbf{a} - \boldsymbol{\varepsilon} = \mathbf{c}(t), \qquad a_i \geq 0 \;\; \forall i \in \mathcal{L}$$
+
+A soft row may miss its target by its slack $\varepsilon$, at a cost scaled by its σ_c, so the sources may conflict and the problem still has a solution, as in matrix balancing under conflicting information (Lenzen et al., 2009).
 
 | Symbol | Meaning |
 |---|---|
@@ -1121,10 +1123,10 @@ The glossary entries below keep their definition and their aliases to avoid. Thi
 
 **Construct** ([GLOSSARY.md](../GLOSSARY.md))
 
-- The table-shape axis follows Miller & Blair ch. 5 / Eurostat; the market-share rule is
+- The table-shape axis follows Miller and Blair (2009, ch. 5); the market-share rule is
   `D = S·q̂⁻¹`, fixed-product-sales.
-- The by-product axis follows Altimiras-Martin 2014. **Suh** *alters* `A`/`L` (the PIOLab/Wieland
-  choice, project primary).
+- The by-product axis follows Altimiras-Martin (2014). **Suh** (2004) *alters* `A`/`L` (the choice
+  of the PIOLab, Wieland et al. 2022; project primary).
 
 **Process network** ([GLOSSARY.md](../GLOSSARY.md))
 
@@ -1177,7 +1179,8 @@ The three tests are set out in [docs/agents/key-results.md](agents/key-results.m
 **Relation** ([GLOSSARY.md](../GLOSSARY.md))
 
 - A constraint row is emitted by `pysuto.constraints.emit`.
-- A **process recipe**, a Flow-node balance and a `conc`/`eff` params row are **relation sources**
+- A **process recipe**, a Flow-node balance and a `conc`/`eff` params row (an intensive parameter,
+  category 3 or 4 of the data-category typology of Pauliuk et al. 2019) are **relation sources**
   (below), not relations: a recipe references its Process node's balance and carries the pooled
   `eff` ratio; the Mass twin is the per-edge `conc` ratio.
 
@@ -1339,8 +1342,20 @@ How to read it:
 
 ## References
 
-Laner, D., Rechberger, H., & Astrup, T. (2016). A novel approach to characterize data uncertainty in material flow analysis and its application to plastics flows in Austria. *Journal of Industrial Ecology*, 20(5), 1050–1063.
+Altimiras-Martin, A. (2014). Analysing the structure of the economy using physical input–output tables. *Economic Systems Research*, 26(4), 463–485. https://doi.org/10.1080/09535314.2014.950637
 
-Lenzen, M., Wood, R., & Wiedmann, T. (2009). Matrix balancing under conflicting information. *Economic Systems Research*, 22(1), 1–23.
+Byron, R. P. (1978). The estimation of large social account matrices. *Journal of the Royal Statistical Society. Series A (General)*, 141(3), 359–367. https://doi.org/10.2307/2344807
 
-Pauliuk, S., Heeren, N., Berrill, P., Fishman, T., Nistad, A., Tu, Q., Wolfram, P., & Hertwich, E. G. (2019). Global scenarios of resource and emission savings from material efficiency in residential buildings and cars. *Nature Communications*, 12, 5097. *(cited for the data-category 3/4 intensive property typology used in the params relation source)*
+Goulart, P. J., & Chen, Y. (2024). *Clarabel: An interior-point solver for conic programs with quadratic objectives* (arXiv:2405.12762). arXiv. https://doi.org/10.48550/arXiv.2405.12762
+
+Laner, D., Feketitsch, J., Rechberger, H., & Fellner, J. (2016). A novel approach to characterize data uncertainty in material flow analysis and its application to plastics flows in Austria. *Journal of Industrial Ecology*, 20(5), 1050–1063. https://doi.org/10.1111/jiec.12326
+
+Lenzen, M., Gallego, B., & Wood, R. (2009). Matrix balancing under conflicting information. *Economic Systems Research*, 21(1), 23–44. https://doi.org/10.1080/09535310802688661
+
+Miller, R. E., & Blair, P. D. (2009). *Input–output analysis: Foundations and extensions* (2nd ed.). Cambridge University Press.
+
+Pauliuk, S., Heeren, N., Hasan, M. M., & Müller, D. B. (2019). A general data model for socioeconomic metabolism and its implementation in an industrial ecology data commons prototype. *Journal of Industrial Ecology*, 23(5), 1016–1027. https://doi.org/10.1111/jiec.12890
+
+Suh, S. (2004). A note on the calculus for physical input–output analysis and its application to land appropriation of international trade activities. *Ecological Economics*, 48(1), 9–17. https://doi.org/10.1016/j.ecolecon.2003.09.003
+
+Wieland, H., Lenzen, M., Geschke, A., Fry, J., Wiedenhofer, D., Eisenmenger, N., Schenk, J., & Giljum, S. (2022). The PIOLab: Building global physical input–output tables in a virtual laboratory. *Journal of Industrial Ecology*, 26(3), 683–703. https://doi.org/10.1111/jiec.13215
