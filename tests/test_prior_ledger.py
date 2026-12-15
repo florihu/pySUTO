@@ -12,7 +12,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pysuto.impute import PriorLedger, run_imputer
+from pysuto.impute import ImputationEngine, PriorLedger, run_imputer
+from pysuto.impute import engine as engine_module
 from pysuto.impute.base import BaseImputer
 from pysuto.lp import lp_combine
 
@@ -85,6 +86,19 @@ class TestWriteClips:
         val, sig, _ = ledger.bound(2, 5.0, 0.5, widen_p=1.3)
         assert ledger.write(2, val, sig, 0, "m", [], [])
         assert ledger.sigma[2] == sig
+
+    def test_the_engine_hands_its_exponent_to_the_ledger(self, monkeypatch):
+        seen = []
+
+        class _Spy(PriorLedger):
+            def __init__(self, *args, **kwargs):
+                seen.append(kwargs["p"])
+                super().__init__(*args, **kwargs)
+
+        monkeypatch.setattr(engine_module, "PriorLedger", _Spy)
+        agg = SimpleNamespace(f_agg=np.ones(10), sigma_agg=np.ones(10))
+        ImputationEngine(SimpleNamespace(bounds=_bounds()), p=2.0).run(agg)
+        assert seen == [2.0]
 
 
 class TestBound:

@@ -42,7 +42,7 @@ import warnings
 import numpy as np
 
 from pysuto.logging import get_logger
-from pysuto.lp import P_DEFAULT, lp_combine
+from pysuto.lp import P_DEFAULT, lp_combine, lp_combine_axis
 
 from .base import BaseImputer, _log
 
@@ -171,7 +171,7 @@ class PriorLedger:
         sources, coeffs, desc: str = "", param_id: str | None = None,
         relaxed: bool = False, assumed_absent=(),
     ) -> bool:
-        """Write one edge, clipping the value to the edge's bounds and widening σ to the gap.
+        """Write one edge, clipping the value to its bounds and widening σ to the gap.
 
         See :meth:`bound` for the clip.
 
@@ -300,8 +300,8 @@ class PriorLedger:
         for i in np.flatnonzero(was_clipped):
             self._warn_clip(int(edges[i]), float(vals[i]), float(clipped_vals[i]), step)
         gap  = np.abs(vals - clipped_vals)
-        sigs = np.where(was_clipped, (sigs ** self.p + gap ** self.p) ** (1.0 / self.p),
-                        sigs)
+        wide = lp_combine_axis(np.stack([sigs, gap]), self.p, axis=0)
+        sigs = np.where(was_clipped, wide, sigs)
         vals = clipped_vals
         self.f[edges] = vals
         self.sigma[edges] = sigs
@@ -319,9 +319,10 @@ class PriorLedger:
         """Hold a value to the bounds of an edge: the clip rule.
 
         ``widen_p=p`` widens σ to the clip gap, ``Lp(σ, |val − clipped|)`` with exponent
-        ``p``: a clipped fill is a saturated estimate, not a precise bound. ``widen_p=None``
-        keeps σ. It writes nothing; :meth:`write` widens by the ledger's own ``p``, and
-        accepts the result unchanged because a bounded value is inside the bounds.
+        ``p``: a clipped fill is a saturated estimate, not a precise bound.
+        ``widen_p=None`` keeps σ. It writes nothing; :meth:`write` widens by the ledger's
+        own ``p``, and accepts the result unchanged because a bounded value is inside the
+        bounds.
 
         Parameters
         ----------
