@@ -115,3 +115,5 @@ spare all four, not just the two the extraction list happens to name.
 - **Soften mass balance so the run always completes.** Rejected: changes the
   experiment (it would measure a penalized imbalance under a different model rather
   than testing whether the hard-balanced data-backed network is self-consistent).
+
+**Amended 2026-12-15 (#239) — flat-prior level 3 is per valuation.** The scale cascade that this ADR's context describes ends in a median of finite, non-zero `|f|`. That median is now taken over the edge's own valuation, not over Mass and CC together, so a Mass edge no longer takes a scale from CC flows or the reverse. A valuation without any such value keeps the unit scale. Copper's `flat_mode` is `noisy_zero`, which returns before the cascade, so the change is latent there; to be measured (#355).

@@ -424,7 +424,7 @@ Data-rich neighbourhoods (ρ ≈ 1) get the tight $\mathrm{cv}_\text{lo}$; data-
 
 1. mean $|f_\mathrm{agg}|$ over $(\text{sector\_from}, \text{entity\_from}, \text{region\_from}, \text{valuation})$ — the original narrow group;
 2. if (1) is empty, mean $|f_\mathrm{agg}|$ over $(\text{sector\_from}, \text{valuation})$ — broader fallback;
-3. if (2) is also empty, the global median of finite, non-zero $|f_\mathrm{agg}|$.
+3. if (2) is also empty, the median of finite, non-zero $|f_\mathrm{agg}|$ over the edge's own valuation (unit scale when that valuation has none).
 
 Only finite, non-zero values count at every level, so upstream-imputed zeros never pull the scale to zero. The previous single-level rule collapsed σ to 0 on ~40 k edges of one measured chain, which then pinned them at $\sigma_a = 10^{-6}$ via the constraints-side floor (see the [REP of 2026-05-13](rep/analysis_optim_const_copper_20260513_091054_65b9133e_20260513_112419.md)).
 
