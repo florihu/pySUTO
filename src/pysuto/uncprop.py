@@ -117,10 +117,10 @@ DEFAULT_EXCLUDE_SCALE_TOTALS   = False
 SCALE_TOTAL_VARIANTS           = ("supplytotout", "usetotout", "smelterscrap",
                                   "directrefscrap")
 
-# κ is a leverage, in [0, 1] up to rounding: above KAPPA_WARN_ABOVE the run raises.
+# κ is a leverage, in [0, 1] up to rounding: above KAPPA_RAISE_ABOVE the run raises.
 # The hard equalities hold at a* to the solver's tolerance: above HARD_RESID_WARN_ABOVE
 # the run logs (README Stage 5).
-KAPPA_WARN_ABOVE               = 1.0 + 1e-6
+KAPPA_RAISE_ABOVE              = 1.0 + 1e-6
 HARD_RESID_WARN_ABOVE          = 1e-6
 
 
@@ -541,7 +541,7 @@ class KalmanUncProp:
         ValueError
             If ``alpha`` is outside (0, 1), ``draws`` has no ``rng`` or names a year the
             opt run lacks, ``aggregates`` or a mask is malformed, or the run has no
-            ``G_blocks``, or a year's κ exceeds ``KAPPA_WARN_ABOVE`` (an ill-conditioned
+            ``G_blocks``, or a year's κ exceeds ``KAPPA_RAISE_ABOVE`` (an ill-conditioned
             whitened system).
         KeyError
             If the opt sidecar names no const parent.
@@ -681,7 +681,7 @@ class KalmanUncProp:
             )
 
             kappa_max = float(ps.kappa.max(initial=0.0))
-            if kappa_max > KAPPA_WARN_ABOVE:
+            if kappa_max > KAPPA_RAISE_ABOVE:
                 raise ValueError(
                     f"t={t_label}: kappa reaches {kappa_max:.9g} > 1, so sigma_a*^2 "
                     "would be clipped at 0: the whitened system is ill-conditioned")

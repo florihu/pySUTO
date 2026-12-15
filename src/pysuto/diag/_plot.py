@@ -55,10 +55,12 @@ def _apply_modern_style(ax) -> None:
 
 
 def _slug(text) -> str:
+    """``text`` as a lower-case file stem: each run of other characters becomes ``_``."""
     return re.sub(r"[^A-Za-z0-9]+", "_", str(text)).strip("_").lower()
 
 
 def _short(text, n: int = 45) -> str:
+    """``text`` cut to ``n`` characters, the last one an ellipsis when it is cut."""
     s = str(text)
     return s if len(s) <= n else s[: n - 1] + "…"
 

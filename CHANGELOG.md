@@ -147,8 +147,9 @@ copper check chain from Stage 1 reproduces the reference chain's 1,162 arrays bi
 ### Changed
 - Six checks raise `ValueError` where they skipped, fell back or only warned, so a wrong
   result cannot pass. `KalmanUncProp.compute` raises when a year's `kappa_max` exceeds
-  `KAPPA_WARN_ABOVE`. `PIOT.L` raises when the spectral radius of `A` is 1 or more, and its
-  message now names `ρ(A)`, not a singular `I − A`. `acc_store.load` raises when
+  `KAPPA_RAISE_ABOVE` (renamed from `KAPPA_WARN_ABOVE`, since it no longer warns).
+  `PIOT.L` raises when the spectral radius of `A` is 1 or more, and its message now
+  names `ρ(A)`, not a singular `I − A`. `acc_store.load` raises when
   `bounds_l.npy` or `bounds_u.npy` is missing, instead of loading the default bounds.
   The copper application's `rebuild_values` raises on a born leg whose region the raw rows
   never carry, and `load_root_trade` raises `ValueError`, not `SystemExit`, on an unmapped

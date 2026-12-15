@@ -436,7 +436,7 @@ class PIOT(TidyView):
         if key not in self._cache:
             A = self.A(period, valuation)
             eye = np.eye(len(A))
-            # no sign check: the solver's noise leaves entries of A down to -3e-9
+            # no sign check: solver noise leaves small negative entries in A
             rho = float(np.abs(np.linalg.eigvals(A.to_numpy())).max(initial=0.0))
             if rho >= 1.0:
                 raise ValueError(

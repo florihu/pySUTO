@@ -959,7 +959,7 @@ class TestGuardsAndDiagnostics:
 
     def test_a_kappa_above_the_limit_raises(self, tmp_path, monkeypatch):
         import pysuto.uncprop as uncprop
-        monkeypatch.setattr(uncprop, "KAPPA_WARN_ABOVE", -1.0)   # any kappa exceeds it
+        monkeypatch.setattr(uncprop, "KAPPA_RAISE_ABOVE", -1.0)   # any kappa exceeds it
         with pytest.raises(ValueError, match=r"t=2020: kappa reaches .* > 1"):
             _one_year_result(_FOUR_EDGE_ROWS, _FOUR_EDGE_SIGMA_A2, [5, 3, 2, 4],
                              monkeypatch, tmp_path)
